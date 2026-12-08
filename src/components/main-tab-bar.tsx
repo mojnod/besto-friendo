@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { memo, useLayoutEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { useUI } from "../design/ui";
@@ -20,7 +20,8 @@ export const destinations: { name: string; title: string; icon: ChromeIconName; 
 ];
 
 /** The same five buttons in the live app and the Theme Studio preview. */
-export function MainTabBar({ selected, avatarUrl, onAvatarError, onNavigate }: {
+/** Memoised: the bar around it re-renders each time it hides or comes back on a scroll. */
+export const MainTabBar = memo(function MainTabBar({ selected, avatarUrl, onAvatarError, onNavigate }: {
   selected?: string; avatarUrl?: string | null; onAvatarError?: () => void;
   onNavigate: (name: string) => void;
 }) {
@@ -69,4 +70,4 @@ export function MainTabBar({ selected, avatarUrl, onAvatarError, onNavigate }: {
       </View>
     </View>
   </View>;
-}
+});

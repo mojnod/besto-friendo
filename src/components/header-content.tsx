@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Icon, useUI } from "../design/ui";
@@ -10,7 +10,8 @@ import { Wordmark } from "./wordmark";
 export type HeaderVariant = "default" | "home" | "community" | "profile";
 
 /** The app header's presentation, shared with Theme Studio without its live inbox subscriptions. */
-export function HeaderContent({ variant = "default", immersive = false, unreadNotificationCount = 0, onScrollToTop, onNotifications, openProfileShare, onSettings }: {
+/** Memoised: the header around it re-renders each time it hides or comes back on a scroll. */
+export const HeaderContent = memo(function HeaderContent({ variant = "default", immersive = false, unreadNotificationCount = 0, onScrollToTop, onNotifications, openProfileShare, onSettings }: {
   variant?: HeaderVariant; immersive?: boolean; unreadNotificationCount?: number;
   onScrollToTop?: () => void; onNotifications?: () => void;
   openProfileShare?: (() => void) | null; onSettings?: () => void;
@@ -31,7 +32,7 @@ export function HeaderContent({ variant = "default", immersive = false, unreadNo
         {/* AniList has no direct messages, so the slot the inbox had holds Settings on every page. */}
         <View style={styles.rightActions}>{variant === "profile" && openProfileShare && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={openProfileShare} style={styles.icon}><View style={iconDisc}><Icon name="share-social-outline" size={23} color={iconColor} /></View></Pressable>}{onSettings && <Pressable accessibilityRole="button" accessibilityLabel="Open settings" hitSlop={8} onPress={onSettings} style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.55 : 1 }]}><View style={iconDisc ?? styles.iconFrame}><Icon name="settings-outline" size={24} color={iconColor} /></View></Pressable>}</View>
   </View>;
-}
+});
 
 const createStyles = (c: ThemeColors) => StyleSheet.create({
   header: { position: "relative", height: CHROME_HEADER_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8 },

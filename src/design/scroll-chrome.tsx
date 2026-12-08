@@ -213,7 +213,8 @@ export function ChromeTabBar({ children, fullHide = false }: PropsWithChildren<{
   const { top } = useSafeAreaInsets();
   // One sheet of glass behind the page tabs, reaching up behind the header and the status bar, so header and tabs
   // read as one bar. It travels with the tabs as they hide.
-  const backdrop = glass && fullHide ? <ChromeBackdrop style={{ top: -(CHROME_HEADER_HEIGHT + top) }} /> : null;
+  const backdropStyle = useMemo(() => ({ top: -(CHROME_HEADER_HEIGHT + top) }), [top]);
+  const backdrop = glass && fullHide ? <ChromeBackdrop style={backdropStyle} /> : null;
   if (fullHide) return <View pointerEvents={chrome?.hidden ? "none" : "box-none"} accessibilityElementsHidden={chrome?.hidden} importantForAccessibility={chrome?.hidden ? "no-hide-descendants" : "auto"} style={{ height: CHROME_STACK_HEIGHT, paddingTop: CHROME_HEADER_HEIGHT, overflow: "visible", zIndex: 20, elevation: 20 }}>
     <Reanimated.View style={style}>{backdrop}{children}</Reanimated.View>
   </View>;

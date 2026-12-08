@@ -3,7 +3,7 @@ import { AppState, StyleSheet, View } from "react-native";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useUI } from "../design/ui";
-import { CHROME_HEADER_HEIGHT, CHROME_STACK_HEIGHT, useScrollChromeState } from "../design/scroll-chrome";
+import { CHROME_HEADER_HEIGHT, CHROME_STACK_HEIGHT, useScrollChromeActions, useScrollChromeState } from "../design/scroll-chrome";
 import { currentUserId } from "../data/auth";
 import { countUnreadNotifications } from "../data/anilist/notifications";
 import { setUnreadNotificationCount, subscribeUnreadRecount, unreadCountIsFresh, useUnreadNotificationCount } from "../data/notification-badge";
@@ -16,6 +16,8 @@ export function Header({ variant = "default" }: { variant?: Exclude<HeaderVarian
   const { c } = useUI();
   const unreadNotificationCount = useUnreadNotificationCount();
   const chrome = useScrollChromeState();
+  const scrollToTop = useScrollChromeActions()?.scrollToTop;
+  const onScrollToTop = useCallback(() => scrollToTop?.(), [scrollToTop]);
   const progress = chrome?.progress;
   const fullHide = variant === "home" || variant === "community";
   const travel = fullHide ? CHROME_STACK_HEIGHT : CHROME_HEADER_HEIGHT;
@@ -48,8 +50,11 @@ export function Header({ variant = "default" }: { variant?: Exclude<HeaderVarian
     <SafeAreaView edges={["top"]} pointerEvents="box-none">
       <Reanimated.View style={[{ backgroundColor: overBanner || glass ? "transparent" : c.background }, motionStyle]}>
         {overBanner && !glass && <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.background }, backgroundStyle]} />}
-        <HeaderContent variant={variant} unreadNotificationCount={unreadNotificationCount} onScrollToTop={() => chrome?.scrollToTop()} onNotifications={() => router.push("/notifications")} onSettings={() => router.push("/settings")} />
+        <HeaderContent variant={variant} unreadNotificationCount={unreadNotificationCount} onScrollToTop={onScrollToTop} onNotifications={openNotifications} onSettings={openSettings} />
       </Reanimated.View>
     </SafeAreaView>
   </View>;
 }
+
+const openNotifications = () => router.push("/notifications");
+const openSettings = () => router.push("/settings");

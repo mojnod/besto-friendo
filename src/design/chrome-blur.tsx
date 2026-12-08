@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren, type RefObject } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren, type RefObject } from "react";
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { useFocusEffect } from "expo-router";
@@ -60,8 +60,10 @@ export function ChromeBlurTarget({ children, style }: PropsWithChildren<{ style?
 /**
  * Fills its parent with glass: the blurred page plus a dark wash so labels on it stay readable over bright artwork.
  * `opacity` of the wash is the readability dial; the blur alone would let a white poster wash out white text.
+ * Memoised: the bars holding it re-render whenever they hide or come back, and rebuilding the blur each time kept
+ * the render thread busy for the whole of a scroll.
  */
-export function ChromeBackdrop({ style }: { style?: StyleProp<ViewStyle> }) {
+export const ChromeBackdrop = memo(function ChromeBackdrop({ style }: { style?: StyleProp<ViewStyle> }) {
   const { c } = useUI();
   const target = useContext(BlurRegistry)?.target ?? null;
   const paused = useBlurPaused();
@@ -72,7 +74,7 @@ export function ChromeBackdrop({ style }: { style?: StyleProp<ViewStyle> }) {
     {target && <BlurView blurTarget={target} blurMethod="dimezisBlurViewSdk31Plus" tint="systemChromeMaterialDark" intensity={80} style={paused ? styles.parked : StyleSheet.absoluteFill} />}
     <View style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(base, target && !paused ? 0.45 : 0.94) }]} />
   </View>;
-}
+});
 
 /** Frosted glass for something floating over any screen: blurs the focused tab when there is one, else a see-through fill. */
 export function FloatingGlass() {

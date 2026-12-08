@@ -319,7 +319,10 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
         <Text style={s.small}>Your AniList bio shows here. Write it in AniList&apos;s settings.</Text>
       </Pressable> : null}
     {besto && besto.overall.confidence !== "none"
-      ? <BestoTypeCard profile={besto} title={own ? "Your Besto Type" : `${name}'s Besto Type`} onPress={() => router.push({ pathname: "/besto-type", params: own ? {} : { id: userId, name } } as never)} />
+      ? <View style={{ gap: 10 }}>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{own ? "Your Besto Type" : `${name}'s Besto Type`}</Text>
+        <BestoTypeCard compact profile={besto} onPress={() => router.push({ pathname: "/besto-type", params: own ? {} : { id: userId, name } } as never)} />
+      </View>
       : besto === undefined ? <LoadingSpinner label="Working out Besto Type" />
         : <View style={{ padding: 16, borderRadius: 18, ...raised(c), gap: 6 }}>
           <Text style={s.cardTitle}>{own ? "Your Besto Type is still forming" : `${name}'s Besto Type is still forming`}</Text>
