@@ -1,0 +1,21 @@
+# Cloudflare Pages reads this file. Every page: no framing, no sniffing, no referrer leaking, nothing loaded from
+# other sites (the site uses only its own files).
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+
+# Pictures never change under the same name; let browsers keep them for a week.
+/img/*
+  Cache-Control: public, max-age=604800
+
+# The display font, likewise.
+/fonts/*
+  Cache-Control: public, max-age=604800
+
+# Android App Links: must be served as JSON.
+/.well-known/assetlinks.json
+  Content-Type: application/json
+  Access-Control-Allow-Origin: *

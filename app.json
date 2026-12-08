@@ -1,0 +1,117 @@
+{
+  "expo": {
+    "scheme": "besto",
+    "backgroundColor": "#0B0B0D",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "UpNext",
+              "label": "Up Next",
+              "description": "Your next episodes from AniList",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "widgetFeatures": "reconfigurable|configuration_optional",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand/splash-mark.png",
+          "imageWidth": 128,
+          "backgroundColor": "#0B0B0D"
+        }
+      ],
+      "expo-sharing",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/brand/notification-icon.png",
+          "color": "#C8102E"
+        }
+      ],
+      [
+        "./plugins/with-app-icon-choices.js",
+        {
+          "resDir": "./assets/app-icons/android/res",
+          "choices": [
+            {
+              "name": "logo_white",
+              "backgroundColor": "#FFFFFF"
+            },
+            {
+              "name": "logo_red",
+              "backgroundColor": "#C8102E"
+            },
+            {
+              "name": "wordmark_dark",
+              "backgroundColor": "#0B0B0D"
+            },
+            {
+              "name": "wordmark_white",
+              "backgroundColor": "#FFFFFF"
+            },
+            {
+              "name": "wordmark_red",
+              "backgroundColor": "#C8102E"
+            }
+          ]
+        }
+      ]
+    ],
+    "slug": "besto-friendo",
+    "name": "Besto Friendo",
+    "platforms": [
+      "android",
+      "web"
+    ],
+    "icon": "./assets/brand/icon.png",
+    "web": {
+      "output": "static",
+      "favicon": "./assets/brand/favicon.png"
+    },
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.bestofriendo.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png",
+        "backgroundColor": "#0B0B0D"
+      },
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "predictiveBackGestureEnabled": true,
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "a54587a4-c629-4202-b859-19f317f882ef"
+      }
+    },
+    "owner": "donjom",
+    "updates": {
+      "url": "https://u.expo.dev/a54587a4-c629-4202-b859-19f317f882ef"
+    }
+  }
+}

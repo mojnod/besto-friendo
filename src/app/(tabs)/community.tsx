@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Pressable, Text, View, type FlatList } from "react-native";
+import Reanimated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon, useUI } from "../../design/ui";
+import { CHROME_STACK_HEIGHT, ChromeFrame, useChromeScroll, useChromeTopInset, useRegisterScrollToTop, useScrollChromeActions } from "../../design/scroll-chrome";
+import { auth, signInWithAniList } from "../../data/auth";
+import { deletePost, fetchFeed, fetchUserFeed, saveTextPost, toggleLike, type FeedFilter, type FeedPost } from "../../data/anilist/activity";
+import { fetchForumFeed, FORUM_CATEGORIES, type ForumCategoryId } from "../../data/anilist/forum";
+import { feedFresh, readCachedFeed, subscribeFeedsInvalidated, writeFeed, invalidateFeeds, type FeedTab } from "../../data/feed-cache";
+import { blockUser, isBlocked, useBlockedUsers } from "../../data/blocks";
+import { messageOf } from "../../data/error-message";
+import { useNoticeActions } from "../../data/app-data";
+import { showDialog } from "../../design/dialog";
+import { PullToRefresh } from "../../components/pull-to-refresh";
+import { BackToTop } from "../../components/scroll-floating";
+import { SwipeTabs } from "../../components/swipe-tabs";
+import { FilterMenu } from "../../components/app-ui";
+import { PostCard, PostMenu } from "../../components/post-card";
+import { PostComposer } from "../../components/post-composer";
+import { FeedPageSkeleton, FeedSkeleton } from "../../components/feed-skeleton";
+import { FadeInOnce } from "../../design/motion";
+
+const tabs = ["Following", "Global", "You"] as const satisfies readonly FeedTab[];
+const FILTER_LABELS: Record<FeedFilter, string> = { all: "Everything", text: "Posts", list: "List Updates", anime: "Anime Updates", manga: "Manga Updates", forum: "Forum Threads" };
+const FILTERS = Object.keys(FILTER_LABELS) as FeedFilter[];
+const FEED_BOTTOM_CLEARANCE = 124;
+
+type FeedState = { posts: FeedPost[]; page: number; hasMore: boolean; loaded: boolean; loading: boolean; loadingMore: boolean; error: string; appendError: string };
+const emptyFeed: FeedState = { posts: [], page: 0, hasMore: true, loaded: false, loading: false, loadingMore: false, error: "", appendError: "" };
+const initialFeeds = (): Record<FeedTab, FeedState> => ({ Following: { ...emptyFeed }, Global: { ...emptyFeed }, You: { ...emptyFeed } });
+
+/**
+ * Socials: AniList activity from people you follow, everyone, and you, with a box to post (GIFs welcome). The Forum
+ * Threads filter turns each feed into AniList's forum: every thread by latest reply (Global), the threads you
+ * subscribe to (Following) and the ones you started (You), narrowed by forum category.
+ */
+export default function Community() {
+  const { c, s } = useUI();
+  const insets = useSafeAreaInsets();
+  const top = CHROME_STACK_HEIGHT + useChromeTopInset(); // the chrome, plus the status bar the page runs behind
+  const { showNotice } = useNoticeActions();
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const requested = tabs.find((value) => value === section);
+  const [tab, setTab] = useState<FeedTab>(requested ?? "Following");
+  const [filter, setFilter] = useState<FeedFilter>("all");
+  const [category, setCategory] = useState<ForumCategoryId>(null);
+  const forum = filter === "forum";
+  /** What a feed's saved copy is filed under: the filter, and the category when it shows the forum. */
+  const feedKey = forum ? `forum:${category ?? "all"}` : filter;
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const [feeds, setFeeds] = useState(initialFeeds);
+  const held = useRef(feeds);
+  held.current = feeds;
+  const stale = useRef(new Set<FeedTab>());
+  const requests = useRef<Partial<Record<FeedTab, AbortController>>>({});
+  const [refreshing, setRefreshing] = useState<FeedTab | null>(null);
+  const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [focused, setFocused] = useState(false);
+  const scrollRefs = useRef(new Map<FeedTab, FlatList<FeedPost>>());
+  const offsets = useRef<Record<FeedTab, number>>({ Following: 0, Global: 0, You: 0 });
+  const chrome = useScrollChromeActions();
+  const blockedVersion = useBlockedUsers();
+
+  const viewerRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const { subscription } = auth.onAuthStateChange((_event, session) => {
+      const next = session?.user.id ?? null;
+      if (viewerRef.current === next) return;
+      viewerRef.current = next;
+      // Another member's feeds (and their likes) must not stay on screen.
+      setFeeds(initialFeeds());
+      setViewerId(next);
+    }).data;
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => subscribeFeedsInvalidated(() => { for (const value of tabs) stale.current.add(value); }), []);
+
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    setNow(Date.now());
+    if (offsets.current[tab] <= 1 && chrome?.progress) chrome.progress.value = 0;
+    return () => setFocused(false);
+  }, [tab, chrome]));
+
+  useFocusEffect(useCallback(() => {
+    if (!requested) return;
+    setTab(requested);
+    router.setParams({ section: undefined });
+  }, [requested]));
+
+  const onScroll = useChromeScroll((offset) => { offsets.current[tab] = offset; }, tab, true, undefined, CHROME_STACK_HEIGHT);
+  useRegisterScrollToTop((animated) => scrollRefs.current.get(tab)?.scrollToOffset({ offset: 0, animated }));
+
+  const patch = useCallback((which: FeedTab, change: Partial<FeedState> | ((state: FeedState) => Partial<FeedState>)) => {
+    setFeeds((current) => ({ ...current, [which]: { ...current[which], ...(typeof change === "function" ? change(current[which]) : change) } }));
+  }, []);
+
+  const needsAccount = (which: FeedTab) => which !== "Global" && !viewerId;
+
+  const load = useCallback(async (which: FeedTab, page: number, mode: "open" | "refresh" | "more" = "open") => {
+    if (which !== "Global" && !viewerId) { patch(which, { loaded: true, loading: false, hasMore: false }); return; }
+    requests.current[which]?.abort();
+    const controller = new AbortController();
+    requests.current[which] = controller;
+    if (mode === "more") patch(which, { loadingMore: true, appendError: "" });
+    else patch(which, { loading: true, error: "" });
+    try {
+      const result = forum
+        ? await fetchForumFeed(which === "Global" ? "global" : which === "Following" ? "subscribed" : "user", { userId: viewerId, categoryId: category, page, signal: controller.signal })
+        : which === "You" ? await fetchUserFeed(viewerId!, filter, page, controller.signal) : await fetchFeed(which === "Global" ? "global" : "following", filter, page, controller.signal, viewerId);
+      if (controller.signal.aborted) return;
+      if (page === 1) writeFeed(viewerId, which, feedKey, result);
+      stale.current.delete(which);
+      patch(which, (state) => ({
+        posts: page === 1 ? result.posts : [...state.posts, ...result.posts.filter((post) => !state.posts.some((known) => known.id === post.id))],
+        page, hasMore: result.hasMore, loaded: true, loading: false, loadingMore: false, error: "", appendError: "",
+      }));
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const message = messageOf(cause, "Could not load posts from AniList.");
+      patch(which, mode === "more" ? { loadingMore: false, appendError: message } : { loading: false, loaded: true, error: message });
+    } finally {
+      if (requests.current[which] === controller) delete requests.current[which];
+      if (mode === "refresh") setRefreshing(null);
+    }
+  }, [viewerId, filter, forum, category, feedKey, patch]);
+
+  // Open a feed from its saved first page, then refresh it if that copy is old.
+  const open = useCallback(async (which: FeedTab) => {
+    const state = held.current[which];
+    if (state.loaded && !stale.current.has(which)) return;
+    if (!state.posts.length) {
+      const saved = await readCachedFeed(viewerId, which, feedKey);
+      if (saved && !held.current[which].posts.length) {
+        patch(which, { posts: saved.posts, page: 1, hasMore: saved.hasMore, loaded: true });
+        if (feedFresh(saved) && !stale.current.has(which)) return;
+      }
+    }
+    void load(which, 1);
+  }, [viewerId, feedKey, patch, load]);
+
+  useEffect(() => { if (focused) void open(tab); }, [focused, tab, open]);
+
+  // A new filter or forum category starts every feed again.
+  const restart = () => {
+    for (const request of Object.values(requests.current)) request?.abort();
+    requests.current = {};
+    setFeeds(initialFeeds());
+  };
+  const changeFilter = (next: FeedFilter) => {
+    if (next === filter) return;
+    restart();
+    setFilter(next);
+  };
+  const changeCategory = (next: ForumCategoryId) => {
+    if (next === category) return;
+    restart();
+    setCategory(next);
+  };
+
+  const updatePost = useCallback((id: string, change: (post: FeedPost) => FeedPost) => {
+    setFeeds((current) => Object.fromEntries(tabs.map((which) => [which, { ...current[which], posts: current[which].posts.map((post) => post.id === id ? change(post) : post) }])) as Record<FeedTab, FeedState>);
+  }, []);
+
+  const like = useCallback((post: FeedPost) => {
+    if (!viewerId) { showNotice("Sign in with AniList to like posts."); return; }
+    const liked = !post.liked;
+    updatePost(post.id, (row) => ({ ...row, liked, likeCount: Math.max(0, row.likeCount + (liked ? 1 : -1)) }));
+    void toggleLike(post.id, post.kind === "thread" ? "THREAD" : "ACTIVITY")
+      .then((result) => updatePost(post.id, (row) => ({ ...row, ...result })))
+      .catch((cause: unknown) => {
+        updatePost(post.id, (row) => ({ ...row, liked: post.liked, likeCount: post.likeCount }));
+        showNotice(messageOf(cause, "Your like could not be saved."));
+      });
+  }, [viewerId, updatePost, showNotice]);
+
+  const removePost = useCallback((post: FeedPost) => {
+    showDialog("Delete this post?", "It will be deleted from AniList with its replies.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => {
+        void deletePost(post.id).then(() => {
+          setFeeds((current) => Object.fromEntries(tabs.map((which) => [which, { ...current[which], posts: current[which].posts.filter((row) => row.id !== post.id) }])) as Record<FeedTab, FeedState>);
+          invalidateFeeds();
+        }, (cause: unknown) => showNotice(messageOf(cause, "The post could not be deleted.")));
+      } },
+    ]);
+  }, [showNotice]);
+
+  const hidePerson = useCallback((post: FeedPost) => {
+    showDialog(`Hide ${post.user.name}?`, "Their posts and replies are hidden on this phone, and you unfollow them. AniList has no block list, so they can still see your profile on AniList.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Hide", style: "destructive", onPress: () => { void blockUser(post.user.id).then(() => showNotice(`${post.user.name} is hidden`)); } },
+    ]);
+  }, [showNotice]);
+
+  const publish = useCallback(async (text: string) => {
+    const post = await saveTextPost(text);
+    setFeeds((current) => ({
+      ...current,
+      Following: { ...current.Following, posts: [post, ...current.Following.posts] },
+      You: { ...current.You, posts: [post, ...current.You.posts] },
+    }));
+    invalidateFeeds();
+    stale.current.delete("Following");
+    stale.current.delete("You");
+  }, []);
+
+  const visible = useMemo(() => {
+    void blockedVersion;
+    return Object.fromEntries(tabs.map((which) => [which, feeds[which].posts.filter((post) => !isBlocked(post.user.id))])) as Record<FeedTab, FeedPost[]>;
+  }, [feeds, blockedVersion]);
+
+  const page = (which: FeedTab) => {
+    const state = feeds[which];
+    const posts = visible[which];
+    const showSkeleton = !state.error && !posts.length && (!state.loaded || state.loading);
+    return <PullToRefresh refreshing={refreshing === which} onRefresh={() => { setRefreshing(which); void load(which, 1, "refresh"); }} indicatorTop={top} enabled={which === tab && !needsAccount(which)}>
+      <Reanimated.FlatList
+        ref={(instance) => { if (instance) scrollRefs.current.set(which, instance as unknown as FlatList<FeedPost>); else scrollRefs.current.delete(which); }}
+        data={posts}
+        keyExtractor={(post) => post.key}
+        renderItem={({ item }) => <FadeInOnce id={`post:${item.key}`}><PostCard post={item} now={now} onLike={like} onMenu={setMenuPost} /></FadeInOnce>}
+        showsVerticalScrollIndicator={false}
+        style={{ flex: 1 }}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        onEndReached={() => { if (state.loaded && state.hasMore && !state.loading && !state.loadingMore && !state.appendError && posts.length) void load(which, state.page + 1, "more"); }}
+        onEndReachedThreshold={0.6}
+        onScroll={which === tab ? onScroll : undefined}
+        scrollEventThrottle={16}
+        overScrollMode="never"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top + 10 }}
+        ListHeaderComponent={<View style={{ gap: 10, paddingBottom: 4 }}>
+          {viewerId && which !== "Global" && !forum && <PostComposer placeholder="What are you watching or reading?" onSubmit={publish} />}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <FilterMenu label="Show" icon="funnel-outline" values={FILTERS} value={filter} display={(value) => FILTER_LABELS[value as FeedFilter]} onChange={(value) => changeFilter(value as FeedFilter)} />
+            {forum && <FilterMenu label="Category" values={FORUM_CATEGORIES.map((item) => item.name)} value={FORUM_CATEGORIES.find((item) => item.id === category)?.name ?? "All Categories"} onChange={(value) => changeCategory(FORUM_CATEGORIES.find((item) => item.name === value)?.id ?? null)} />}
+            <View style={{ flex: 1 }} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Find People" onPress={() => router.push("/feature/people" as never)} hitSlop={6} style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: c.surface }}>
+              <Icon name="person-add-outline" size={19} color={c.accent} />
+            </Pressable>
+          </View>
+          {showSkeleton && <FeedSkeleton label={`Loading ${which.toLowerCase()} posts`} />}
+          {!!state.error && <View style={{ gap: 8, marginTop: 12 }}>
+            <Text accessibilityRole="alert" style={s.small}>{state.error}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void load(which, 1)} style={{ alignSelf: "flex-start", paddingVertical: 8 }}><Text style={s.link}>Try Again</Text></Pressable>
+          </View>}
+        </View>}
+        ListEmptyComponent={needsAccount(which)
+          ? <View style={{ gap: 12, marginTop: 16 }}>
+            <Text style={s.body}>{which === "You" ? "Sign in with AniList to see your own posts and list updates." : "Sign in with AniList to see posts from people you follow."}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 18, borderRadius: 22, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Sign In with AniList</Text></Pressable>
+          </View>
+          : state.loaded && !state.loading && !state.error ? <View style={{ gap: 10, marginTop: 16 }}>
+            <Text style={s.body}>{forum
+              ? which === "Following" ? "Threads you subscribe to on AniList show up here." : which === "You" ? "Threads you start on AniList show up here." : "No threads in this category right now."
+              : which === "Following" ? "Nothing here yet. Follow people on AniList, or find fans with your taste." : which === "You" ? "Your posts and list updates show up here." : "No posts to show right now."}</Text>
+            {which === "Following" && !forum && <Pressable accessibilityRole="button" onPress={() => router.push("/feature/people" as never)}><Text style={s.link}>Find People</Text></Pressable>}
+          </View> : null}
+        ListFooterComponent={<View style={{ minHeight: FEED_BOTTOM_CLEARANCE + insets.bottom }}>
+          {state.loadingMore && <FeedPageSkeleton />}
+          {!!state.appendError && <Pressable accessibilityRole="button" onPress={() => void load(which, state.page + 1, "more")} style={{ minHeight: 48, justifyContent: "center" }}>
+            <Text numberOfLines={2} style={s.small}>{state.appendError}</Text>
+            <Text style={s.link}>Try Again</Text>
+          </Pressable>}
+        </View>}
+      />
+    </PullToRefresh>;
+  };
+
+  return <View style={{ flex: 1, backgroundColor: c.background }}>
+    <ChromeFrame topInset={insets.top}>
+      <SwipeTabs fullHideNavigation tabs={tabs} value={tab} onChange={setTab} renderPage={(which) => page(which)} />
+    </ChromeFrame>
+    <BackToTop />
+    <PostMenu post={menuPost} viewerId={viewerId} onClose={() => setMenuPost(null)} onDelete={removePost} onHide={hidePerson} />
+  </View>;
+}

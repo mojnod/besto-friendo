@@ -1,0 +1,206 @@
+import { type MediaKind } from "../anime";
+import { gql, mutate } from "./client";
+import { MEDIA_TASTE, type FuzzyDate, type MediaRow } from "./media";
+
+/**
+ * A member's AniList list: the library. Besto Friendo keeps no copy anywhere but the phone; every change is a
+ * SaveMediaListEntry on the member's own AniList account, so anilist.co and every other AniList app see it too.
+ *
+ * Scores are read in POINT_10_DECIMAL (0-10, one decimal; 0 means unscored) and written as scoreRaw (0-100), which
+ * AniList accepts whatever score format the member picked on their profile.
+ */
+
+export type AniListStatus = "CURRENT" | "PLANNING" | "COMPLETED" | "DROPPED" | "PAUSED" | "REPEATING";
+
+export type ListEntryRow = {
+  id: number;
+  mediaId: number;
+  status: AniListStatus | null;
+  score: number | null;
+  progress: number | null;
+  progressVolumes: number | null;
+  repeat: number | null;
+  private: boolean | null;
+  notes: string | null;
+  customLists: Record<string, boolean> | null;
+  startedAt: FuzzyDate;
+  completedAt: FuzzyDate;
+  updatedAt: number | null;
+  createdAt: number | null;
+};
+
+const ENTRY_FIELDS = `id mediaId status score(format: POINT_10_DECIMAL) progress progressVolumes repeat private notes customLists startedAt { year month day } completedAt { year month day } updatedAt createdAt`;
+
+export type ListEntryWithMedia = ListEntryRow & { media: MediaRow };
+
+const COLLECTION_QUERY = `query ($userId: Int, $type: MediaType, $chunk: Int) {
+  MediaListCollection(userId: $userId, type: $type, chunk: $chunk, perChunk: 500, forceSingleCompletedList: true) {
+    hasNextChunk
+    lists { name isCustomList status entries { ${ENTRY_FIELDS} media { ${MEDIA_TASTE} } } }
+  }
+}`;
+
+/**
+ * Every entry on a member's anime or manga list, one row per title (custom lists repeat titles, so they are
+ * folded in rather than listed twice). AniList answers in chunks of up to 500 entries.
+ */
+export async function fetchListCollection(userId: number, kind: MediaKind, signal?: AbortSignal): Promise<ListEntryWithMedia[]> {
+  const byMedia = new Map<number, ListEntryWithMedia>();
+  for (let chunk = 1; chunk < 40; chunk++) {
+    const data = await gql<{ MediaListCollection: { hasNextChunk: boolean | null; lists: { name: string; isCustomList: boolean; entries: ListEntryWithMedia[] | null }[] | null } | null }>(
+      COLLECTION_QUERY, { userId, type: kind === "manga" ? "MANGA" : "ANIME", chunk }, { signal });
+    const collection = data.MediaListCollection;
+    for (const list of collection?.lists ?? []) {
+      for (const entry of list.entries ?? []) {
+        if (!entry?.media) continue;
+        if (!byMedia.has(entry.mediaId) || !list.isCustomList) byMedia.set(entry.mediaId, entry);
+      }
+    }
+    if (!collection?.hasNextChunk) break;
+  }
+  return [...byMedia.values()];
+}
+
+const ENTRY_QUERY = `query ($mediaId: Int) {
+  Media(id: $mediaId) { id type isFavourite mediaListEntry { ${ENTRY_FIELDS} } }
+}`;
+
+/** The signed-in member's entry for one title (null when it is not on their list), and whether it is a favourite. */
+export async function fetchOwnEntry(mediaId: number, signal?: AbortSignal): Promise<{ entry: ListEntryRow | null; favourite: boolean; kind: MediaKind }> {
+  const data = await gql<{ Media: { id: number; type: string | null; isFavourite: boolean; mediaListEntry: ListEntryRow | null } | null }>(ENTRY_QUERY, { mediaId }, { signal });
+  return { entry: data.Media?.mediaListEntry ?? null, favourite: Boolean(data.Media?.isFavourite), kind: data.Media?.type === "MANGA" ? "manga" : "anime" };
+}
+
+export type EntryChanges = {
+  status?: AniListStatus | null;
+  /** 0-10; null clears the score. */
+  score?: number | null;
+  progress?: number;
+  progressVolumes?: number;
+  repeat?: number;
+  private?: boolean;
+  notes?: string | null;
+  customLists?: string[];
+  startedAt?: { year: number | null; month: number | null; day: number | null } | null;
+  completedAt?: { year: number | null; month: number | null; day: number | null } | null;
+};
+
+const SAVE_MUTATION = `mutation ($mediaId: Int, $status: MediaListStatus, $scoreRaw: Int, $progress: Int, $progressVolumes: Int, $repeat: Int, $private: Boolean, $notes: String, $customLists: [String], $startedAt: FuzzyDateInput, $completedAt: FuzzyDateInput) {
+  SaveMediaListEntry(mediaId: $mediaId, status: $status, scoreRaw: $scoreRaw, progress: $progress, progressVolumes: $progressVolumes, repeat: $repeat, private: $private, notes: $notes, customLists: $customLists, startedAt: $startedAt, completedAt: $completedAt) { ${ENTRY_FIELDS} }
+}`;
+
+/** Only the fields in `changes` are sent, so nothing else on the entry is touched. */
+export function entryVariables(mediaId: number, changes: EntryChanges): Record<string, unknown> {
+  const variables: Record<string, unknown> = { mediaId };
+  if (changes.status !== undefined && changes.status !== null) variables.status = changes.status;
+  if (changes.score !== undefined) variables.scoreRaw = changes.score == null ? 0 : Math.max(0, Math.min(100, Math.round(changes.score * 10)));
+  if (changes.progress !== undefined) variables.progress = Math.max(0, Math.floor(changes.progress));
+  if (changes.progressVolumes !== undefined) variables.progressVolumes = Math.max(0, Math.floor(changes.progressVolumes));
+  if (changes.repeat !== undefined) variables.repeat = Math.max(0, Math.floor(changes.repeat));
+  if (changes.private !== undefined) variables.private = changes.private;
+  if (changes.notes !== undefined) variables.notes = changes.notes ?? "";
+  if (changes.customLists !== undefined) variables.customLists = changes.customLists;
+  // AniList clears a date when every part is null.
+  if (changes.startedAt !== undefined) variables.startedAt = changes.startedAt ?? { year: null, month: null, day: null };
+  if (changes.completedAt !== undefined) variables.completedAt = changes.completedAt ?? { year: null, month: null, day: null };
+  return variables;
+}
+
+export async function saveEntry(mediaId: number, changes: EntryChanges): Promise<ListEntryRow> {
+  const data = await mutate<{ SaveMediaListEntry: ListEntryRow }>(SAVE_MUTATION, entryVariables(mediaId, changes));
+  return data.SaveMediaListEntry;
+}
+
+export async function deleteEntry(entryId: number): Promise<void> {
+  await mutate(`mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`, { id: entryId });
+}
+
+/**
+ * Flips a favourite and reads the result from the mutation's own answer: the member's favourites as they stand after
+ * it. Reading the title back instead (Media.isFavourite) answers from a cache for a while after a change, so it
+ * reported the old state. Null when the answer cannot tell (more favourites than one page holds).
+ */
+async function flipFavourite(kind: MediaKind, mediaId: number): Promise<boolean | null> {
+  const field = kind === "manga" ? "manga" : "anime";
+  const data = await mutate<{ ToggleFavourite: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } } | null> | null }>(
+    `mutation ($id: Int) { ToggleFavourite(${field}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id: mediaId });
+  const page = data.ToggleFavourite?.[field];
+  if (!page) return null;
+  if (page.nodes.some((node) => node.id === mediaId)) return true;
+  return page.pageInfo.hasNextPage ? null : false;
+}
+
+/**
+ * Sets a title's favourite to `want` and resolves to what AniList then holds. AniList only offers a toggle, so a toggle
+ * made from a stale idea of the current state (liked or unliked on the website since) did the opposite of the tap.
+ * When the toggle lands the wrong way, it is toggled back once.
+ */
+export async function setFavourite(kind: MediaKind, mediaId: number, want: boolean): Promise<boolean> {
+  const first = await flipFavourite(kind, mediaId);
+  if (first === null || first === want) return want;
+  return (await flipFavourite(kind, mediaId)) ?? want;
+}
+
+/** A character's or staff member's favourite, set to `want` the same way as a title's: toggle, read the answer, undo once if wrong. */
+export async function setPersonFavourite(kind: "character" | "staff", id: number, want: boolean): Promise<boolean> {
+  const field = kind === "character" ? "characters" : "staff";
+  const flip = async () => {
+    const data = await mutate<{ ToggleFavourite: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } } | null> | null }>(
+      `mutation ($id: Int) { ToggleFavourite(${kind}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id });
+    const page = data.ToggleFavourite?.[field];
+    if (!page) return null;
+    if (page.nodes.some((node) => node.id === id)) return true;
+    return page.pageInfo.hasNextPage ? null : false;
+  };
+  const first = await flip();
+  if (first === null || first === want) return want;
+  return (await flip()) ?? want;
+}
+
+export async function toggleCharacterFavourite(characterId: number): Promise<void> {
+  await mutate(`mutation ($id: Int) { ToggleFavourite(characterId: $id) { characters(perPage: 1) { pageInfo { total } } } }`, { id: characterId });
+}
+
+/** The ids of a member's favourite anime or manga, in their order. */
+export async function fetchFavouriteIds(userId: number, kind: MediaKind, signal?: AbortSignal): Promise<number[]> {
+  const ids: number[] = [];
+  const field = kind === "manga" ? "manga" : "anime";
+  for (let page = 1; page <= 10; page++) {
+    const data = await gql<{ User: { favourites: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } }> | null } | null }>(
+      `query ($id: Int, $page: Int) { User(id: $id) { favourites { ${field}(page: $page, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } } }`, { id: userId, page }, { signal });
+    const connection = data.User?.favourites?.[field];
+    ids.push(...(connection?.nodes ?? []).map((node) => node.id));
+    if (!connection?.pageInfo.hasNextPage) break;
+  }
+  return ids;
+}
+
+// --- status mapping -------------------------------------------------------------------------------------------------
+
+export type AppStatus = "plan" | "watching" | "completed" | "paused" | "dropped" | null;
+
+export function appStatus(status: AniListStatus | null | undefined): AppStatus {
+  switch (status) {
+    case "CURRENT": case "REPEATING": return "watching";
+    case "PLANNING": return "plan";
+    case "COMPLETED": return "completed";
+    case "PAUSED": return "paused";
+    case "DROPPED": return "dropped";
+    default: return null;
+  }
+}
+
+/** A rewatch in progress stays REPEATING while the member keeps logging episodes. */
+export function aniListStatus(status: AppStatus, previous?: AniListStatus | null): AniListStatus | null {
+  switch (status) {
+    case "watching": return previous === "REPEATING" ? "REPEATING" : "CURRENT";
+    case "plan": return "PLANNING";
+    case "completed": return "COMPLETED";
+    case "paused": return "PAUSED";
+    case "dropped": return "DROPPED";
+    default: return null;
+  }
+}
+
+/** AniList stores 0 for unscored. */
+export const entryScore = (score: number | null | undefined) => score && score > 0 ? Math.round(score * 10) / 10 : null;

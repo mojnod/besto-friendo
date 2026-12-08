@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { router } from "expo-router";
+import type { Anime, MediaKind } from "../data/anime";
+import { type PersonStat, type StatRow, type UserMediaStats } from "../data/anilist/user-stats";
+import { paintProfileStats, peekProfileStats, takeProfileRefresh } from "../data/profile-cache";
+import { SERIES_COLORS, withAlpha } from "../data/chart-colors";
+import { heatReadout } from "../data/heat-grid";
+import { kindOf, wordsFor } from "../data/media-words";
+import { calendarWeeks, dayKey, ratingBands, statuses as STATUS_COLORS } from "../data/profile-stats";
+import { formatBucketScore } from "../data/rating-buckets";
+import { messageOf } from "../data/error-message";
+import { useTheme } from "../design/theme";
+import { Icon, Section, useUI } from "../design/ui";
+import { Progress } from "./app-ui";
+import { CoverImage } from "./cover-image";
+import { HeatGrid, type HeatCell } from "./heat-grid";
+import { KindSwitch } from "./kind-switch";
+import { LoadingGroup, SkeletonBlock } from "./home-skeletons";
+import { ProfilePosterRow, type ProfilePoster } from "./profile-poster-row";
+import { ProfileRatingDistribution } from "./profile-stats";
+import { ShowMore, SplitBar, StatGrid, StatsChapter } from "./recap-sections";
+
+/** AniList keeps about six months of daily activity, so the grid covers that and no more: older days are unknown, not empty. */
+const ACTIVITY_WEEKS = 26;
+const LEVEL_ALPHA = [0, 0.4, 0.67, 1] as const;
+const activityLevel = (amount: number): 0 | 1 | 2 | 3 => amount <= 0 ? 0 : amount < 3 ? 1 : amount < 8 ? 2 : 3;
+
+/** AniList's list statuses, in the colours the rest of the app gives them. */
+const STATUS_KEYS: Record<string, typeof STATUS_COLORS[number]["key"]> = { CURRENT: "watching", REPEATING: "watching", COMPLETED: "completed", PAUSED: "on_hold", DROPPED: "dropped", PLANNING: "planned" };
+function statusLabel(status: string, kind: MediaKind) {
+  const words = wordsFor(kind);
+  return status === "CURRENT" ? words.watching : status === "PLANNING" ? words.planned : status === "REPEATING" ? (kind === "manga" ? "Rereading" : "Rewatching")
+    : status === "COMPLETED" ? "Completed" : status === "PAUSED" ? "On hold" : status === "DROPPED" ? "Dropped" : status;
+}
+
+const formatDays = (minutes: number) => (minutes / 1440).toFixed(1);
+
+/**
+ * The profile's Analytics tab: AniList's own statistics (what its profile Stats page shows) told in the chapters the old
+ * analytics used: Overview, How You Rate, What You Watch, How You Watch. Rating charts and the "most" lists come from
+ * the member's list itself, already loaded for the profile; everything else is AniList's.
+ */
+export function ProfileStatsTab({ userId, library, libraryLoading, own, name, active }: { userId: string; library: Anime[]; libraryLoading: boolean; own: boolean; name: string; active: boolean }) {
+  const { c, s } = useUI();
+  const [kind, setKind] = useState<MediaKind>("anime");
+  const words = wordsFor(kind);
+  const key = `${userId}:${kind}`;
+  // The stats saved from the last visit are on screen at once; AniList's answer replaces them.
+  const [state, setState] = useState<{ key: string; stats: UserMediaStats | null; error: string } | null>(() => {
+    const saved = peekProfileStats(userId, kind);
+    return saved === undefined ? null : { key, stats: saved, error: "" };
+  });
+  const load = useCallback((force = false) => {
+    let current = true;
+    void paintProfileStats(userId, kind, (stats) => { if (current) setState({ key, stats, error: "" }); }, force || takeProfileRefresh(userId, kind === "manga" ? "stats:manga" : "stats:anime")).catch(
+      // A saved copy already on screen stays there; the error only shows when there is nothing to show.
+      (cause: unknown) => { if (current) setState((previous) => previous?.key === key && !previous.error ? previous : { key, stats: null, error: messageOf(cause, "These stats could not be loaded.") }); },
+    );
+    return () => { current = false; };
+  }, [userId, kind, key]);
+  useEffect(() => { if (active) return load(); }, [active, load]);
+  const loaded = state?.key === key ? state : null;
+  const titles = useMemo(() => library.filter((anime) => kindOf(anime) === kind), [library, kind]);
+  const subject = own ? "Your" : `${name}'s`;
+
+  const openRecap = (mode: "season" | "year") => router.push({ pathname: "/insights", params: own ? { mode } : { mode, userId } } as never);
+  return <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 14 }}>
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      {([["season", "Season Recap", "leaf-outline"], ["year", "Year in Anime", "calendar-outline"]] as const).map(([mode, label, icon]) => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`Open ${own ? "your" : `${name}'s`} ${label}`} onPress={() => openRecap(mode)}
+        style={({ pressed }) => ({ flex: 1, minHeight: 52, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 14, backgroundColor: c.surface, opacity: pressed ? 0.75 : 1 })}>
+        <Icon name={icon} size={18} color={c.accent} />
+        <Text numberOfLines={1} style={{ flex: 1, color: c.text, fontSize: 13, fontWeight: "800" }}>{label}</Text>
+        <Icon name="chevron-forward" size={15} color={c.muted} />
+      </Pressable>)}
+    </View>
+    <KindSwitch value={kind} onChange={setKind} />
+    {!loaded ? <StatsSkeleton active={active} />
+      : loaded.error ? <Pressable accessibilityRole="button" onPress={() => { setState(null); load(true); }}><Text accessibilityRole="alert" style={s.body}>{loaded.error}</Text><Text style={s.link}>Try Again</Text></Pressable>
+        : !loaded.stats ? <Text style={s.body}>AniList has no stats for this member.</Text>
+          : loaded.stats.count === 0 && !titles.length ? <Text style={s.body}>{own ? `Nothing on your ${words.noun} list yet.` : `${name} has nothing on their ${words.noun} list yet.`}</Text>
+            : <StatsBody stats={loaded.stats} titles={titles} libraryLoading={libraryLoading} subject={subject} own={own} active={active} />}
+    {!!loaded && !loaded.error && <Text style={[s.small, { fontSize: 11, color: withAlpha(c.muted, 0.9) }]}>Stats from AniList, which updates them every few hours.</Text>}
+  </View>;
+}
+
+function StatsSkeleton({ active }: { active: boolean }) {
+  return <LoadingGroup label="Loading stats" active={active} style={{ gap: 12 }}>
+    <SkeletonBlock style={{ width: "55%", height: 22, borderRadius: 6, marginTop: 18 }} />
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+      {[0, 1, 2, 3].map((cell) => <SkeletonBlock key={cell} style={{ flexGrow: 1, flexBasis: "46%", height: 84, borderRadius: 16 }} />)}
+    </View>
+    <SkeletonBlock style={{ width: "100%", height: 12, borderRadius: 6 }} />
+    <SkeletonBlock style={{ width: "45%", height: 22, borderRadius: 6, marginTop: 18 }} />
+    <SkeletonBlock style={{ width: "100%", height: 160, borderRadius: 12 }} />
+  </LoadingGroup>;
+}
+
+function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { stats: UserMediaStats; titles: Anime[]; libraryLoading: boolean; subject: string; own: boolean; active: boolean }) {
+  const { c, s } = useUI();
+  const { dark } = useTheme();
+  const seriesColors = dark ? SERIES_COLORS.dark : SERIES_COLORS.light;
+  const kind = stats.kind;
+  const words = wordsFor(kind);
+  const [more, setMore] = useState<Record<"rate" | "taste" | "watch", boolean>>({ rate: false, taste: false, watch: false });
+  const toggleMore = (chapter: "rate" | "taste" | "watch") => setMore((open) => ({ ...open, [chapter]: !open[chapter] }));
+  const [rating, setRating] = useState<number | null>(null);
+  const [gridWidth, setGridWidth] = useState(0);
+  const [dayReadout, setDayReadout] = useState<string | null>(null);
+
+  // --- Overview: AniList's totals and its status split.
+  const statusRows = stats.statuses.filter((row) => row.count > 0).map((row) => {
+    const color = STATUS_COLORS.find((item) => item.key === STATUS_KEYS[row.status])?.color ?? "#858A94";
+    return { key: row.status, label: statusLabel(row.status, kind), count: row.count, color };
+  });
+  const overview = kind === "anime" ? [
+    { value: stats.count.toLocaleString(), label: "Anime" },
+    { value: formatDays(stats.minutes), label: "Days watched" },
+    { value: stats.units.toLocaleString(), label: "Episodes watched" },
+    { value: stats.meanScore?.toFixed(1) ?? "—", label: "Mean score", detail: stats.standardDeviation != null ? `Spread ±${stats.standardDeviation.toFixed(1)}` : undefined },
+  ] : [
+    { value: stats.count.toLocaleString(), label: "Manga" },
+    { value: stats.units.toLocaleString(), label: "Chapters read" },
+    { value: stats.volumes.toLocaleString(), label: "Volumes read" },
+    { value: stats.meanScore?.toFixed(1) ?? "—", label: "Mean score", detail: stats.standardDeviation != null ? `Spread ±${stats.standardDeviation.toFixed(1)}` : undefined },
+  ];
+
+  // --- How You Rate: from the list itself, so a bar can open the titles behind it.
+  const rated = titles.filter((anime) => anime.score != null);
+  const scores = rated.map((anime) => anime.score!).sort((a, b) => a - b);
+  const median = scores.length ? scores.length % 2 ? scores[Math.floor(scores.length / 2)] : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2 : null;
+  const bands = ratingBands(titles);
+  const topRated = [...rated].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const lowRated = [...rated].sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+  const posterItems = (items: Anime[]): ProfilePoster[] => items.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover, score: anime.score }));
+  const selectedTitles = rating == null ? [] : rated.filter((anime) => anime.score === rating);
+
+  // --- What You Watch: AniList's genre, tag, studio and staff breakdowns.
+  const maxGenre = Math.max(1, ...stats.genres.map((genre) => genre.count));
+  const decades = useMemo(() => {
+    const counts = new Map<string, number>();
+    stats.releaseYears.forEach((row) => { const decade = `${Math.floor(row.year / 10) * 10}s`; counts.set(decade, (counts.get(decade) ?? 0) + row.count); });
+    return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.name.localeCompare(a.name));
+  }, [stats.releaseYears]);
+
+  // --- How You Watch: AniList's daily activity, and progress from the list.
+  const weeks = useMemo(() => calendarWeeks(stats.activity.map((day) => ({ key: day.key, points: day.points })), new Date(), ACTIVITY_WEEKS), [stats.activity]);
+  const days = weeks.flat().filter((day) => !day.future);
+  const activeDays = days.filter((day) => day.count > 0);
+  let bestStreak = 0;
+  let run = 0;
+  for (const day of days) { run = day.count ? run + 1 : 0; bestStreak = Math.max(bestStreak, run); }
+  let currentStreak = 0;
+  let index = days.length - 1;
+  if (index >= 0 && days[index].key === dayKey(new Date()) && !days[index].count) index -= 1;
+  for (; index >= 0 && days[index].count > 0; index -= 1) currentStreak += 1;
+  const heatColumns = useMemo<HeatCell[][]>(() => weeks.map((week) => week.map((day) => ({
+    key: day.key, amount: day.count, title: day.label, off: day.future,
+    color: day.count ? withAlpha(c.accent, LEVEL_ALPHA[activityLevel(day.count)]) : withAlpha(c.border, 0.3),
+  }))), [weeks, c.accent, c.border]);
+  const known = titles.reduce((total, anime) => total + Math.max(0, anime.episodes), 0);
+  const tracked = titles.reduce((total, anime) => total + (anime.episodes > 0 ? Math.min(anime.episodes, anime.watched) : 0), 0);
+  const mostProgress = [...titles].filter((anime) => anime.watched > 0).sort((a, b) => b.watched - a.watched);
+
+  const breakdown = (title: string, rows: StatRow[], total: number, unit?: (row: StatRow) => string) => <View style={{ gap: 10 }}>
+    <Section singleLine title={title} />
+    {rows.slice(0, 8).map((row) => <View key={row.name} style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text numberOfLines={1} style={[s.body, { flex: 1 }]}>{row.name}</Text>
+        <Text style={s.small}>{row.count.toLocaleString()}{row.meanScore != null ? ` · avg ${row.meanScore.toFixed(1)}` : ""}{unit ? ` · ${unit(row)}` : ""}</Text>
+      </View>
+      <Progress value={total ? row.count / total : 0} />
+    </View>)}
+  </View>;
+
+  return <>
+    <StatsChapter kicker="Overview" title={`${subject} ${kind === "anime" ? "Anime" : "Manga"} So Far`} />
+    <StatGrid items={overview} />
+    {statusRows.length > 0 && <>
+      <View accessible accessibilityLabel={statusRows.map((row) => `${row.label}: ${row.count}`).join(", ")} style={{ height: 12, flexDirection: "row", borderRadius: 6, overflow: "hidden", backgroundColor: c.border }}>
+        {statusRows.map((row) => <View key={row.key} style={{ flex: row.count, backgroundColor: row.color }} />)}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{statusRows.map((row) => <View key={row.key} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: row.color }} /><Text style={s.small}>{row.label} {row.count.toLocaleString()}</Text></View>)}</View>
+    </>}
+
+    <StatsChapter number={1} kicker="Ratings" title={own ? "How You Rate" : "How They Rate"} caption="How the scores spread out. Tap a bar to see the titles behind it." />
+    {libraryLoading ? <SkeletonBlock style={{ width: "100%", height: 160, borderRadius: 12 }} />
+      : !rated.length ? <Text style={s.small}>{own ? `Rate some ${words.noun} to see how your scores spread.` : `No rated ${words.noun} yet.`}</Text>
+        : <>
+          <ProfileRatingDistribution library={titles} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
+          {rating != null && <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={`Rated ${formatBucketScore(rating)}`} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>Clear</Text></Pressable></View>
+            <ProfilePosterRow key={rating} items={posterItems(selectedTitles)} showScore />
+          </View>}
+          <StatGrid items={[
+            { value: rated.length.toLocaleString(), label: "Titles rated" },
+            { value: median?.toFixed(1) ?? "—", label: "Median rating" },
+            { value: bands.atLeast8.toLocaleString(), label: "Rated 8 or higher" },
+            { value: bands.atMost5.toLocaleString(), label: "Rated 5 or lower" },
+          ]} />
+          <ShowMore open={more.rate} onToggle={() => toggleMore("rate")} label="ratings" />
+          {more.rate && <>
+            <Section singleLine title="Highest Rated" /><ProfilePosterRow items={posterItems(topRated.slice(0, 10))} showScore showRank />
+            <Section singleLine title="Lowest Rated" /><ProfilePosterRow items={posterItems(lowRated.slice(0, 10))} showScore />
+          </>}
+        </>}
+
+    <StatsChapter number={2} kicker="Taste" title={`What ${own ? "You" : "They"} ${kind === "anime" ? "Watch" : "Read"}`} caption="The genres, tags and people that keep coming back, from AniList." />
+    {stats.genres.length > 0 && <View accessible accessibilityLabel={stats.genres.slice(0, 8).map((genre) => `${genre.name}: ${genre.count}`).join(", ")} style={{ gap: 7 }}>
+      <Section singleLine title="Genre Mix" />
+      {stats.genres.slice(0, 8).map((genre, row) => <View key={genre.name} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text numberOfLines={1} style={{ width: 96, color: c.text, fontSize: 12, fontWeight: "700" }}>{genre.name}</Text>
+        <View style={{ flex: 1, height: 16, justifyContent: "center" }}>
+          <View style={{ width: `${Math.max(3, genre.count / maxGenre * 100)}%`, height: 16, borderRadius: 4, backgroundColor: seriesColors[row % seriesColors.length] }} />
+        </View>
+        <Text style={{ width: 34, textAlign: "right", color: c.muted, fontSize: 12, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{genre.count}</Text>
+        <Text style={{ width: 30, textAlign: "right", color: c.muted, fontSize: 11, fontVariant: ["tabular-nums"] }}>{genre.meanScore?.toFixed(1) ?? "—"}</Text>
+      </View>)}
+      <Text style={[s.small, { fontSize: 11 }]}>Titles in each genre, and their average score.</Text>
+    </View>}
+    {kind === "anime" && stats.studios.length > 0 && breakdown("Studios", stats.studios, stats.count, (row) => `${formatDays(row.amount)}d`)}
+    <ShowMore open={more.taste} onToggle={() => toggleMore("taste")} label="taste" />
+    {more.taste && <>
+      {stats.tags.length > 0 && breakdown("Tags", stats.tags, stats.count)}
+      {stats.formats.length > 0 && <SplitBar title="Formats" rows={stats.formats.slice(0, 7)} />}
+      {stats.lengths.length > 0 && <SplitBar title={kind === "anime" ? "Episode Counts" : "Chapter Counts"} rows={stats.lengths.slice(0, 7)} />}
+      {decades.length > 0 && <SplitBar title="Release Decades" rows={decades.slice(0, 7)} />}
+      {stats.countries.length > 1 && <SplitBar title="Countries" rows={stats.countries.slice(0, 7)} />}
+      {stats.staff.length > 0 && <PeopleRow title={kind === "anime" ? "Staff" : "Authors and Artists"} people={stats.staff} />}
+      {kind === "anime" && stats.voiceActors.length > 0 && <PeopleRow title="Voice Actors" people={stats.voiceActors} />}
+    </>}
+
+    <StatsChapter number={3} kicker="Habits" title={own ? `How You ${kind === "anime" ? "Watch" : "Read"}` : `How They ${kind === "anime" ? "Watch" : "Read"}`} caption="AniList activity over the last six months, as far back as AniList keeps it." />
+    <View onLayout={(event) => setGridWidth(Math.floor(event.nativeEvent.layout.width))} style={{ minHeight: 46 }}>
+      {gridWidth > 0 && <HeatGrid columns={heatColumns} width={gridWidth} gap={2} active={active} ringColor={c.text}
+        describe={(cell) => heatReadout(cell.title ?? cell.key, cell.amount, "update")} onPick={setDayReadout}
+        accessibilityLabel={`${activeDays.length} active days in the last six months`} />}
+    </View>
+    {!!dayReadout && <Text accessibilityLiveRegion="polite" style={s.small}>{dayReadout}</Text>}
+    <StatGrid items={[
+      { value: activeDays.length, label: "Active days", detail: "Last six months" },
+      { value: `${currentStreak}d`, label: "Current streak" },
+      { value: `${bestStreak}d`, label: "Best streak" },
+      { value: libraryLoading ? "—" : known ? `${Math.round(tracked / known * 100)}%` : "—", label: `${words.Units} caught up`, detail: libraryLoading || !known ? undefined : `${tracked.toLocaleString()} of ${known.toLocaleString()}` },
+    ]} />
+    {stats.startYears.length > 0 && <SplitBar title="Added by Year" aside="When titles joined the list" rows={stats.startYears.slice(0, 7).map((row) => ({ name: String(row.year), count: row.count }))} />}
+    {mostProgress.length > 0 && <>
+      <ShowMore open={more.watch} onToggle={() => toggleMore("watch")} label="habits" />
+      {more.watch && <><Section singleLine title={`Most ${words.Units} ${kind === "anime" ? "Watched" : "Read"}`} /><ProfilePosterRow items={posterItems(mostProgress.slice(0, 10))} showScore /></>}
+    </>}
+  </>;
+}
+
+/** Faces with how many titles they worked on and the average score: staff, voice actors, authors. */
+function PeopleRow({ title, people }: { title: string; people: PersonStat[] }) {
+  const { c, s } = useUI();
+  return <View style={{ gap: 10 }}>
+    <Section singleLine title={title} />
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+      {people.map((person) => <View key={person.id} accessible accessibilityLabel={`${person.name}, ${person.count} titles${person.meanScore != null ? `, average ${person.meanScore.toFixed(1)}` : ""}`} style={{ width: 78, gap: 5, alignItems: "center" }}>
+        <View style={{ width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: c.surface }}><CoverImage uri={person.image} width={64} style={{ width: "100%", height: "100%" }} /></View>
+        <Text numberOfLines={2} style={[s.small, { fontSize: 11, color: c.text, textAlign: "center", fontWeight: "700" }]}>{person.name}</Text>
+        <Text style={[s.small, { fontSize: 10 }]}>{person.count} · {person.meanScore?.toFixed(1) ?? "—"}</Text>
+      </View>)}
+    </ScrollView>
+  </View>;
+}

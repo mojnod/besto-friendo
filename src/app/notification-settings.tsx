@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useState } from "react";
+import { AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import * as Notifications from "expo-notifications";
+import { Button, useUI } from "../design/ui";
+import { currentUserId } from "../data/auth";
+import { DEFAULT_AIRING_ALERTS, askForNotifications, readAiringAlertPreferences, rescheduleAiringAlerts, saveAiringAlertPreferences, type AiringAlertPreferences } from "../data/airing-alerts";
+import { followedShows } from "../data/quick-log";
+import { ScreenHeader } from "../components/screen-header";
+
+const DELAYS = [0, 15, 30, 60] as const;
+type Permission = "granted" | "undetermined" | "denied";
+
+/**
+ * Besto Friendo has no push server, so the only notifications it sends are new-episode alerts the phone schedules
+ * for itself from AniList's airing times. Likes, replies and follows are in the notifications inbox.
+ */
+export default function NotificationSettings() {
+  const { c, s } = useUI();
+  const userId = currentUserId();
+  const [prefs, setPrefs] = useState<AiringAlertPreferences>(DEFAULT_AIRING_ALERTS);
+  const [permission, setPermission] = useState<Permission | null>(null);
+
+  const checkPermission = useCallback(() => Notifications.getPermissionsAsync()
+    .then((result) => setPermission(result.granted ? "granted" : result.canAskAgain ? "undetermined" : "denied"))
+    .catch(() => setPermission("denied")), []);
+
+  useEffect(() => {
+    let active = true;
+    void readAiringAlertPreferences(userId).then((next) => { if (active) setPrefs(next); });
+    void checkPermission();
+    // Coming back from the phone's settings screen.
+    const subscription = AppState.addEventListener("change", (state) => { if (state === "active") void checkPermission(); });
+    return () => { active = false; subscription.remove(); };
+  }, [userId, checkPermission]);
+
+  function change(next: AiringAlertPreferences) {
+    setPrefs(next);
+    void saveAiringAlertPreferences(userId, next).then(async () => {
+      if (!userId) return;
+      await rescheduleAiringAlerts(await followedShows(userId), next);
+    }).catch(() => undefined);
+  }
+
+  async function turnOn() {
+    if (permission === "denied") { void Linking.openSettings().catch(() => undefined); return; }
+    await askForNotifications();
+    await checkPermission();
+    change(prefs);
+  }
+
+  const allowed = permission === "granted";
+  return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
+    <ScreenHeader title="Notifications" />
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <Text style={s.body}>Besto Friendo can tell you when a new episode of a show you follow airs. It works these out on this phone from AniList&apos;s schedule, so nothing is sent through a server.</Text>
+      <Text style={s.small}>Likes, replies, new followers and messages show in your notifications inbox and on the bell.</Text>
+      {permission !== null && !allowed && <View style={{ gap: 12, backgroundColor: c.surface, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16 }}>
+        <Text style={s.cardTitle}>Notifications are off for Besto Friendo</Text>
+        <Text style={s.small}>{permission === "denied" ? "Turn them on in your phone's settings." : "Allow notifications so episode alerts can reach you."}</Text>
+        <Button title={permission === "denied" ? "Open phone settings" : "Turn on notifications"} icon="notifications-outline" onPress={() => void turnOn()} />
+      </View>}
+      <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <View style={styles.row}>
+          <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>New episodes</Text><Text style={s.small}>Shows you follow from a title&apos;s page or Follow Shows</Text></View>
+          <Switch accessibilityLabel="New episode alerts" value={prefs.enabled} onValueChange={(enabled) => change({ ...prefs, enabled })} trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
+        </View>
+        <View style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, opacity: prefs.enabled ? 1 : 0.5, flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
+          <Text style={s.cardTitle}>When to alert</Text>
+          <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {DELAYS.map((minutes) => {
+              const selected = prefs.minutesAfter === minutes;
+              return <Pressable key={minutes} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: !prefs.enabled }} disabled={!prefs.enabled} onPress={() => change({ ...prefs, minutesAfter: minutes })}
+                style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: "center", backgroundColor: selected ? c.accentSoft : "transparent", borderWidth: 1, borderColor: selected ? c.accent : c.border, opacity: pressed ? 0.75 : 1 })}>
+                <Text style={{ color: selected ? c.accent : c.text, fontWeight: "700", fontSize: 13 }}>{minutes === 0 ? "When it airs" : `${minutes} min after`}</Text>
+              </Pressable>;
+            })}
+          </View>
+          <Text style={s.small}>Streaming sites often post an episode a little after broadcast.</Text>
+        </View>
+      </View>
+    </ScrollView>
+  </SafeAreaView>;
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 40, gap: 16 },
+  group: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
+  row: { minHeight: 72, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
+});
