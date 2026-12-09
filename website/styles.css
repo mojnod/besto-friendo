@@ -102,9 +102,9 @@ footer a { color: var(--muted); }
 /* The logo in the hero. Static for now: its animation will be made in Rive. */
 .mark-wrap { display: inline-grid; place-items: center; }
 /* The hero's promo art: two of the archetype characters as friends. Above the headline on narrower screens; on wide
-   ones it stands on the right. Waist-up, fading into the hero's bottom edge. */
+   ones it stands on the right, inside the page width like the header. Waist-up, fading into the hero's bottom edge. */
 .hero-art { display: block; width: min(560px, 100%); margin: 0 0 18px; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.55)); }
-@media (min-width: 1000px) { .hero-art { position: absolute; z-index: -1; right: min(0px, calc(40px - (100vw - 1040px) / 2)); bottom: 0; width: clamp(400px, calc(100vw - 640px), 640px); margin: 0; } }
+@media (min-width: 1000px) { .hero-art { position: absolute; z-index: -1; right: 20px; bottom: 0; width: clamp(420px, calc(100% - 500px), 540px); margin: 0; } .hero p.lede { max-width: 460px; } }
 
 /* Features: each one beside a phone showing it. */
 .feature { display: grid; grid-template-columns: 1fr minmax(220px, 280px); align-items: center; gap: 48px; padding: 36px 0; }
@@ -195,12 +195,19 @@ footer a { color: var(--muted); }
   .phone { max-width: 250px; }
 }
 
+/* Ko-fi link in the header: an icon beside the links, on every screen size. */
+.top .wrap > .kofi { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: -6px; border-radius: 10px; color: var(--accent); }
+.top .wrap > .kofi:hover { background: rgba(255, 255, 255, 0.06); color: var(--accent); }
+.top .wrap > nav { margin-left: auto; }
+.top .wrap > .kofi { order: 2; } .top .wrap > .menu-button { order: 3; }
+
 /* Menu button: phones only, and only with the script running (it adds .js), so the links are never unreachable. */
 .menu-button { display: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: -10px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--text); cursor: pointer; }
 .menu-button:hover { background: rgba(255, 255, 255, 0.06); }
 @media (max-width: 640px) {
   .top .brand { flex-shrink: 0; }
   .js .menu-button { display: inline-flex; }
+  .js .top .wrap > .kofi { margin-left: auto; }
   .js .top nav { display: none; position: absolute; top: calc(100% + 8px); right: 12px; min-width: 200px; flex-direction: column; gap: 2px; padding: 8px; border-radius: 16px; background: rgba(21, 21, 24, 0.97); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.8); font-size: 16px; }
   .js .top.open nav { display: flex; }
   .js .top nav a { padding: 12px 14px; border-radius: 10px; color: var(--text); }
