@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useUI } from "../design/ui";
 import { withAlpha } from "../data/chart-colors";
 import { ScreenHeader } from "../components/screen-header";
+import { ArchetypeArt } from "../components/archetype-art";
 import { ARCHETYPES, FAMILIES, TRAITS } from "../data/besto-type";
 
 /** The twelve Besto Type archetypes in their four families, and the fan traits. */
@@ -26,10 +27,13 @@ export default function ArchetypesScreen() {
         {ARCHETYPES.filter((archetype) => archetype.family === family.id).map((archetype) => {
           const focused = archetype.id === focus;
           return <View key={archetype.id} onLayout={focused ? (event) => scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 80), animated: false }) : undefined}
-            style={{ padding: 14, gap: 6, borderRadius: 16, backgroundColor: focused ? withAlpha(family.color, 0.14) : c.surface, borderWidth: 1, borderColor: focused ? family.color : c.border }}>
-            <Text style={[s.cardTitle, { fontSize: 17 }]}>{archetype.name}</Text>
-            <Text style={s.small}>{archetype.blurb}</Text>
-            <Text style={[s.small, { color: c.text }]}><Text style={{ fontWeight: "800" }}>Loves: </Text>{archetype.loves}</Text>
+            style={{ padding: 14, paddingLeft: 8, flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 16, backgroundColor: focused ? withAlpha(family.color, 0.14) : c.surface, borderWidth: 1, borderColor: focused ? family.color : c.border }}>
+            <View style={{ width: 84, alignItems: "center" }}><ArchetypeArt id={archetype.id} height={112} /></View>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[s.cardTitle, { fontSize: 17 }]}>{archetype.name}</Text>
+              <Text style={s.small}>{archetype.blurb}</Text>
+              <Text style={[s.small, { color: c.text }]}><Text style={{ fontWeight: "800" }}>Loves: </Text>{archetype.loves}</Text>
+            </View>
           </View>;
         })}
       </View>)}

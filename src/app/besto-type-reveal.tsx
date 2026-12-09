@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Animated, Easing, Platform, ScrollView, Text, View } from "react-native";
+import { Animated, Easing, Platform, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Button, useUI } from "../design/ui";
@@ -10,6 +10,7 @@ import { currentUserId } from "../data/session";
 import { FAMILY_BY_ID, useBestoProfile } from "../data/besto-type";
 import { ArchetypeBars, TraitChips, TypeRadar, familyColor } from "../components/besto-type-card";
 import { LoadingSpinner } from "../components/loading-spinner";
+import { ARCHETYPE_TINT, ArchetypePair, useArtReady } from "../components/archetype-art";
 import { BestoWash } from "../design/besto-wash";
 import { heavy } from "../design/fonts";
 
@@ -19,14 +20,17 @@ export default function BestoTypeReveal() {
   const reduced = useReducedMotion();
   const profile = useBestoProfile(currentUserId(), true);
   const [reveal] = useState(() => new Animated.Value(0));
+  const [artReady, markArtReady] = useArtReady(profile ? `${profile.overall.primary.id}:${profile.overall.secondary.id}` : "");
+  const pairWidth = Math.min(useWindowDimensions().width, 620) - 44;
   useEffect(() => { markPersonaRevealShown(); }, []);
   useEffect(() => {
-    if (!profile) return;
+    // The reveal waits for both characters, so the type never appears without them.
+    if (!profile || !artReady) return;
     if (reduced) { reveal.setValue(1); return; }
     const animation = Animated.timing(reveal, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== "web" });
     animation.start();
     return () => animation.stop();
-  }, [profile, reduced, reveal]);
+  }, [profile, artReady, reduced, reveal]);
   const close = () => { router.back(); void maybeAskForReview(); };
 
   if (profile === undefined) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Working out your Besto Type" /></SafeAreaView>;
@@ -34,10 +38,11 @@ export default function BestoTypeReveal() {
   const type = profile.overall;
   const color = familyColor(type.primary);
   return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-    <BestoWash first={color} second={familyColor(type.secondary)} shape="tall" />
+    <BestoWash first={color} second={ARCHETYPE_TINT[type.secondary.id]} shape="tall" />
     <ScrollView contentContainerStyle={{ padding: 22, gap: 20, maxWidth: 620, width: "100%", alignSelf: "center" }}>
       <Text style={[s.meta, { color, textAlign: "center", marginTop: 12 }]}>YOUR BESTO TYPE</Text>
       <Animated.View style={{ gap: 8, alignItems: "center", opacity: reveal, transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }}>
+        <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.06) }} />
         <Text accessibilityRole="header" style={[s.title, { fontSize: 34, lineHeight: 40, textAlign: "center" }, heavy()]}>{profile.name}</Text>
         <Text style={[s.small, { color, fontWeight: "800" }]}>{FAMILY_BY_ID[type.primary.family].name}</Text>
         <Text style={[s.body, { textAlign: "center" }]}>{type.primary.blurb}</Text>

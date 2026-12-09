@@ -5,6 +5,7 @@ import { heavy } from "../design/fonts";
 import { FAMILY_BY_ID, type BestoProfile } from "../data/besto-type";
 import { ArchetypeBars, TypeRadar, familyColor } from "./besto-type-card";
 import { Wordmark } from "./wordmark";
+import { ARCHETYPE_TINT } from "./archetype-art";
 
 const INK = "#0B0B0D";
 const MUTED = "#B4B7BF";
@@ -18,7 +19,7 @@ export function BestoTypeShareCard({ profile, captureRef, who = "MY BESTO TYPE" 
   const type = profile.overall;
   const color = familyColor(type.primary);
   return <View ref={captureRef} collapsable={false} style={{ width: 360, height: 640, backgroundColor: INK, overflow: "hidden", paddingHorizontal: 26, paddingTop: 34, paddingBottom: 26 }}>
-    <BestoWash first={color} second={familyColor(type.secondary)} shape="tall" still />
+    <BestoWash first={color} second={ARCHETYPE_TINT[type.secondary.id]} shape="tall" still />
     <Text style={{ color, fontSize: 11, fontWeight: "800", letterSpacing: 1.6 }}>{who}</Text>
     <Text style={{ color: "#FFFFFF", fontSize: 36, lineHeight: 40, letterSpacing: -0.6, marginTop: 10, ...heavy() }}>{type.primary.name}</Text>
     <Text style={{ color: "#FFFFFF", fontSize: 36, lineHeight: 40, letterSpacing: -0.6, ...heavy() }}><Text style={{ color: MUTED }}>× </Text>{type.secondary.short}</Text>

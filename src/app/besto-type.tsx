@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import * as Sharing from "expo-sharing";
 import { captureRef } from "react-native-view-shot";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -9,6 +9,7 @@ import { ScreenHeader } from "../components/screen-header";
 import { LoadingSpinner } from "../components/loading-spinner";
 import { ArchetypeBars, TraitChips, TypeRadar, familyColor } from "../components/besto-type-card";
 import { BestoTypeShareCard } from "../components/besto-type-share-card";
+import { ARCHETYPE_TINT, ArchetypePair, useArtReady } from "../components/archetype-art";
 import { BestoWash } from "../design/besto-wash";
 import { heavy } from "../design/fonts";
 import { currentUserId } from "../data/session";
@@ -29,6 +30,9 @@ export default function BestoTypeScreen() {
   const [view, setView] = useState<View3>("overall");
   const type: BestoType | null = !profile ? null : view === "overall" ? profile.overall : profile[view];
   const whose = own ? "Your" : `${params.name || "Their"}’s`;
+  const [artReady, markArtReady] = useArtReady(type ? `${type.primary.id}:${type.secondary.id}` : "");
+  // The panel's inner width: the page is 620 at most, less the page's and the panel's padding (20 each side).
+  const pairWidth = Math.min(useWindowDimensions().width, 620) - 80;
 
   // Shares the Besto Type as an image (BestoTypeShareCard, drawn off screen below), not a line of text.
   const shareCard = useRef<View>(null);
@@ -65,8 +69,11 @@ export default function BestoTypeScreen() {
         {type && <>
           {/* The type once, large, over its own light: the same look as the reveal, so the name and the radar are not
               repeated in a card above and a section below. */}
-          <View style={{ borderRadius: 24, overflow: "hidden", backgroundColor: "#0B0B0D", padding: 20, gap: 6 }}>
-            <BestoWash first={familyColor(type.primary)} second={familyColor(type.secondary)} shape="square" />
+          {/* Held back (invisible, space kept) until both characters have drawn: the card never shows without them. */}
+          <View style={{ borderRadius: 24, overflow: "hidden", backgroundColor: "#0B0B0D", padding: 20, gap: 6, opacity: artReady ? 1 : 0 }}>
+            <BestoWash first={familyColor(type.primary)} second={ARCHETYPE_TINT[type.secondary.id]} shape="square" />
+            {/* The pair's lower edge fades out; the family line tucks up into the fade. */}
+            <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.08) }} />
             <Text style={[s.small, { fontSize: 12 }]}><Text style={{ color: familyColor(type.primary), fontWeight: "800" }}>{FAMILY_BY_ID[type.primary.family].name}</Text>{type.confidence === "provisional" ? <Text style={{ color: c.muted }}>{"  ·  Still forming"}</Text> : null}</Text>
             <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 30, lineHeight: 35, letterSpacing: -0.5, ...heavy() }}>{type.primary.name} <Text style={{ color: "#B4B7BF" }}>×</Text> {type.secondary.short}</Text>
             <Text style={[s.body, { color: "#E4E5EA", marginTop: 2 }]}>{type.primary.blurb}</Text>
