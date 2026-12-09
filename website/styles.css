@@ -143,6 +143,36 @@ footer a { color: var(--muted); }
 .family figure { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; margin: 0 -2%; flex: 1 1 0; min-width: 0; }
 .family figure img { width: auto; max-width: 100%; object-fit: contain; object-position: bottom; }
 .family figcaption { margin-top: 4px; color: var(--text); font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap; }
+/* Family colours and each character's height (its stature, tallest 100%) and share of the row. Kept here, not in
+   style="" attributes: the site's Content-Security-Policy (style-src 'self') drops inline styles. */
+.family.thinkers { --family: #6E9BF5; }
+.family.feelers { --family: #E86FA3; }
+.family.adventurers { --family: #F08E3E; }
+.family.enthusiasts { --family: #5FC97A; }
+.family .a-mastermind { flex-grow: 352; }
+.family .a-mastermind img { height: 98.4%; }
+.family .a-lorekeeper { flex-grow: 428; }
+.family .a-lorekeeper img { height: 88.2%; }
+.family .a-philosopher { flex-grow: 358; }
+.family .a-philosopher img { height: 96.2%; }
+.family .a-empath { flex-grow: 285; }
+.family .a-empath img { height: 83.3%; }
+.family .a-romantic { flex-grow: 344; }
+.family .a-romantic img { height: 100.0%; }
+.family .a-comfort-seeker { flex-grow: 236; }
+.family .a-comfort-seeker img { height: 84.9%; }
+.family .a-hypebeast { flex-grow: 352; }
+.family .a-hypebeast img { height: 90.9%; }
+.family .a-dreamer { flex-grow: 371; }
+.family .a-dreamer img { height: 88.7%; }
+.family .a-chaos-enjoyer { flex-grow: 307; }
+.family .a-chaos-enjoyer img { height: 90.3%; }
+.family .a-connoisseur { flex-grow: 291; }
+.family .a-connoisseur img { height: 89.2%; }
+.family .a-thrill-seeker { flex-grow: 306; }
+.family .a-thrill-seeker img { height: 89.8%; }
+.family .a-eccentric { flex-grow: 315; }
+.family .a-eccentric img { height: 93.5%; }
 @media (max-width: 760px) { .families { grid-template-columns: 1fr; } }
 
 @media (max-width: 640px) {
