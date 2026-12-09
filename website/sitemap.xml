@@ -7,6 +7,70 @@
     <image:image><image:loc>https://bestofriendo.com/img/screens/besto-type.webp</image:loc></image:image>
   </url>
   <url>
+    <loc>https://bestofriendo.com/archetypes/</loc>
+    <lastmod>2026-12-09</lastmod>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/mastermind</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/mastermind.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/lorekeeper</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/lorekeeper.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/philosopher</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/philosopher.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/empath</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/empath.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/romantic</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/romantic.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/comfort-seeker</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/comfort-seeker.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/hypebeast</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/hypebeast.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/dreamer</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/dreamer.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/chaos-enjoyer</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/chaos-enjoyer.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/connoisseur</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/connoisseur.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/thrill-seeker</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/thrill-seeker.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bestofriendo.com/archetypes/eccentric</loc>
+    <lastmod>2026-12-09</lastmod>
+    <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/eccentric.webp</image:loc></image:image>
+  </url>
+  <url>
     <loc>https://bestofriendo.com/privacy</loc>
     <lastmod>2026-12-09</lastmod>
   </url>
