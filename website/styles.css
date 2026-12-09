@@ -49,7 +49,7 @@ a:hover { color: var(--accent); }
 /* Hero, over the app's grainy wash */
 /* The hero runs up under the frosted header (60px tall, plus its 1px edge), so its wash reaches the top of the page. */
 .hero { position: relative; overflow: hidden; margin-top: -61px; border-bottom: 1px solid var(--border); }
-.hero::before { content: ""; position: absolute; inset: 0; background: url("img/wash.jpg") right center / cover no-repeat; opacity: 0.9; }
+.hero::before { content: ""; position: absolute; inset: 0; background: url("img/wash-night.jpg") right center / cover no-repeat; opacity: 0.9; }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, rgba(11, 11, 13, 0.75) 45%, rgba(11, 11, 13, 0.15) 100%); }
 .hero .wrap { position: relative; z-index: 1; padding-top: 149px; padding-bottom: 96px; }
 .eyebrow { margin: 0 0 14px; color: var(--accent); font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
