@@ -1,0 +1,5 @@
+# Besto Friendo. Every page is public; nothing here needs hiding from search engines.
+User-agent: *
+Allow: /
+
+Sitemap: https://bestofriendo.com/sitemap.xml
