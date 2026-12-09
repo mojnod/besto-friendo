@@ -101,9 +101,10 @@ footer a { color: var(--muted); }
 
 /* The logo in the hero. Static for now: its animation will be made in Rive. */
 .mark-wrap { display: inline-grid; place-items: center; }
-.hero-mark { display: block; width: 104px; margin-bottom: 24px; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.55)); }
-@media (min-width: 1000px) { .hero-mark { position: absolute; right: 4%; top: 50%; width: 250px; margin: 0; transform: translateY(-50%); } }
-.hero-mark img { width: 100%; }
+/* The hero's promo art: two of the archetype characters as friends. Above the headline on narrower screens; on wide
+   ones it stands on the right, feet on the hero's bottom edge. */
+.hero-art { display: block; width: min(320px, 78%); margin: 0 0 22px -8px; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.55)); }
+@media (min-width: 1000px) { .hero-art { position: absolute; right: -10px; bottom: 0; width: 500px; margin: 0; } }
 
 /* Features: each one beside a phone showing it. */
 .feature { display: grid; grid-template-columns: 1fr minmax(220px, 280px); align-items: center; gap: 48px; padding: 36px 0; }
@@ -139,7 +140,7 @@ footer a { color: var(--muted); }
 .family { position: relative; overflow: hidden; padding: 22px 22px 18px; border-radius: var(--radius); background: radial-gradient(120% 70% at 50% 100%, color-mix(in srgb, var(--family) 22%, transparent), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015)), var(--surface); border: 1px solid rgba(255, 255, 255, 0.06); border-top-color: rgba(255, 255, 255, 0.13); box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.7); }
 .family h3 { margin: 0; color: var(--family); font-family: "Bricolage", system-ui, sans-serif; font-weight: 800; font-size: 20px; }
 .family > p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
-.family .stage { display: flex; align-items: flex-end; justify-content: center; gap: 0; height: clamp(210px, 26vw, 280px); margin: 16px 0 0; }
+.family .stage { display: flex; align-items: flex-end; justify-content: center; gap: 0; height: clamp(210px, 26vw, 280px); margin: 30px 0 0; }
 .family figure { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; margin: 0; flex: 1 1 0; min-width: 0; }
 .family figure img { width: auto; max-width: none; flex-shrink: 0; }
 .family figcaption { margin-top: 4px; color: var(--text); font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap; }
@@ -183,7 +184,7 @@ footer a { color: var(--muted); }
   .hero .wrap { padding-top: 117px; padding-bottom: 64px; }
   .hero::after { background: linear-gradient(180deg, rgba(11, 11, 13, 0.55) 0%, var(--bg) 100%); }
   section { padding: 56px 0; }
-  .hero-mark { width: 84px; margin-bottom: 18px; }
+  .hero-art { width: min(260px, 72%); margin-bottom: 14px; }
   .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 26px; padding: 30px 0; }
   .feature:nth-child(even) .phone { order: 0; }
   .feature.widget, .feature.widget:nth-child(even) { grid-template-columns: 1fr; }
