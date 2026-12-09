@@ -46,10 +46,11 @@ a:hover { color: var(--accent); }
 .top nav a { color: var(--muted); text-decoration: none; }
 .top nav a:hover, .top nav a[aria-current="page"] { color: var(--text); }
 
-/* Hero, over the app's grainy wash */
+/* Hero, over the app's grainy wash: a smooth colour field stretched to fit, with the grain tiled on top at the
+   screen's own pixel size (a 256px tile drawn at 128px), so it stays crisp however wide the window is. */
 /* The hero runs up under the frosted header (60px tall, plus its 1px edge), so its wash reaches the top of the page. */
 .hero { position: relative; overflow: hidden; margin-top: -61px; border-bottom: 1px solid var(--border); }
-.hero::before { content: ""; position: absolute; inset: 0; background: url("img/wash-night.jpg") right center / cover no-repeat; opacity: 0.9; }
+.hero::before { content: ""; position: absolute; inset: 0; background: url("img/grain.png") 0 0 / 128px 128px repeat, url("img/wash-night-smooth.jpg") right center / cover no-repeat; opacity: 0.9; }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, rgba(11, 11, 13, 0.75) 45%, rgba(11, 11, 13, 0.15) 100%); }
 .hero .wrap { position: relative; z-index: 1; padding-top: 149px; padding-bottom: 96px; }
 .eyebrow { margin: 0 0 14px; color: var(--accent); font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
