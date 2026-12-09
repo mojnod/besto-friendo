@@ -10,14 +10,16 @@
   <link rel="icon" href="/img/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/img/icon-180.png">
   <link rel="preload" href="/fonts/bricolage-800.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=20261209">
+  <link rel="stylesheet" href="/styles.css?v=20261209b">
 </head>
 <body>
   <header class="top">
     <div class="wrap">
       <a class="brand" href="/" aria-label="Besto Friendo home"><img src="/img/wordmark.png" alt="Besto Friendo" width="720" height="92"></a>
-      <nav aria-label="Site">
+      <button class="menu-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <nav id="site-nav" aria-label="Site">
         <a href="/#features">Features</a>
+        <a href="/#archetypes">Archetypes</a>
         <a href="/#support">Support</a>
         <a href="/privacy" aria-current="page">Privacy</a>
       </nav>
@@ -90,5 +92,6 @@
       </nav>
     </div>
   </footer>
+  <script src="/site.js?v=20261209b"></script>
 </body>
 </html>
