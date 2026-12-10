@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Image, type ImageContentPosition } from "expo-image";
 import { type ImageStyle, type StyleProp } from "react-native";
 import { optimizeAniListCoverUrl } from "../design/anilist-image-url";
@@ -17,14 +17,13 @@ export function CoverImage({ uri, width, style, contentPosition, accessibilityLa
   accessibilityLabel?: string; transition?: number; onError?: () => void; onLoad?: () => void;
 }) {
   const optimized = optimizeAniListCoverUrl(uri, width);
-  const [fallbackUri, setFallbackUri] = useState<string | null>(null);
-  useEffect(() => { setFallbackUri(null); }, [uri, width]);
-  const activeUri = fallbackUri ?? optimized;
+  const [failedOptimized, setFailedOptimized] = useState<string | null>(null);
+  const activeUri = optimized && failedOptimized === optimized ? uri : optimized;
   const recovery = useImageRecovery(activeUri, {
     onLoad,
     onError: () => {
       if (optimized && uri && activeUri === optimized && optimized !== uri) {
-        setFallbackUri(uri);
+        setFailedOptimized(optimized);
         return;
       }
       onError?.();

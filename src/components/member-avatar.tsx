@@ -25,16 +25,15 @@ export function MemberAvatar({ source, name, size, label, gapColor, backgroundCo
   useEffect(() => { if (initial) onLoad?.(); }, [initial, onLoad]);
   const rawUri = source && typeof source === "object" && "uri" in source ? source.uri : undefined;
   const optimizedUri = optimizeAniListAvatarUrl(rawUri, size) ?? undefined;
-  const [fallbackUri, setFallbackUri] = useState<string | null>(null);
-  useEffect(() => { setFallbackUri(null); }, [rawUri, size]);
-  const remoteUri = fallbackUri ?? optimizedUri;
+  const [failedOptimized, setFailedOptimized] = useState<string | null>(null);
+  const remoteUri = optimizedUri && failedOptimized === optimizedUri ? rawUri : optimizedUri;
   const activeSource = remoteUri && source && typeof source === "object" && "uri" in source ? { ...source, uri: remoteUri } : source;
   // A downloaded picture recovers from a dropped connection like every other image.
   const recovery = useImageRecovery(remoteUri, {
     onLoad,
     onError: () => {
       if (optimizedUri && rawUri && remoteUri === optimizedUri && optimizedUri !== rawUri) {
-        setFallbackUri(rawUri);
+        setFailedOptimized(optimizedUri);
         return;
       }
       onError?.();

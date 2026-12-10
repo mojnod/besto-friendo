@@ -180,6 +180,21 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     finally { setFollowBusy(false); }
   }
 
+  const refreshProfile = useCallback(async () => {
+    if (refreshing || !userId) return;
+    setRefreshing(true);
+    requestProfileRefresh(userId);
+    setRefreshKey((key) => key + 1);
+    try {
+      await Promise.allSettled([
+        loadProfile(true),
+        loadQuickLogLibrary(userId, { persist: own, force: true }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, userId, own, loadProfile]);
+
   if (viewerId === undefined && !routeId) return <View style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Loading profile" /></View>;
   if (!targetId) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 40, paddingHorizontal: 24, gap: 14 }}>
     <Text accessibilityRole="header" style={s.title}>Your Profile</Text>
@@ -270,21 +285,6 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
               </Reanimated.View>
             </View>
           </GestureDetector>;
-
-  const refreshProfile = useCallback(async () => {
-    if (refreshing || !userId) return;
-    setRefreshing(true);
-    requestProfileRefresh(userId);
-    setRefreshKey((key) => key + 1);
-    try {
-      await Promise.allSettled([
-        loadProfile(true),
-        loadQuickLogLibrary(userId, { persist: own, force: true }),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refreshing, userId, own, loadProfile]);
 
   return <View style={{ flex: 1, backgroundColor: c.background }}>
     <PullToRefresh refreshing={refreshing} onRefresh={() => void refreshProfile()} indicatorTop={insets.top + 12} enabled={Boolean(userId)}>

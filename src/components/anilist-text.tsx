@@ -521,18 +521,18 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
   };
 }
 
-function expandContainers(source: string, out: AniListPart[], ctx: ParseContext) {
+function expandContainers(source: string, out: AniListPart[], ctx: ParseContext, depth: number) {
   const tokenRe = new RegExp(`${ctx.detailRe.source}|${ctx.rightRe.source}`, "g");
   let at = 0;
   for (const match of source.matchAll(tokenRe)) {
     if (match.index > at) body(source.slice(at, match.index), out, ctx);
     if (match[1] !== undefined) {
       const detail = ctx.details[Number(match[1])];
-      if (detail) out.push({ kind: "spoiler", label: detail.label, parts: parseAniListText(detail.body) });
+      if (detail) out.push({ kind: "spoiler", label: detail.label, parts: depth < 4 ? parseAniListTextInner(detail.body, depth + 1) : [{ kind: "text" as const, text: detail.body }] });
     } else if (match[2] !== undefined) {
       const rightBody = ctx.rights[Number(match[2])];
       if (rightBody !== undefined) {
-        const inner = parseAniListText(rightBody);
+        const inner: AniListPart[] = depth < 4 ? parseAniListTextInner(rightBody, depth + 1) : [{ kind: "text" as const, text: rightBody }];
         if (inner.length) out.push({ kind: "right", parts: inner });
       }
     }
@@ -541,20 +541,29 @@ function expandContainers(source: string, out: AniListPart[], ctx: ParseContext)
   if (at < source.length) body(source.slice(at), out, ctx);
 }
 
-/** AniList markup as a list of parts (centred blocks and spoilers hold their own parts). */
-export function parseAniListText(source: string): AniListPart[] {
+function parseAniListTextInner(source: string, depth: number): AniListPart[] {
   const { text, ctx } = prepare(source);
   const out: AniListPart[] = [];
   let at = 0;
   for (const match of text.matchAll(CENTER)) {
-    if (match.index > at) expandContainers(text.slice(at, match.index), out, ctx);
+    if (match.index > at) expandContainers(text.slice(at, match.index), out, ctx, depth);
     const inner: AniListPart[] = [];
-    expandContainers(match[1].replace(/^\n+|\n+$/g, ""), inner, ctx);
+    expandContainers(match[1].replace(/^\n+|\n+$/g, ""), inner, ctx, depth);
     if (inner.length) out.push({ kind: "center", parts: inner });
     at = match.index + match[0].length;
   }
-  if (at < text.length) expandContainers(text.slice(at), out, ctx);
+  if (at < text.length) expandContainers(text.slice(at), out, ctx, depth);
   return out;
+}
+
+/** AniList markup as a list of parts (centred blocks and spoilers hold their own parts). */
+export function parseAniListText(source: string): AniListPart[] {
+  if (!source) return [];
+  try {
+    return parseAniListTextInner(source, 0);
+  } catch {
+    return [{ kind: "text", text: source }];
+  }
 }
 
 function body(source: string, out: AniListPart[], ctx: ParseContext) {
@@ -611,8 +620,8 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth }: { 
   const shown = Math.min(target, max);
   const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
-  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay priority="low"
-    onLoad={(event) => { const { width: w, height: h } = event.source; if (w && h) { rememberRatio(url, w / h); setRatio(w / h); } }}
+  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay transition={0} priority="normal"
+    onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={{ width: shown, maxWidth: "100%", height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
   if (!link) return image;
   return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { openAniListUrl(link); }} style={({ pressed }) => ({ maxWidth: "100%", opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;

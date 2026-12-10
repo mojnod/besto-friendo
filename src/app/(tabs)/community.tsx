@@ -226,9 +226,9 @@ export default function Community() {
         renderItem={({ item }) => <FadeInOnce id={`post:${item.key}`}><PostCard post={item} now={now} onLike={like} onMenu={setMenuPost} /></FadeInOnce>}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
-        initialNumToRender={6}
-        maxToRenderPerBatch={6}
-        windowSize={7}
+        initialNumToRender={5}
+        maxToRenderPerBatch={4}
+        windowSize={5}
         removeClippedSubviews={false}
         onEndReached={() => { if (state.loaded && state.hasMore && !state.loading && !state.loadingMore && !state.appendError && posts.length) void load(which, state.page + 1, "more"); }}
         onEndReachedThreshold={0.6}

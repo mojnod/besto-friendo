@@ -172,6 +172,22 @@
   font-size: 13px;
 }
 
+.manual-token {
+  margin-top: 14px;
+}
+
+.manual-token summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.manual-token[open] summary {
+  margin-bottom: 10px;
+}
+
 .checks {
   display: flex;
   flex-direction: column;
