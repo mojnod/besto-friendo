@@ -225,9 +225,9 @@ export async function setFavourite(kind: MediaKind, mediaId: number, want: boole
   return (await flipFavourite(kind, mediaId)) ?? want;
 }
 
-/** A character's or staff member's favourite, set to `want` the same way as a title's: toggle, read the answer, undo once if wrong. */
-export async function setPersonFavourite(kind: "character" | "staff", id: number, want: boolean): Promise<boolean> {
-  const field = kind === "character" ? "characters" : "staff";
+/** A character's, staff member's or studio's favourite, set to `want` the same way as a title's: toggle, read the answer, undo once if wrong. */
+export async function setPersonFavourite(kind: "character" | "staff" | "studio", id: number, want: boolean): Promise<boolean> {
+  const field = kind === "character" ? "characters" : kind === "staff" ? "staff" : "studios";
   const flip = async () => {
     const data = await mutate<{ ToggleFavourite: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } } | null> | null }>(
       `mutation ($id: Int) { ToggleFavourite(${kind}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id }, { invalidate: FAVOURITE_WRITE });

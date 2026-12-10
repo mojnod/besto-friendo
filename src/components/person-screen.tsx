@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Alert, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Appearance, PersonLink } from "../data/anilist/people";
+import { notePersonFavouriteChanged, type Appearance, type PersonLink } from "../data/anilist/people";
 import { setPersonFavourite } from "../data/anilist/library";
 import { messageOf } from "../data/error-message";
 import { currentUserId } from "../data/session";
@@ -61,7 +61,7 @@ function PersonSkeleton() {
 export function PersonHero({ image, name, nativeName, alternative = [], favourites, facts, favourite }: {
   image: string | null; name: string; nativeName: string | null; alternative?: string[]; favourites: number; facts: { label: string; value: string }[];
   /** Shown when signed in: the heart that adds this person to the member's AniList favourites. */
-  favourite?: { kind: "character" | "staff"; id: number; isFavourite: boolean };
+  favourite?: { kind: "character" | "staff" | "studio"; id: number; isFavourite: boolean };
 }) {
   const { c, s } = useUI();
   const signedIn = Boolean(currentUserId());
@@ -71,11 +71,17 @@ export function PersonHero({ image, name, nativeName, alternative = [], favourit
   const count = base.count + (liked === base.liked ? 0 : liked ? 1 : -1);
   const toggle = () => {
     if (!favourite || busy) return;
-    const want = !liked;
+    const previous = liked;
+    const want = !previous;
     setLiked(want);
     setBusy(true);
-    setPersonFavourite(favourite.kind, favourite.id, want).then(setLiked, (cause: unknown) => {
-      setLiked(!want);
+    notePersonFavouriteChanged(favourite.kind, favourite.id, want);
+    setPersonFavourite(favourite.kind, favourite.id, want).then((actual) => {
+      setLiked(actual);
+      notePersonFavouriteChanged(favourite.kind, favourite.id, actual);
+    }, (cause: unknown) => {
+      setLiked(previous);
+      notePersonFavouriteChanged(favourite.kind, favourite.id, previous);
       Alert.alert("Favourite not saved", messageOf(cause, "AniList did not save that. Try again."));
     }).finally(() => setBusy(false));
   };

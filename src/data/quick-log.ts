@@ -117,7 +117,7 @@ function persistLibrary(userId: string, library: Anime[]) {
   if (!memoryOnlyLibraries.has(userId)) saveLibraryFile(userId, library, () => removeDeviceCache(libraryCacheKey(userId)), libraryLoadedAt.get(userId), collectEntryMetas(userId));
 }
 
-function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, justWatched = false) {
+function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, justWatched = false, volumesRead?: number) {
   entryCache.set(entryCacheKey(userId, mediaId), entry);
   const library = libraryCache.get(userId);
   if (!library) return;
@@ -135,6 +135,7 @@ function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, ju
   if (!base) { libraryLoadedAt.delete(userId); return; }
   const updated: Anime = {
     ...base, score: entry.score, status, watched: entry.status === "completed" && base.episodes > 0 ? base.episodes : entry.episodes,
+    ...(base.kind === "manga" ? { volumesRead: entry.status === "completed" && (base.volumes ?? 0) > 0 ? base.volumes : volumesRead ?? base.volumesRead } : {}),
     favorite: entry.favorite, following: entry.following, listEntryId: meta?.listEntryId ?? base.listEntryId ?? null, rewatches: meta?.repeat ?? base.rewatches,
   };
   const next = existing ? library.map((anime) => anime.id === mediaId ? updated : anime) : [updated, ...library];
@@ -410,7 +411,12 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   ratingSource?: "predicted";
   fields?: Pick<EntryChanges, "startedAt" | "completedAt" | "notes">;
 } = {}): Promise<QuickLogEntry> {
-  let saved: QuickLogEntry = next.status === "completed" && totalEpisodes > 0 ? { ...next, episodes: totalEpisodes } : next;
+  const libraryMedia = libraryCache.get(userId)?.find((anime) => anime.id === mediaId);
+  const knownMedia = cachedMedia(mediaId) ?? libraryMedia;
+  const resolvedTotal = totalEpisodes > 0 ? totalEpisodes : (knownMedia?.episodes || libraryMedia?.episodes || 0);
+  const resolvedVolumes = knownMedia?.volumes ?? libraryMedia?.volumes ?? 0;
+  let saved: QuickLogEntry = next;
+  if (saved.status === "completed" && resolvedTotal > 0 && saved.episodes < resolvedTotal) saved = { ...saved, episodes: resolvedTotal };
   if (!Number.isInteger(saved.episodes) || saved.episodes < 0) throw new Error("Enter a whole number of 0 or more.");
   const startsProgress = (saved.score != null && saved.score !== previous.score)
     || (saved.status != null && saved.status !== "plan" && saved.status !== previous.status)
@@ -421,13 +427,15 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   const generation = libraryGeneration;
   const listChanged = previous.score !== saved.score || previous.status !== saved.status || previous.episodes !== saved.episodes;
   const hasFields = Boolean(options.fields && Object.values(options.fields).some((value) => value !== undefined));
+  let fetchedKind: MediaKind | undefined;
   if (!metaCache.has(key) && (listChanged || hasFields) && userId.trim() !== "" && Number.isInteger(Number(userId))) {
-    const { entry: remote } = await fetchOwnEntry(mediaId, { cacheMs: 0 });
+    const { entry: remote, kind: remoteKind } = await fetchOwnEntry(mediaId, { cacheMs: 0 });
     if (generation !== libraryGeneration) throw new Error("Your session changed. Sign in again.");
+    fetchedKind = remoteKind;
     metaCache.set(key, metaFrom(remote));
   }
   const meta = metaCache.get(key) ?? metaFrom(null);
-  const kind = cachedMedia(mediaId)?.kind ?? libraryCache.get(userId)?.find((anime) => anime.id === mediaId)?.kind ?? "anime";
+  const kind = knownMedia?.kind ?? libraryMedia?.kind ?? fetchedKind ?? "anime";
   const changes: EntryChanges = {};
   entryCheckedAt.delete(key);
   savedEntries.invalidate(key);
@@ -443,11 +451,13 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
       }
     } else {
       // A rating or progress with no status: AniList needs one.
-      if (saved.status == null) saved = { ...saved, status: saved.episodes > 0 && !(totalEpisodes > 0 && saved.episodes >= totalEpisodes) ? "watching" : "completed" };
+      if (saved.status == null) saved = { ...saved, status: saved.episodes > 0 && !(resolvedTotal > 0 && saved.episodes >= resolvedTotal) ? "watching" : "completed" };
+      if (saved.status === "completed" && resolvedTotal > 0 && saved.episodes < resolvedTotal) saved = { ...saved, episodes: resolvedTotal };
       const status = aniListStatus(saved.status, meta.aniStatus);
       if (!meta.listEntryId || status !== meta.aniStatus) changes.status = status;
       if (saved.score !== previous.score) changes.score = saved.score;
       if (saved.episodes !== previous.episodes) changes.progress = saved.episodes;
+      if (kind === "manga" && saved.status === "completed" && resolvedVolumes > 0) changes.progressVolumes = resolvedVolumes;
       if (status === "CURRENT" && !meta.startedAt) changes.startedAt = isoToFuzzy(today());
       if (status === "COMPLETED" && meta.aniStatus !== "COMPLETED") {
         if (!meta.completedAt || meta.aniStatus === "REPEATING") changes.completedAt = isoToFuzzy(today());
@@ -462,10 +472,12 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
     changes.status = "PLANNING";
   }
   if (metaCache.get(key)?.listEntryId || changes.status || extra?.notes || extra?.startedAt || extra?.completedAt) Object.assign(changes, extra);
+  let savedVolumes: number | undefined;
   if (Object.keys(changes).length) {
     const row = await saveEntry(mediaId, changes);
     metaCache.set(key, metaFrom(row));
     saved = { ...saved, score: entryScore(row.score), status: appStatus(row.status), episodes: row.progress ?? saved.episodes };
+    savedVolumes = row.progressVolumes ?? undefined;
   }
   if (previous.favorite !== saved.favorite) {
     const favourite = await setFavourite(kind, mediaId, saved.favorite).catch((cause: unknown) => {
@@ -482,7 +494,7 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
     if (shouldFollow) for (const listener of [...showFollowListeners]) listener(mediaId);
   }
   const stored = { ...saved, following: shouldFollow };
-  rememberEntry(userId, mediaId, stored, stored.episodes > previous.episodes);
+  rememberEntry(userId, mediaId, stored, stored.episodes > previous.episodes, savedVolumes);
   saveEntrySnapshot(userId, mediaId, stored);
   announceChange(userId, mediaId);
   if (previous.score !== stored.score || previous.status !== stored.status) void markRecommendationsStale(userId);
@@ -653,7 +665,7 @@ function updateEntryFromSavedRow(userId: string, mediaId: number, row: ListEntry
   const cached = getCachedQuickLogEntry(userId, mediaId);
   if (!cached) return;
   const entry = { ...cached, status: appStatus(row.status), score: entryScore(row.score), episodes: row.progress ?? cached.episodes };
-  rememberEntry(userId, mediaId, entry);
+  rememberEntry(userId, mediaId, entry, false, row.progressVolumes ?? undefined);
   saveEntrySnapshot(userId, mediaId, entry);
 }
 
@@ -724,7 +736,7 @@ async function fetchLibrary(userId: string, generation: number, priority: GqlOpt
       score: entry.score,
       status: libraryStatus(status),
       watched: status === "completed" && title.episodes > 0 ? title.episodes : entry.episodes,
-      volumesRead: row.progressVolumes ?? undefined,
+      volumesRead: status === "completed" && title.kind === "manga" && (title.volumes ?? 0) > 0 ? title.volumes : row.progressVolumes ?? undefined,
       favorite: entry.favorite,
       following: entry.following,
       listEntryId: row.id,

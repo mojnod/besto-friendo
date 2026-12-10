@@ -1,7 +1,7 @@
 import { Tabs } from "expo-router/js-tabs";
 import { Keyboard, StyleSheet, View } from "react-native";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -13,7 +13,7 @@ import { runSettledTasks } from "../../design/idle";
 import { Icon, useUI } from "../../design/ui";
 import { ChromeBackdrop, ChromeBlurProvider } from "../../design/chrome-blur";
 import { ScrollChromeProvider, useScrollChromeActions, useScrollChromeState } from "../../design/scroll-chrome";
-import { auth } from "../../data/auth";
+import { currentViewer, onSessionChange } from "../../data/auth";
 import { subscribePersonaUnlocked } from "../../data/persona-progress";
 
 /** Tab routes only; see the prefetch effect below. */
@@ -104,23 +104,24 @@ const renderTabBar = (props: TabBarProps) => <TabBar {...props} />;
 function TabBar({ state, navigation }: TabBarProps) {
   const chrome = useScrollChromeActions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    void (async () => {
-      const { data: { session } } = await auth.getSession();
-      if (!active) return;
-      if (!session) {
-        setAvatarUrl(null);
-        return;
-      }
-      // The AniList viewer carries the avatar, so the navbar picture needs no request of its own.
-      const url = session.viewer.avatar;
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => currentViewer?.()?.avatar ?? null);
+  useEffect(() => {
+    const sync = (url: string | null) => {
       setAvatarUrl(url);
       if (url) void Image.prefetch(url).catch(() => undefined);
-    })().catch(() => { if (active) setAvatarUrl(null); });
-    return () => { active = false; };
-  }, []));
+    };
+    // Read the avatar synchronously from memory instead of awaiting auth.getSession() on every tab focus.
+    sync(currentViewer?.()?.avatar ?? null);
+    return onSessionChange?.((_event, session) => sync(session?.viewer.avatar ?? null));
+  }, []);
+  const clearAvatar = useCallback(() => setAvatarUrl(null), []);
+  const handleNavigate = useCallback((name: string) => {
+    // A second tap can arrive before the first destination renders. Read the
+    // navigator's current state so it is not mistaken for an old tab reselect.
+    const current = navigation.getState();
+    if (current.routes[current.index]?.name === name) chrome?.scrollToTop();
+    else navigation.navigate(name);
+  }, [navigation, chrome]);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
     const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
@@ -133,13 +134,7 @@ function TabBar({ state, navigation }: TabBarProps) {
   // sends no touches to a child drawn outside its parent's bounds).
   return <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, keyboardVisible && { display: "none" }]}>
     {!["library", "community"].includes(selected) && <BackToTop />}
-    <NavigationBar selected={selected} avatarUrl={avatarUrl} onAvatarError={() => setAvatarUrl(null)} onNavigate={(name) => {
-      // A second tap can arrive before the first destination renders. Read the
-      // navigator's current state so it is not mistaken for an old tab reselect.
-      const current = navigation.getState();
-      if (current.routes[current.index]?.name === name) chrome?.scrollToTop();
-      else navigation.navigate(name);
-    }} />
+    <NavigationBar selected={selected} avatarUrl={avatarUrl} onAvatarError={clearAvatar} onNavigate={handleNavigate} />
   </View>;
 }
 

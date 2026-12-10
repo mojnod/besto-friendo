@@ -4,7 +4,7 @@ import { router, type Href } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, useUI } from "../design/ui";
 import { HELP_ANSWERS, searchHelp, type HelpAnswer } from "../data/help";
-import { supportMailto } from "../data/legal";
+import { DISCORD_URL, supportMailto } from "../data/legal";
 import { ScreenHeader } from "../components/screen-header";
 
 /** Every "How do I…", searchable, grouped by area; each opens in place. */
@@ -45,9 +45,10 @@ export default function Help() {
       {supportMailto() && <View style={{ gap: 10, padding: 16, borderRadius: 16, backgroundColor: c.surface }}>
         <Text style={s.cardTitle}>Still stuck?</Text>
         <Text style={s.small}>Tell the developer what happened. Besto Friendo is a free project, so replies can take a while.</Text>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(supportMailto("Besto Friendo bug report")!).catch(() => undefined)} style={({ pressed }) => ({ flex: 1, minHeight: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: c.accentText, fontWeight: "800" }}>Report a Bug</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(supportMailto()!).catch(() => undefined)} style={({ pressed }) => ({ flex: 1, minHeight: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}><Text style={{ color: c.text, fontWeight: "800" }}>Contact Support</Text></Pressable>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(DISCORD_URL).catch(() => undefined)} style={({ pressed }) => ({ flexGrow: 1, minWidth: 130, minHeight: 42, paddingHorizontal: 14, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: c.accentText, fontWeight: "800" }}>Join Discord</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(supportMailto("Besto Friendo bug report")!).catch(() => undefined)} style={({ pressed }) => ({ flexGrow: 1, minWidth: 130, minHeight: 42, paddingHorizontal: 14, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}><Text style={{ color: c.text, fontWeight: "800" }}>Report a Bug</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(supportMailto()!).catch(() => undefined)} style={({ pressed }) => ({ flexGrow: 1, minWidth: 130, minHeight: 42, paddingHorizontal: 14, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}><Text style={{ color: c.text, fontWeight: "800" }}>Contact Support</Text></Pressable>
         </View>
       </View>}
     </ScrollView>

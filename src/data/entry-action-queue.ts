@@ -29,7 +29,16 @@ export function createEntryActionQueue() {
     // The watch button's next step is worked out from what the member saw when they tapped it.
     const step = change === "cycle" ? quickWatchStep(shown.status, anime.kind) : null;
     const patch: Partial<QuickLogEntry> | "rewatch" = step ? (step.next === "rewatch" ? "rewatch" : { status: step.next }) : change as Partial<QuickLogEntry>;
-    show(patch === "rewatch" ? { ...shown, status: "watching", episodes: 0 } : { ...shown, ...patch });
+    const optimistic: QuickLogEntry = patch === "rewatch"
+      ? { ...shown, status: "watching", episodes: 0 }
+      : {
+          ...shown,
+          ...patch,
+          ...(patch.status === "completed" && anime.episodes > 0 && (patch.episodes ?? shown.episodes) < anime.episodes
+            ? { episodes: anime.episodes }
+            : {}),
+        };
+    show(optimistic);
     const key = `${userId}:${anime.id}`;
     if (!chains.has(key)) rollbacks.set(key, shown);
     const run = (chains.get(key) ?? Promise.resolve(shown)).then((previous) => {

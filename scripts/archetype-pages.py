@@ -64,7 +64,7 @@ EXTRA = {
 }
 assert set(EXTRA) == {a["id"] for a in ARCHETYPES}
 
-KOFI_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 15.2s-2.6-1.6-2.6-3.2a1.4 1.4 0 0 1 2.6-.7 1.4 1.4 0 0 1 2.6.7c0 1.6-2.6 3.2-2.6 3.2Z" fill="currentColor"/></svg>'
+KOFI_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6.5h12.5a3.5 3.5 0 0 1 0 7H16v.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-7.5Zm12 5h.5a1.5 1.5 0 0 0 0-3H16v3Z" fill="currentColor"/><path d="M10 15.6s-2.9-1.8-2.9-3.5a1.6 1.6 0 0 1 2.9-.9 1.6 1.6 0 0 1 2.9.9c0 1.7-2.9 3.5-2.9 3.5Z" fill="#0b0b0d"/></svg><span>Ko-fi</span>'
 MENU_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
 
 e = html.escape
@@ -127,6 +127,7 @@ def page(*, title, description, path, og_image, body, jsonld):
       <span>Besto Friendo is an independent app, not affiliated with AniList.</span>
       <nav aria-label="Footer">
         <a href="/privacy">Privacy</a>
+        <a href="https://discord.gg/v4PjpxPG97">Discord</a>
         <a href="https://github.com/mojnod/besto-friendo">GitHub</a>
         <a href="mailto:support@bestofriendo.com">support@bestofriendo.com</a>
       </nav>
@@ -145,15 +146,16 @@ def crumbs(*items):
 
 
 def render_cta(show_index_link=True):
-    actions = """
-          <div class="actions">
-            <a class="button ghost" href="/archetypes/">See all twelve archetypes</a>
-          </div>""" if show_index_link else ""
+    extra = '\n            <a class="button ghost" href="/archetypes/">See all twelve archetypes</a>' if show_index_link else ""
     return f"""      <section class="arch-cta">
         <div class="wrap">
           <h2>Find out which one you are</h2>
           <p class="section-lede">Besto Friendo reads your Besto Type from your AniList: what you watch and read, and how you rate it. You get a main type, a second one beside it and a taste chart across twelve themes, all worked out on your phone.</p>
-          <p>Besto Friendo for Android is in closed beta. Google Play access is by invitation.</p>{actions}
+          <p>Closed beta for Android: join the <a href="https://groups.google.com/g/bestofriendo">Google Group</a>, opt in on <a href="https://play.google.com/apps/testing/com.bestofriendo.app">Google Play Testing</a>, then install from <a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">Google Play</a>.</p>
+          <div class="actions">
+            <a class="button primary" href="https://groups.google.com/g/bestofriendo">Join Closed Beta</a>
+            <a class="button ghost" href="https://discord.gg/v4PjpxPG97">Join Discord</a>{extra}
+          </div>
         </div>
       </section>"""
 

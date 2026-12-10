@@ -7,7 +7,7 @@ import Constants from "expo-constants";
 import { Icon, useUI, type IconName } from "../design/ui";
 import { auth, currentViewer, signInWithAniList } from "../data/auth";
 import { ONBOARDING_KEY } from "../data/onboarding";
-import { supportMailto, type LegalPage } from "../data/legal";
+import { DISCORD_URL, supportMailto, type LegalPage } from "../data/legal";
 import { LegalViewer } from "../components/legal-viewer";
 import { ScreenHeader } from "../components/screen-header";
 
@@ -50,6 +50,7 @@ const groups: { title: string; rows: Row[] }[] = [
     title: "About Besto Friendo",
     rows: [
       { label: "Help", detail: "Answers to every \"How do I…\"", icon: "help", href: "/help" as Href },
+      { label: "Join Discord", detail: "Chat, share feedback and follow beta updates", icon: "chatbubbles-outline", url: DISCORD_URL },
       ...(supportMailto() ? [{ label: "Contact", detail: "Write to the developer", icon: "mail-outline", support: true } satisfies Row] : []),
       { label: "About Besto Friendo", detail: "Free, open source and built on AniList", icon: "information-circle-outline", href: "/feature/about" },
     ],

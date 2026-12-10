@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { GestureDetector, type GestureType } from "react-native-gesture-handler";
 import { router, useFocusEffect } from "expo-router";
 import Reanimated from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { raised, Icon, useUI } from "../design/ui";
 import { createOffsetStore } from "../design/scroll-window";
+import { dragLockHandlers, sidewaysScrollerGesture } from "../design/drag-lock";
+import { haptic } from "../design/haptics";
+import { useMountedPages } from "../design/lazy-pages";
+import { useSwipeTabMotion } from "../design/swipe-tab-motion";
 import { showDialog } from "../design/dialog";
 import { withAlpha } from "../data/chart-colors";
 import { auth, signInWithAniList } from "../data/auth";
 import type { Anime } from "../data/anime";
-import { fetchUserProfile, patchUserProfile, peekUserProfile, readSavedUserProfile, type FavouriteCharacter, type FavouriteStaff, type UserProfile } from "../data/anilist/users";
+import { fetchUserProfile, patchUserProfile, peekUserProfile, readSavedUserProfile, type FavouriteStaff, type UserProfile } from "../data/anilist/users";
 import { fetchFollowers, fetchFollowing, fetchUserFeed, saveTextPost, sendMessage, setFollowing, toggleLike, deletePost, type FeedPost, type FeedUser } from "../data/anilist/activity";
 import { type ProfileReview } from "../data/profile-reviews";
 import { getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
@@ -95,11 +100,29 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   const { width } = useWindowDimensions();
   const { showNotice } = useNoticeActions();
   const viewerId = useViewerId();
-  const userId = routeId || viewerId || null;
+  const targetId = routeId || viewerId || null;
+  const byName = Boolean(targetId && !/^\d+$/.test(targetId));
+  const profileRequest = useRef(0);
+  useEffect(() => { profileRequest.current += 1; }, [targetId]);
+  const [profileEntry, setProfileEntry] = useState<{ target: string | null; profile: UserProfile | null; state: "loading" | "ready" | "missing" | "error" }>(() => {
+    const initial = targetId && !byName ? peekUserProfile(targetId) : null;
+    return { target: targetId, profile: initial, state: initial ? "ready" : "loading" };
+  });
+  const cachedInitial = targetId && !byName ? peekUserProfile(targetId) : null;
+  const profile = profileEntry.target === targetId ? profileEntry.profile : cachedInitial;
+  const profileState = profileEntry.target === targetId ? profileEntry.state : (cachedInitial ? "ready" : "loading");
+  const userId = profile?.id ?? (targetId && !byName ? targetId : null);
   const own = Boolean(userId && viewerId && userId === viewerId);
-  const [profile, setProfile] = useState<UserProfile | null>(() => userId ? peekUserProfile(userId) : null);
-  const [profileState, setProfileState] = useState<"loading" | "ready" | "missing" | "error">(() => profile ? "ready" : "loading");
-  const [tab, setTab] = useState<ProfileTab>("Overview");
+  const tabs = own ? OWN_TABS : TABS;
+  const [tabIndex, setTabIndex] = useState(0);
+  const activeIndex = Math.min(tabIndex, tabs.length - 1);
+  const mounted = useMountedPages(activeIndex, tabs.length);
+  const { swipe, moveTo, tabWidth, pageStyle, indicatorStyle } = useSwipeTabMotion(activeIndex, tabs.length, width, setTabIndex);
+  const selectTab = (nextIndex: number) => {
+    if (nextIndex !== activeIndex) haptic("step");
+    moveTo(nextIndex);
+    setTabIndex(nextIndex);
+  };
   const [followBusy, setFollowBusy] = useState(false);
   const [peopleSheet, setPeopleSheet] = useState<"Followers" | "Following" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -115,18 +138,24 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   const myBesto = useBestoProfile(!own && viewerId ? viewerId : null, true);
 
   const loadProfile = useCallback(async (force = false) => {
-    if (!userId) return;
+    if (!targetId) return;
+    const serial = ++profileRequest.current;
     // The copy saved on this phone from the last visit paints the header while AniList is asked.
-    if (!peekUserProfile(userId)) {
-      const saved = await readSavedUserProfile(userId);
-      if (saved && saved.id === userId) { setProfile((current) => current?.id === userId ? current : saved); setProfileState("ready"); }
+    if (!byName && !peekUserProfile(targetId)) {
+      const saved = await readSavedUserProfile(targetId);
+      if (saved && saved.id === targetId && profileRequest.current === serial) {
+        setProfileEntry((current) => current.target === targetId && current.profile?.id === targetId ? current : { target: targetId, profile: saved, state: "ready" });
+      }
     }
     try {
-      const next = await fetchUserProfile(userId, { force });
-      setProfile(next);
-      setProfileState(next ? "ready" : "missing");
-    } catch { setProfileState((current) => current === "ready" ? current : "error"); }
-  }, [userId]);
+      const next = await fetchUserProfile(targetId, { byName, force });
+      if (profileRequest.current !== serial) return;
+      setProfileEntry({ target: targetId, profile: next, state: next ? "ready" : "missing" });
+    } catch {
+      if (profileRequest.current !== serial) return;
+      setProfileEntry((current) => current.target === targetId && current.state === "ready" ? current : { target: targetId, profile: current.target === targetId ? current.profile : null, state: "error" });
+    }
+  }, [targetId, byName]);
   useFocusEffect(useCallback(() => { void loadProfile(); }, [loadProfile]));
 
   const compatibility = useMemo(() => {
@@ -142,7 +171,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     try {
       const following = await setFollowing(profile.id, !profile.isFollowing);
       const change = { isFollowing: following, followers: Math.max(0, profile.followers + (following === profile.isFollowing ? 0 : following ? 1 : -1)) };
-      setProfile({ ...profile, ...change });
+      setProfileEntry({ target: targetId, profile: { ...profile, ...change }, state: "ready" });
       patchUserProfile(profile.id, change);
       invalidateFeeds();
     } catch (cause) { showNotice(messageOf(cause, "Could not update follow.")); }
@@ -150,17 +179,17 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   }
 
   if (viewerId === undefined && !routeId) return <View style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Loading profile" /></View>;
-  if (!userId) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 40, paddingHorizontal: 24, gap: 14 }}>
+  if (!targetId) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 40, paddingHorizontal: 24, gap: 14 }}>
     <Text accessibilityRole="header" style={s.title}>Your Profile</Text>
     <Text style={s.body}>Sign in with AniList to see your list, your Besto Type and your posts. Besto Friendo has no accounts of its own: your AniList account is your profile.</Text>
     <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 48, paddingHorizontal: 22, borderRadius: 24, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Sign In with AniList</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={() => router.push("/settings")}><Text style={s.link}>Settings</Text></Pressable>
   </View>;
 
-  const hidden = !own && isBlocked(userId);
+  const hidden = Boolean(!own && userId && isBlocked(userId));
   void blockedVersion;
-  const preview = getProfilePreview(userId);
-  const name = profile?.name ?? preview?.username ?? "Profile";
+  const preview = userId ? getProfilePreview(userId) : null;
+  const name = profile?.name ?? preview?.username ?? (byName && targetId ? targetId : "Profile");
   const bannerHeight = 150;
   const header = <View>
     <View style={{ height: bannerHeight + insets.top, backgroundColor: c.surface }}>
@@ -169,7 +198,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
       {profile?.banner && <FadeImage source={{ uri: profile.banner }} contentFit="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} accessibilityIgnoresInvertColors />}
       <LinearGradient pointerEvents="none" colors={[withAlpha(c.background, 0), withAlpha(c.background, 0.95)]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 80 }} />
       {!routeId && <View style={{ position: "absolute", top: insets.top + 6, right: 12, flexDirection: "row", gap: 8 }}>
-        {profile?.id === userId && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={() => setSharingProfileId(profile.id)} style={roundButton(c)}><Icon name="share-social-outline" size={20} color="#FFFFFF" /></Pressable>}
+        {userId && profile?.id === userId && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={() => setSharingProfileId(profile.id)} style={roundButton(c)}><Icon name="share-social-outline" size={20} color="#FFFFFF" /></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={() => router.push("/settings")} style={roundButton(c)}><Icon name="settings-outline" size={20} color="#FFFFFF" /></Pressable>
       </View>}
     </View>
@@ -189,8 +218,8 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
         </View>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-        <Pressable accessibilityRole="button" onPress={() => setPeopleSheet("Followers")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.followers ?? 0).toLocaleString()}</Text> followers</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={() => setPeopleSheet("Following")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.following ?? 0).toLocaleString()}</Text> following</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Followers")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.followers ?? 0).toLocaleString()}</Text> followers</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Following")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.following ?? 0).toLocaleString()}</Text> following</Text></Pressable>
       </View>
       {!own && profile && <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: followBusy, selected: profile.isFollowing }} disabled={followBusy} onPress={() => void toggleFollow()}
@@ -203,22 +232,42 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
         <Pressable accessibilityRole="button" accessibilityLabel="More options" onPress={() => setMenuOpen(true)} style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}><Icon name="ellipsis-horizontal" size={20} /></Pressable>
       </View>}
     </View>
-    <View style={{ flexDirection: "row", marginTop: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      {(own ? OWN_TABS : TABS).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => setTab(item)} style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: 3, borderBottomColor: tab === item ? c.accent : "transparent", marginBottom: -1 }}>
-        <Text style={[s.small, { fontWeight: tab === item ? "800" : "600", color: tab === item ? c.text : c.muted }]}>{item}</Text>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", marginTop: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
+      {tabs.map((item, index) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: index === activeIndex }} onPress={() => selectTab(index)} style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+        <Text style={[s.small, { fontWeight: index === activeIndex ? "800" : "600", color: index === activeIndex ? c.text : c.muted }]}>{item}</Text>
       </Pressable>)}
+      <Reanimated.View collapsable={false} pointerEvents="none" style={[{ position: "absolute", bottom: -1, left: 0, height: 3, backgroundColor: (c.accentFill ?? c.accent), borderRadius: 3, width: tabWidth, transform: [{ translateX: activeIndex * tabWidth }] }, indicatorStyle]} />
     </View>
   </View>;
 
+  const renderPage = (item: ProfileTab, active: boolean) => {
+    if (!userId) return <LoadingSpinner label="Loading profile" />;
+    if (item === "Overview") return <Overview profile={profile} libraryError={library.error} besto={besto} compatibility={compatibility} own={own} userId={userId} name={name} onCompare={() => setCompareOpen(true)} myBestoColor={myBesto ? familyColor(myBesto.overall.primary) : undefined} pageSwipeGesture={swipe} />;
+    if (item === "Analytics") return <ProfileStatsTab key={`${userId}:${refreshKey}`} userId={userId} library={library.items} libraryLoading={library.loading} own={own} name={name} active={active} pageSwipeGesture={swipe} />;
+    if (item === "Library") return <View style={{ paddingHorizontal: 20, paddingTop: 12 }}><ProfileLibrary library={library.items} loading={library.loading} ownProfile={own} signedIn={Boolean(viewerId)} error={library.error} userId={userId} refreshKey={refreshKey} offsets={offsets} scrollRef={scrollRef} viewportHeight={viewportHeight} active={active} /></View>;
+    if (item === "Diary") return <ProfileDiary userId={userId} refreshKey={refreshKey} />;
+    if (item === "Activity") return <ActivityTab userId={userId} own={own} viewerId={viewerId ?? null} name={name} refreshKey={refreshKey} />;
+    return <ReviewsTab userId={userId} own={own} refreshKey={refreshKey} />;
+  };
+
   const body = profileState === "missing" ? <Text style={[s.body, { padding: 20 }]}>This AniList member could not be found.</Text>
     : profileState === "error" && !profile ? <Pressable onPress={() => void loadProfile(true)} style={{ padding: 20 }}><Text style={s.body}>The profile could not be loaded.</Text><Text style={s.link}>Try Again</Text></Pressable>
-      : hidden ? <View style={{ padding: 20, gap: 8 }}><Text style={s.body}>You hid this member. Their posts are hidden on this phone.</Text><Pressable onPress={() => void unblockUser(userId)}><Text style={s.link}>Show Them Again</Text></Pressable></View>
-        : tab === "Overview" ? <Overview profile={profile} libraryError={library.error} besto={besto} compatibility={compatibility} own={own} userId={userId} name={name} onCompare={() => setCompareOpen(true)} myBestoColor={myBesto ? familyColor(myBesto.overall.primary) : undefined} />
-          : tab === "Analytics" ? <ProfileStatsTab key={`${userId}:${refreshKey}`} userId={userId} library={library.items} libraryLoading={library.loading} own={own} name={name} active={tab === "Analytics"} />
-          : tab === "Library" ? <View style={{ paddingHorizontal: 20, paddingTop: 12 }}><ProfileLibrary library={library.items} loading={library.loading} ownProfile={own} signedIn={Boolean(viewerId)} error={library.error} userId={userId} refreshKey={refreshKey} offsets={offsets} scrollRef={scrollRef} viewportHeight={viewportHeight} active={tab === "Library"} /></View>
-            : tab === "Diary" ? <ProfileDiary userId={userId} refreshKey={refreshKey} />
-            : tab === "Activity" ? <ActivityTab userId={userId} own={own} viewerId={viewerId ?? null} name={name} refreshKey={refreshKey} />
-              : <ReviewsTab userId={userId} own={own} refreshKey={refreshKey} />;
+      : hidden && userId ? <View style={{ padding: 20, gap: 8 }}><Text style={s.body}>You hid this member. Their posts are hidden on this phone.</Text><Pressable onPress={() => void unblockUser(userId)}><Text style={s.link}>Show Them Again</Text></Pressable></View>
+        : !userId ? <View style={{ paddingTop: 24 }}><LoadingSpinner label="Loading profile" /></View>
+          : <GestureDetector gesture={swipe}>
+            <View style={{ overflow: "hidden" }}>
+              <Reanimated.View collapsable={false} style={[{ width: width * tabs.length, flexDirection: "row", transform: [{ translateX: -activeIndex * width }] }, pageStyle]}>
+                {tabs.map((item, pageIndex) => {
+                  const active = pageIndex === activeIndex;
+                  return <View key={item} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"} pointerEvents={active ? "auto" : "none"} style={{ width, flexGrow: 0 }}>
+                    {mounted[pageIndex] ? (
+                      active ? renderPage(item, true) : <View style={{ position: "absolute", top: 0, left: 0, right: 0 }}>{renderPage(item, false)}</View>
+                    ) : null}
+                  </View>;
+                })}
+              </Reanimated.View>
+            </View>
+          </GestureDetector>;
 
   return <View style={{ flex: 1, backgroundColor: c.background }}>
     <Reanimated.ScrollView ref={scrollRef as never} showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 118 + insets.bottom }} keyboardShouldPersistTaps="handled"
@@ -234,9 +283,9 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
         clock readable over the banner and over whatever scrolls under it, and the back button floats over both. */}
     <LinearGradient pointerEvents="none" colors={["#000000A0", "#00000000"]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top + 24 }} />
     {routeId && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={6} style={({ pressed }) => [roundButton(c), { position: "absolute", top: insets.top + 6, left: 12, opacity: pressed ? 0.7 : 1 }]}><Icon name="arrow-back" size={20} color="#FFFFFF" /></Pressable>}
-    <PeopleSheet userId={peopleSheet ? userId : null} kind={peopleSheet ?? "Followers"} onClose={() => setPeopleSheet(null)} />
+    <PeopleSheet userId={peopleSheet && userId ? userId : null} kind={peopleSheet ?? "Followers"} onClose={() => setPeopleSheet(null)} />
     {compatibility && <CompatibilitySheet visible={compareOpen} onClose={() => setCompareOpen(false)} name={name} compatibility={compatibility} theirLibrary={library.items} myBesto={myBesto ?? null} theirBesto={besto ?? null} width={width} />}
-    {profile && !own && <ActionSheet visible={menuOpen} title={name} onClose={() => setMenuOpen(false)} items={[
+    {profile && !own && userId && <ActionSheet visible={menuOpen} title={name} onClose={() => setMenuOpen(false)} items={[
       { label: "Open on AniList", icon: "open-outline", onPress: () => { void Linking.openURL(profile.siteUrl).catch(() => undefined); } },
       { label: "Share Profile", icon: "share-social-outline", onPress: () => setSharingProfileId(profile.id) },
       { label: "Report on AniList", icon: "flag-outline", onPress: () => reportOnAniList(profile.siteUrl, "member") },
@@ -248,7 +297,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
         ]);
       } }] : []),
     ]} />}
-    {profile?.id === userId && <ProfileShareModal visible={sharingProfileId === userId} profile={profile} besto={besto} onClose={() => setSharingProfileId(null)} />}
+    {userId && profile?.id === userId && <ProfileShareModal visible={sharingProfileId === userId} profile={profile} besto={besto} onClose={() => setSharingProfileId(null)} />}
   </View>;
 }
 
@@ -283,36 +332,37 @@ function AboutSection({ source, own }: { source: string; own: boolean }) {
 }
 
 /** A row of portraits: favourite characters or staff, as their AniList profile shows them. */
-function FavouritePeople({ title, people, detail, describe, onOpen }: {
+function FavouritePeople({ title, people, detail, describe, onOpen, pageSwipeGesture }: {
   title: string; people: { id: number; name: string; image: string | null }[];
   detail?: (person: { id: number; name: string; image: string | null }) => string | null;
   describe: (person: { id: number; name: string; image: string | null }) => string;
   onOpen: (person: { id: number; name: string; image: string | null }) => void;
+  pageSwipeGesture?: GestureType;
 }) {
   const { c, s } = useUI();
+  const row = <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+    {people.map((person) => {
+      const line = detail?.(person);
+      return <Pressable key={person.id} accessibilityRole="link" accessibilityLabel={`${person.name}${line ? `, ${line}` : ""}`} accessibilityHint={describe(person)} onPress={() => onOpen(person)}
+        style={({ pressed }) => ({ width: 84, gap: 5, opacity: pressed ? 0.7 : 1 })}>
+        <View style={{ width: 84, height: 118, borderRadius: 10, overflow: "hidden", backgroundColor: c.surface }}><CoverImage uri={person.image} width={84} style={{ width: "100%", height: "100%" }} /></View>
+        <Text numberOfLines={2} style={[s.small, { fontSize: 11, color: c.text, fontWeight: "700" }]}>{person.name}</Text>
+        {!!line && <Text numberOfLines={1} style={[s.small, { fontSize: 10 }]}>{line}</Text>}
+      </Pressable>;
+    })}
+  </ScrollView>;
   return <View style={{ gap: 10 }}>
     <Text accessibilityRole="header" style={s.sectionTitle}>{title}</Text>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-      {people.map((person) => {
-        const line = detail?.(person);
-        return <Pressable key={person.id} accessibilityRole="link" accessibilityLabel={`${person.name}${line ? `, ${line}` : ""}`} accessibilityHint={describe(person)} onPress={() => onOpen(person)}
-          style={({ pressed }) => ({ width: 84, gap: 5, opacity: pressed ? 0.7 : 1 })}>
-          <View style={{ width: 84, height: 118, borderRadius: 10, overflow: "hidden", backgroundColor: c.surface }}><CoverImage uri={person.image} width={84} style={{ width: "100%", height: "100%" }} /></View>
-          <Text numberOfLines={2} style={[s.small, { fontSize: 11, color: c.text, fontWeight: "700" }]}>{person.name}</Text>
-          {!!line && <Text numberOfLines={1} style={[s.small, { fontSize: 10 }]}>{line}</Text>}
-        </Pressable>;
-      })}
-    </ScrollView>
+    {pageSwipeGesture ? <GestureDetector gesture={sidewaysScrollerGesture(pageSwipeGesture)}>{row}</GestureDetector> : row}
   </View>;
 }
 
 /** Who they are on AniList: their bio, their Besto Type and everything they have favourited. The numbers live in Analytics. */
-function Overview({ profile, libraryError, besto, compatibility, own, userId, name, onCompare, myBestoColor }: {
+function Overview({ profile, libraryError, besto, compatibility, own, userId, name, onCompare, myBestoColor, pageSwipeGesture }: {
   profile: UserProfile | null; libraryError: string; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null;
-  own: boolean; userId: string; name: string; onCompare: () => void; myBestoColor?: string;
+  own: boolean; userId: string; name: string; onCompare: () => void; myBestoColor?: string; pageSwipeGesture?: GestureType;
 }) {
   const { c, s } = useUI();
-  const openLink = (url: string | null) => { if (url) void Linking.openURL(url).catch(() => undefined); };
   return <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 22 }}>
     {profile?.about?.trim()
       ? <AboutSection source={profile.about} own={own} />
@@ -343,21 +393,25 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
     </Pressable>}
     {!!profile?.favourites.anime.length && <View style={{ gap: 10 }}>
       <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Anime</Text>
-      <ProfilePosterRow items={profile.favourites.anime.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" />
+      <ProfilePosterRow items={profile.favourites.anime.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" pageSwipeGesture={pageSwipeGesture} />
     </View>}
     {!!profile?.favourites.manga.length && <View style={{ gap: 10 }}>
       <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Manga</Text>
-      <ProfilePosterRow items={profile.favourites.manga.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" />
+      <ProfilePosterRow items={profile.favourites.manga.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" pageSwipeGesture={pageSwipeGesture} />
     </View>}
     {!!profile?.favourites.characters.length && <FavouritePeople title="Favourite Characters" people={profile.favourites.characters}
-      describe={(person) => (person as FavouriteCharacter).mediaId ? "Opens their show" : "Opens on AniList"}
-      onOpen={(person) => { const character = person as FavouriteCharacter; if (character.mediaId) router.push({ pathname: "/anime/[id]", params: { id: String(character.mediaId) } }); else openLink(character.siteUrl); }} />}
+      describe={() => "Opens character"}
+      onOpen={(person) => router.push({ pathname: "/character/[id]" as never, params: { id: String(person.id) } } as never)}
+      pageSwipeGesture={pageSwipeGesture} />}
     {!!profile?.favourites.staff.length && <FavouritePeople title="Favourite Staff" people={profile.favourites.staff}
-      detail={(person) => (person as FavouriteStaff).role} describe={() => "Opens on AniList"} onOpen={(person) => openLink((person as FavouriteStaff).siteUrl)} />}
+      detail={(person) => (person as FavouriteStaff).role} describe={() => "Opens staff"}
+      onOpen={(person) => router.push({ pathname: "/staff/[id]" as never, params: { id: String(person.id) } } as never)}
+      pageSwipeGesture={pageSwipeGesture} />}
     {!!profile?.favourites.studios.length && <View style={{ gap: 10 }}>
       <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Studios</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {profile.favourites.studios.map((studio) => <Pressable key={studio.id} accessibilityRole="link" accessibilityLabel={`${studio.name}, opens on AniList`} disabled={!studio.siteUrl} onPress={() => openLink(studio.siteUrl)}
+        {profile.favourites.studios.map((studio) => <Pressable key={studio.id} accessibilityRole="link" accessibilityLabel={studio.name}
+          onPress={() => router.push({ pathname: "/studio/[id]" as never, params: { id: String(studio.id) } } as never)}
           style={({ pressed }) => ({ minHeight: 40, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
           <Icon name="business-outline" size={15} color={c.accent} /><Text style={{ color: c.text, fontSize: 13, fontWeight: "700" }}>{studio.name}</Text>
         </Pressable>)}

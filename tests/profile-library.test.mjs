@@ -35,7 +35,6 @@ function setup(library, overrides = {}, readRewatches = async () => new Set()) {
     "../design/rating-grid-window": loadModule("src/design/rating-grid-window.ts"),
     "../design/ui": { Icon: "Icon", useUI: () => ({ c: { accent: "gold", muted: "grey", text: "white" }, s: {} }) },
     "./cover-image": { CoverImage: "CoverImage" }, "./sheet-modal": { SheetModal: "SheetModal" },
-    "./watch-diary": { WatchDiary: "WatchDiary" },
     "../data/media-words": loadModule("src/data/media-words.ts"), "./kind-switch": { KindSwitch: "KindSwitch" },
   });
   const props = {
@@ -201,26 +200,6 @@ test("posters show progress, precise ratings and status, and open the title with
   poster.props.onPress();
   assert.equal(world.routes[0].pathname, "/anime/[id]");
   assert.equal(world.routes[0].params.id, "5");
-});
-
-test("only the signed-in owner can switch their Library to the private Diary", () => {
-  const world = setup([anime(1)], { ownProfile: true, signedIn: true, userId: "me", refreshKey: 3 });
-  let { tree } = world.render();
-  assert.equal(named(tree, "Library view").props.accessibilityState.selected, true);
-  named(tree, "Diary view").props.onPress();
-  ({ tree } = world.render());
-  const diary = all(tree).find((node) => node.type === "WatchDiary");
-  assert.equal(diary.props.userId, "me");
-  assert.equal(diary.props.refreshKey, 3);
-  assert.equal(diary.props.active, true);
-  assert.equal(named(tree, "Library Filters"), undefined);
-  named(tree, "Library view").props.onPress();
-  assert.equal(world.render().items.length, 1);
-  for (const overrides of [{ userId: "someone", ownProfile: false, signedIn: true }, { userId: "me", ownProfile: true, signedIn: false }]) {
-    const hidden = setup([anime(1)], overrides).render().tree;
-    assert.equal(named(hidden, "Diary view"), undefined);
-    assert.equal(all(hidden).some((node) => node.type === "WatchDiary"), false);
-  }
 });
 
 test("rewatch badges use one batched lookup and appear only on currently watching posters", async () => {

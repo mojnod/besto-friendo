@@ -32,8 +32,6 @@ function setup({ width = 400, height = 860, left = 0, right = 0, runEffects = fa
     "react-native": { Modal: "Modal", Platform: { OS: "android" }, Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View", StyleSheet: { absoluteFill: {} }, Share: { share: async (content) => { shared.push({ link: content.message }); } }, useWindowDimensions: () => ({ width, height }) },
     "react-native-safe-area-context": { SafeAreaProvider: "SafeAreaProvider", SafeAreaView: "SafeAreaView", useSafeAreaInsets: () => ({ left, right }) },
     "expo-image": { Image: "Image" },
-    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
-    "@react-native-masked-view/masked-view": { default: "MaskedView" },
     "expo-sharing": { isAvailableAsync: async () => true, shareAsync: async (uri, options) => { shared.push({ uri, mimeType: options.mimeType }); } },
     "react-native-view-shot": { captureRef: async (ref, options) => { captures.push({ node: ref.current, ...options }); return "file:///profile.png"; } },
     "../design/besto-wash": { BestoWash: "BestoWash", lift: (color) => color },
@@ -84,10 +82,12 @@ test("the card pairs the AniList identity with the Besto Type, actual radar, pri
   assert.equal(card.props.style.height, 480);
   assert.equal(byType(card, "Image").props.source.uri, profile.avatar);
   const character = byType(card, "ProfileShareCharacter");
-  const mask = character.type(character.props);
-  assert.equal(mask.type, "MaskedView");
-  assert.equal(mask.props.maskElement.props.colors.at(-1), "#00000000");
-  assert.equal(byType(mask, "ArchetypeArt").props.id, "mastermind");
+  const art = character.type(character.props);
+  assert.equal(art.type, "ArchetypeArt");
+  assert.equal(art.props.id, "mastermind");
+  assert.equal(art.props.height, 206 * (270 / 360));
+  assert.equal(byType(card, "LinearGradient"), undefined);
+  assert.equal(byType(card, "MaskedView"), undefined);
   const radar = byType(card, "TypeRadar");
   assert.equal(radar.props.axes, type.axes);
   assert.equal(radar.props.overArtwork, true);

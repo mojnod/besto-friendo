@@ -1,13 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 
 /**
- * Recover downloads that fail or stall. On Android a decoded image can still be waiting to display.
+ * Recover downloads that fail or stall.
  *
  *   - A failed image keeps retrying while it is on screen: after 1, 2, 4, 8 and 16 seconds, then
  *     every 30 seconds.
  *   - A successful load wakes failed images in small batches instead of a retry burst.
- *   - Coming back to the app also retries unfinished images, including requests with no callback.
+ *   - Coming back to the app also retries unfinished images, including requests with no callback,
+ *     while never force-remounting images that already loaded or displayed.
  *   - An image that has failed IMAGE_MAX_FAILURES times (a broken link, not a blip) stops retrying
  *     on its own and is only tried again when the app comes back to the foreground.
  *
@@ -29,6 +30,15 @@ const waiting = new Set<Retry>();
 const exhausted = new Set<Retry>();
 const queued = new Map<Retry, boolean>();
 const pending = new Map<Retry, { deadline: number; onTimeout: () => void }>();
+const DISPLAYED_URI_LIMIT = 1000;
+const displayedUris = new Set<string>();
+
+function rememberDisplayedUri(uri: string | null | undefined) {
+  if (!uri) return;
+  if (displayedUris.has(uri)) displayedUris.delete(uri);
+  else if (displayedUris.size >= DISPLAYED_URI_LIMIT) displayedUris.delete(displayedUris.values().next().value!);
+  displayedUris.add(uri);
+}
 export const IMAGE_RETRY_BATCH = 4;
 export const IMAGE_RETRY_BATCH_MS = 80;
 let drainTimer: ReturnType<typeof setTimeout> | null = null;
@@ -123,7 +133,7 @@ function listenForResume() {
   });
 }
 
-type ImageAttempt = { uri: string | null | undefined; attempt: number; state: "pending" | "failed" | "displayed" | "retrying"; reportedLoad: boolean };
+type ImageAttempt = { uri: string | null | undefined; attempt: number; state: "pending" | "failed" | "displayed" | "retrying"; reportedLoad: boolean; loaded: boolean };
 
 /**
  * Wire an expo-image to the shared recovery. Use `attempt` in the Image's key so a retry remounts
@@ -139,7 +149,6 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
   const current = useRef<ImageAttempt | null>(null);
   const latest = useRef(callbacks);
   const remote = Boolean(uri && /^https?:\/\//i.test(uri));
-  const waitForDisplay = remote && Platform.OS === "android";
   useLayoutEffect(() => { latest.current = callbacks; });
 
   useLayoutEffect(() => {
@@ -147,10 +156,13 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
     failures.current = 0;
     fallbackReported.current = false;
     const retryNow: Retry = (resuming) => {
+      const request = current.current;
+      // Never force-remount a request that already loaded or displayed.
+      if (!request || request.uri !== uri || request.state === "displayed" || request.loaded) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       if (resuming) failures.current = 0;
-      if (current.current) current.current.state = "retrying";
+      request.state = "retrying";
       setAttempt((value) => value + 1);
     };
     retry.current = retryNow;
@@ -170,6 +182,7 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
     const request = matchingAttempt();
     if (!request || request.state === "displayed" || request.state === "retrying") return;
     request.state = "displayed";
+    rememberDisplayedUri(request.uri);
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     cancelRetry(retry.current);
@@ -181,17 +194,24 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
 
   const onLoad = useCallback(() => {
     const request = matchingAttempt();
-    if (!request || request.state === "retrying" || request.reportedLoad) return;
-    request.reportedLoad = true;
-    latest.current.onLoad?.();
-    if (!waitForDisplay) onDisplay();
-  }, [matchingAttempt, onDisplay, waitForDisplay]);
+    if (!request || request.state === "retrying") return;
+    request.loaded = true;
+    rememberDisplayedUri(request.uri);
+    if (!request.reportedLoad) {
+      request.reportedLoad = true;
+      latest.current.onLoad?.();
+    }
+    // On Android, memory/disk-cached and transition={0} images often fire onLoad without onDisplay;
+    // settle the request here so the 15s watchdog or app resume never unmounts a loaded image to gray.
+    onDisplay();
+  }, [matchingAttempt, onDisplay]);
 
   const onError = useCallback(() => {
     const request = matchingAttempt();
-    if (!request || request.state !== "pending") return;
+    if (!request || request.state !== "pending" || request.loaded) return;
     request.state = "failed";
     stopPending(retry.current);
+    if (uri) displayedUris.delete(uri);
     if (!uri) { latest.current.onError?.(); return; }
     const failed = ++failures.current;
     if (failed >= IMAGE_FAILURES_BEFORE_FALLBACK && !fallbackReported.current) {
@@ -213,21 +233,16 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
 
   const onLoadStart = useCallback(() => {
     const request = matchingAttempt();
-    // Expo can start the same source again when the native view is reattached or resized.
-    if (!request || request.state === "pending" || request.state === "retrying") return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    cancelRetry(retry.current);
-    request.state = "pending";
-    request.reportedLoad = false;
-    if (remote) trackPending(retry.current, onError);
-  }, [matchingAttempt, onError, remote]);
+    // Android recycled/cached views can fire onLoadStart again on reattach or resize; never wipe a
+    // displayed, loaded, or already-failing request back to pending.
+    if (!request || request.state !== "pending" || request.loaded) return;
+  }, [matchingAttempt]);
 
   useLayoutEffect(() => {
-    const request: ImageAttempt = { uri, attempt, state: "pending", reportedLoad: false };
+    const request: ImageAttempt = { uri, attempt, state: "pending", reportedLoad: false, loaded: false };
     const retryNow = retry.current;
     current.current = request;
-    if (remote) trackPending(retryNow, onError);
+    if (remote && !displayedUris.has(uri!)) trackPending(retryNow, onError);
     return () => {
       stopPending(retryNow);
       if (current.current === request) current.current = null;

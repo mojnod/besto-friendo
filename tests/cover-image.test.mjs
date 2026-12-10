@@ -58,22 +58,45 @@ function imageWorld() {
   };
   const recovery = {};
   vm.runInNewContext(transpile("src/design/image-recovery.ts"), { ...context, exports: recovery, require: (name) => name === "react" ? react : { AppState: appState, Platform: { OS: "android" } } });
+  const fade = {};
+  vm.runInNewContext(transpile("src/components/fade-image.tsx"), { ...context, exports: fade, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "../design/motion" ? { useReducedMotion: () => false } : {} });
   const cover = {};
-  vm.runInNewContext(transpile("src/components/cover-image.tsx"), { ...context, exports: cover, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "./fade-image" ? { useMediaTransition: () => 0, markMediaSeen: () => undefined } : {} });
+  vm.runInNewContext(transpile("src/components/cover-image.tsx"), { ...context, exports: cover, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "./fade-image" ? fade : {} });
+
+  const mountComponent = (renderElement, initialUri) => {
+    const instance = { hooks: [], effects: [], cursor: 0, errors: 0, loads: 0, lastLoadEvent: null, lastErrorEvent: null, uri: initialUri };
+    const render = (next = instance.uri, extraProps = {}) => {
+      instance.uri = next;
+      current = instance;
+      instance.cursor = 0;
+      const image = renderElement(next, instance, extraProps);
+      while (instance.effects.length) instance.effects.shift()();
+      current = null;
+      return image;
+    };
+    return {
+      render,
+      errors: () => instance.errors,
+      loads: () => instance.loads,
+      lastLoadEvent: () => instance.lastLoadEvent,
+      lastErrorEvent: () => instance.lastErrorEvent,
+      unmount() { for (const hook of instance.hooks) hook?.cleanup?.(); },
+    };
+  };
 
   return {
     mount(uri = "https://cdn.example.test/1.jpg?v=2") {
-      const instance = { hooks: [], effects: [], cursor: 0, errors: 0, uri };
-      const render = (next = instance.uri) => {
-        instance.uri = next;
-        current = instance;
-        instance.cursor = 0;
-        const image = cover.CoverImage({ uri: next, width: 80, style: {}, onError: () => instance.errors++ });
-        while (instance.effects.length) instance.effects.shift()();
-        current = null;
-        return image;
-      };
-      return { render, errors: () => instance.errors, unmount() { for (const hook of instance.hooks) hook?.cleanup?.(); } };
+      return mountComponent((next, instance) => cover.CoverImage({ uri: next, width: 80, style: {}, onError: () => instance.errors++, onLoad: () => instance.loads++ }), uri);
+    },
+    mountFade(uri = "https://cdn.example.test/fade.jpg", defaultProps = {}) {
+      return mountComponent((next, instance, extraProps) => fade.FadeImage({
+        source: next ? { uri: next } : undefined,
+        style: {},
+        ...defaultProps,
+        ...extraProps,
+        onError: (event) => { instance.errors++; instance.lastErrorEvent = event; defaultProps.onError?.(event); extraProps.onError?.(event); },
+        onLoad: (event) => { instance.loads++; instance.lastLoadEvent = event; defaultProps.onLoad?.(event); extraProps.onLoad?.(event); },
+      }), uri);
     },
     /** Run the earliest pending timer. */
     tick() { const next = [...timers.entries()].sort((a, b) => a[1].due - b[1].due)[0]; if (next) { now = Math.max(now, next[1].due); timers.delete(next[0]); next[1].callback(); } },
@@ -223,33 +246,104 @@ test("foreground recovery retries a gray image that never sent a callback", () =
   assert.equal(world.timers.size, 0);
 });
 
-test("an Android decode without a display callback times out and retries", () => {
+test("an Android decode without a display callback settles and never times out to gray", () => {
   const world = imageWorld();
   const poster = world.mount();
   const first = poster.render();
   first.props.onLoad();
-  assert.deepEqual(world.delays(), [15000]);
+  assert.equal(world.timers.size, 0, "onLoad clears the pending watchdog even without onDisplay");
+  world.advance(20_000);
   world.tick();
-  assert.deepEqual(world.delays(), [1000]);
-  world.tick();
-  const retried = poster.render();
-  assert.notEqual(retried.key, first.key);
-  show(retried);
+  assert.equal(poster.render().key, first.key, "loaded image is never unmounted after 15s");
+  world.background();
+  world.resume();
+  assert.equal(poster.render().key, first.key, "loaded image is never remounted on app resume");
+  assert.equal(poster.errors(), 0);
   assert.equal(world.timers.size, 0);
 });
 
-test("a previously displayed source can recover if Android starts loading it again", () => {
+test("a displayed or loaded poster is never wiped by Android onLoadStart reattach or app resume", () => {
   const world = imageWorld();
   const poster = world.mount();
   const first = poster.render();
   show(first);
   first.props.onLoadStart();
+  assert.equal(world.timers.size, 0, "reattaching a displayed image does not re-arm the 15s watchdog");
+  world.advance(20_000);
+  world.tick();
+  assert.equal(poster.render().key, first.key, "reattached displayed image stays mounted after 15s");
   world.background();
   world.resume();
-  const resumed = poster.render();
-  assert.notEqual(resumed.key, first.key);
-  show(resumed);
+  assert.equal(poster.render().key, first.key, "reattached displayed image stays mounted on app resume");
   assert.equal(world.timers.size, 0);
+});
+
+test("a previously displayed URI remounted from cache stays visible without timing out, yet still retries on genuine error", () => {
+  const world = imageWorld();
+  const uri = "https://cdn.example.test/cached.jpg";
+  const firstPoster = world.mount(uri);
+  const first = firstPoster.render();
+  first.props.onLoad();
+  firstPoster.unmount();
+
+  const remountedPoster = world.mount(uri);
+  const cached = remountedPoster.render();
+  assert.equal(world.timers.size, 0, "cached URI does not arm the 15s pending timeout");
+  world.advance(20_000);
+  world.tick();
+  world.background();
+  world.resume();
+  assert.equal(remountedPoster.render().key, cached.key, "silent cached remount is never replaced with gray");
+
+  remountedPoster.unmount();
+  const evictedPoster = world.mount(uri);
+  const evicted = evictedPoster.render();
+  evicted.props.onError();
+  assert.deepEqual(world.delays(), [1000], "a genuine error still schedules backoff recovery");
+  world.tick();
+  assert.notEqual(evictedPoster.render().key, evicted.key);
+});
+
+test("displayedUris stays bounded cleanly across more than 1000 displayed images", () => {
+  const world = imageWorld();
+  for (let i = 0; i < 1005; i++) {
+    const poster = world.mount(`https://cdn.example.test/item-${i}.jpg`);
+    poster.render().props.onLoad();
+    poster.unmount();
+  }
+  assert.equal(world.timers.size, 0);
+});
+
+test("FadeImage defaults to normal priority, preserves low priority, retries errors, and never wipes loaded images", () => {
+  const world = imageWorld();
+  const card = world.mountFade("https://cdn.example.test/review.jpg");
+  const first = card.render();
+  assert.equal(first.props.priority, "normal");
+  assert.equal(first.props.cachePolicy, "memory-disk");
+
+  for (let failure = 1; failure <= 3; failure++) {
+    card.render().props.onError({ error: `err-${failure}` });
+    if (failure < 3) assert.equal(card.errors(), 0);
+    world.tick();
+  }
+  assert.equal(card.errors(), 1, "caller hears onError after three failures with the last error payload");
+  assert.deepEqual(card.lastErrorEvent(), { error: "err-3" });
+
+  const retried = card.render();
+  assert.notEqual(retried.key, first.key, "FadeImage remounts on retry");
+  retried.props.onLoad({ source: { width: 640, height: 360 } });
+  assert.equal(card.loads(), 1);
+  assert.deepEqual(card.lastLoadEvent(), { source: { width: 640, height: 360 } });
+
+  retried.props.onLoadStart();
+  world.advance(20_000);
+  world.tick();
+  world.background();
+  world.resume();
+  assert.equal(card.render().key, retried.key, "loaded FadeImage is never wiped by reattach, timeout, or resume");
+
+  const lowPriority = world.mountFade("https://cdn.example.test/markup.gif", { priority: "low" });
+  assert.equal(lowPriority.render().props.priority, "low", "explicit priority='low' is preserved");
 });
 
 test("a pending image that displays before its foreground batch is kept", () => {

@@ -26,7 +26,7 @@ const ART: Record<ArchetypeId, number> = {
 const ASPECT: Record<ArchetypeId, number> = {
   mastermind: 446 / 648, lorekeeper: 605 / 648, philosopher: 464 / 648, empath: 427 / 648,
   romantic: 429 / 648, "comfort-seeker": 346 / 648, hypebeast: 483 / 648, dreamer: 521 / 648,
-  "chaos-enjoyer": 434 / 648, connoisseur: 407 / 648, "thrill-seeker": 410 / 648, eccentric: 420 / 648,
+  "chaos-enjoyer": 434 / 648, connoisseur: 414 / 648, "thrill-seeker": 410 / 648, eccentric: 420 / 648,
 };
 
 /**

@@ -263,7 +263,7 @@ export function useChromeScroll(onScrollPosition?: (offset: number, scrollingToT
     const transition = { duration: reduced ? 0 : CHROME_SETTLE_MS, easing: Easing.out(Easing.cubic) };
     if (progress) progress.value = withTiming(0, transition);
     if (navigationProgress) navigationProgress.value = withTiming(0, transition);
-    setScrolled?.(false);
+    if (!pageOffset || pageOffset.value <= 1) setScrolled?.(false);
     return () => {
       focused.value = false;
       if (scrollingToTop) scrollingToTop.value = false;
@@ -271,7 +271,7 @@ export function useChromeScroll(onScrollPosition?: (offset: number, scrollingToT
         const offset = lastOffset.value;
         if (offset >= 0) offsets.set(resetKey, offset);
       }
-      dragging.value = false; coasting.value = false; gestureStarted.value = false; if (scrolling) scrolling.value = 0; setScrolled?.(false);
+      dragging.value = false; coasting.value = false; gestureStarted.value = false; if (scrolling) scrolling.value = 0;
     };
   }, [enabled, solid, pageOffset, scrolling, scrollingToTop, progress, navigationProgress, reduced, lastOffset, lastContentHeight, lastReportedOffset, scrolledFlag, focused, gestureStarted, dragging, coasting, setScrolled, resetKey]));
   const updatePosition = (event: Pick<NativeScrollEvent, "contentOffset" | "contentSize" | "layoutMeasurement">, final = false) => {

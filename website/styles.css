@@ -56,11 +56,15 @@ a:hover { color: var(--accent); }
 .eyebrow { margin: 0 0 14px; color: var(--accent); font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
 .hero h1 { margin: 0; max-width: 620px; font-size: clamp(36px, 6vw, 60px); line-height: 1.05; letter-spacing: -0.02em; }
 .hero p.lede { max-width: 540px; margin: 20px 0 0; color: var(--muted); font-size: 18px; }
-.hero .beta-note { margin: 14px 0 0; color: var(--text); font-size: 15px; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+.hero .beta-note { margin: 16px 0 0; max-width: 540px; color: var(--muted); font-size: 14px; }
+.hero .beta-note a { color: var(--text); font-weight: 700; }
+.hero .beta-note a:hover { color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 24px; font-weight: 800; text-decoration: none; }
 .button.primary { background: var(--accent-fill); color: #fff; }
 .button.primary:hover { background: var(--accent); color: #fff; }
+.button.kofi-cta { background: #ff5e5b; color: #fff; box-shadow: 0 8px 22px -8px rgba(255, 94, 91, 0.55); }
+.button.kofi-cta:hover { background: #ff706d; color: #fff; }
 .button.ghost { border: 1px solid var(--border); background: rgba(21, 21, 24, 0.7); color: var(--text); }
 .button.ghost:hover { border-color: var(--muted); color: var(--text); }
 .button[aria-disabled="true"] { opacity: 0.55; pointer-events: none; }
@@ -197,9 +201,11 @@ footer a { color: var(--muted); }
   .phone { max-width: 250px; }
 }
 
-/* Ko-fi link in the header: an icon beside the links, on every screen size. */
-.top .wrap > .kofi { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: -6px; border-radius: 10px; color: var(--accent); }
-.top .wrap > .kofi:hover { background: rgba(255, 255, 255, 0.06); color: var(--accent); }
+/* Ko-fi pill button in the header: recognizable cup-with-heart badge beside the links. */
+.top .wrap > .kofi { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 13px 0 11px; border-radius: 999px; background: rgba(255, 94, 91, 0.14); border: 1px solid rgba(255, 94, 91, 0.42); color: #fff; font-size: 13px; font-weight: 800; text-decoration: none; white-space: nowrap; }
+.top .wrap > .kofi svg { color: #ff5e5b; flex-shrink: 0; }
+.top .wrap > .kofi:hover { background: #ff5e5b; border-color: #ff5e5b; color: #fff; }
+.top .wrap > .kofi:hover svg { color: #fff; }
 .top .wrap > nav { margin-left: auto; }
 .top nav .nav-kofi { display: none; }
 .top .wrap > .kofi { order: 2; } .top .wrap > .menu-button { order: 3; }

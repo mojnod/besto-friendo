@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { GestureDetector, type GestureType } from "react-native-gesture-handler";
 import { router } from "expo-router";
 import type { Anime, MediaKind } from "../data/anime";
+import { dragLockHandlers, sidewaysScrollerGesture } from "../design/drag-lock";
 import { type PersonStat, type StatRow, type UserMediaStats } from "../data/anilist/user-stats";
 import { paintProfileStats, peekProfileStats, takeProfileRefresh } from "../data/profile-cache";
 import { SERIES_COLORS, withAlpha } from "../data/chart-colors";
@@ -42,7 +44,7 @@ const formatDays = (minutes: number) => (minutes / 1440).toFixed(1);
  * analytics used: Overview, How You Rate, What You Watch, How You Watch. Rating charts and the "most" lists come from
  * the member's list itself, already loaded for the profile; everything else is AniList's.
  */
-export function ProfileStatsTab({ userId, library, libraryLoading, own, name, active }: { userId: string; library: Anime[]; libraryLoading: boolean; own: boolean; name: string; active: boolean }) {
+export function ProfileStatsTab({ userId, library, libraryLoading, own, name, active, pageSwipeGesture }: { userId: string; library: Anime[]; libraryLoading: boolean; own: boolean; name: string; active: boolean; pageSwipeGesture?: GestureType }) {
   const { c, s } = useUI();
   const [kind, setKind] = useState<MediaKind>("anime");
   const words = wordsFor(kind);
@@ -80,7 +82,7 @@ export function ProfileStatsTab({ userId, library, libraryLoading, own, name, ac
       : loaded.error ? <Pressable accessibilityRole="button" onPress={() => { setState(null); load(true); }}><Text accessibilityRole="alert" style={s.body}>{loaded.error}</Text><Text style={s.link}>Try Again</Text></Pressable>
         : !loaded.stats ? <Text style={s.body}>AniList has no stats for this member.</Text>
           : loaded.stats.count === 0 && !titles.length ? <Text style={s.body}>{own ? `Nothing on your ${words.noun} list yet.` : `${name} has nothing on their ${words.noun} list yet.`}</Text>
-            : <StatsBody stats={loaded.stats} titles={titles} libraryLoading={libraryLoading} subject={subject} own={own} active={active} />}
+            : <StatsBody stats={loaded.stats} titles={titles} libraryLoading={libraryLoading} subject={subject} own={own} active={active} pageSwipeGesture={pageSwipeGesture} />}
     {!!loaded && !loaded.error && <Text style={[s.small, { fontSize: 11, color: withAlpha(c.muted, 0.9) }]}>Stats from AniList, which updates them every few hours.</Text>}
   </View>;
 }
@@ -97,7 +99,7 @@ function StatsSkeleton({ active }: { active: boolean }) {
   </LoadingGroup>;
 }
 
-function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { stats: UserMediaStats; titles: Anime[]; libraryLoading: boolean; subject: string; own: boolean; active: boolean }) {
+function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSwipeGesture }: { stats: UserMediaStats; titles: Anime[]; libraryLoading: boolean; subject: string; own: boolean; active: boolean; pageSwipeGesture?: GestureType }) {
   const { c, s } = useUI();
   const { dark } = useTheme();
   const seriesColors = dark ? SERIES_COLORS.dark : SERIES_COLORS.light;
@@ -191,7 +193,7 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { st
           <ProfileRatingDistribution library={titles} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
           {rating != null && <View style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={`Rated ${formatBucketScore(rating)}`} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>Clear</Text></Pressable></View>
-            <ProfilePosterRow key={rating} items={posterItems(selectedTitles.slice(0, MAX_RATING_POSTERS))} showScore />
+            <ProfilePosterRow key={rating} items={posterItems(selectedTitles.slice(0, MAX_RATING_POSTERS))} showScore pageSwipeGesture={pageSwipeGesture} />
             {selectedTitles.length > MAX_RATING_POSTERS && <Text style={s.small}>{`+${(selectedTitles.length - MAX_RATING_POSTERS).toLocaleString()} more`}</Text>}
           </View>}
           <StatGrid items={[
@@ -202,8 +204,8 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { st
           ]} />
           <ShowMore open={more.rate} onToggle={() => toggleMore("rate")} label="ratings" />
           {more.rate && <>
-            <Section singleLine title="Highest Rated" /><ProfilePosterRow items={posterItems(topRated.slice(0, 10))} showScore showRank />
-            <Section singleLine title="Lowest Rated" /><ProfilePosterRow items={posterItems(lowRated.slice(0, 10))} showScore />
+            <Section singleLine title="Highest Rated" /><ProfilePosterRow items={posterItems(topRated.slice(0, 10))} showScore showRank pageSwipeGesture={pageSwipeGesture} />
+            <Section singleLine title="Lowest Rated" /><ProfilePosterRow items={posterItems(lowRated.slice(0, 10))} showScore pageSwipeGesture={pageSwipeGesture} />
           </>}
         </>}
 
@@ -228,8 +230,8 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { st
       {stats.lengths.length > 0 && <SplitBar title={kind === "anime" ? "Episode Counts" : "Chapter Counts"} rows={stats.lengths.slice(0, 7)} />}
       {decades.length > 0 && <SplitBar title="Release Decades" rows={decades.slice(0, 7)} />}
       {stats.countries.length > 1 && <SplitBar title="Countries" rows={stats.countries.slice(0, 7)} />}
-      {stats.staff.length > 0 && <PeopleRow title={kind === "anime" ? "Staff" : "Authors and Artists"} people={stats.staff} />}
-      {kind === "anime" && stats.voiceActors.length > 0 && <PeopleRow title="Voice Actors" people={stats.voiceActors} />}
+      {stats.staff.length > 0 && <PeopleRow title={kind === "anime" ? "Staff" : "Authors and Artists"} people={stats.staff} pageSwipeGesture={pageSwipeGesture} />}
+      {kind === "anime" && stats.voiceActors.length > 0 && <PeopleRow title="Voice Actors" people={stats.voiceActors} pageSwipeGesture={pageSwipeGesture} />}
     </>}
 
     <StatsChapter number={3} kicker="Habits" title={own ? `How You ${kind === "anime" ? "Watch" : "Read"}` : `How They ${kind === "anime" ? "Watch" : "Read"}`} caption="AniList activity over the last six months, as far back as AniList keeps it." />
@@ -248,22 +250,23 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { st
     {stats.startYears.length > 0 && <SplitBar title="Added by Year" aside="When titles joined the list" rows={stats.startYears.slice(0, 7).map((row) => ({ name: String(row.year), count: row.count }))} />}
     {mostProgress.length > 0 && <>
       <ShowMore open={more.watch} onToggle={() => toggleMore("watch")} label="habits" />
-      {more.watch && <><Section singleLine title={`Most ${words.Units} ${kind === "anime" ? "Watched" : "Read"}`} /><ProfilePosterRow items={posterItems(mostProgress.slice(0, 10))} showScore /></>}
+      {more.watch && <><Section singleLine title={`Most ${words.Units} ${kind === "anime" ? "Watched" : "Read"}`} /><ProfilePosterRow items={posterItems(mostProgress.slice(0, 10))} showScore pageSwipeGesture={pageSwipeGesture} /></>}
     </>}
   </>;
 }
 
 /** Faces with how many titles they worked on and the average score: staff, voice actors, authors. */
-function PeopleRow({ title, people }: { title: string; people: PersonStat[] }) {
+function PeopleRow({ title, people, pageSwipeGesture }: { title: string; people: PersonStat[]; pageSwipeGesture?: GestureType }) {
   const { c, s } = useUI();
+  const row = <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+    {people.map((person) => <View key={person.id} accessible accessibilityLabel={`${person.name}, ${person.count} titles${person.meanScore != null ? `, average ${person.meanScore.toFixed(1)}` : ""}`} style={{ width: 78, gap: 5, alignItems: "center" }}>
+      <View style={{ width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: c.surface }}><CoverImage uri={person.image} width={64} style={{ width: "100%", height: "100%" }} /></View>
+      <Text numberOfLines={2} style={[s.small, { fontSize: 11, color: c.text, textAlign: "center", fontWeight: "700" }]}>{person.name}</Text>
+      <Text style={[s.small, { fontSize: 10 }]}>{person.count} · {person.meanScore?.toFixed(1) ?? "—"}</Text>
+    </View>)}
+  </ScrollView>;
   return <View style={{ gap: 10 }}>
     <Section singleLine title={title} />
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-      {people.map((person) => <View key={person.id} accessible accessibilityLabel={`${person.name}, ${person.count} titles${person.meanScore != null ? `, average ${person.meanScore.toFixed(1)}` : ""}`} style={{ width: 78, gap: 5, alignItems: "center" }}>
-        <View style={{ width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: c.surface }}><CoverImage uri={person.image} width={64} style={{ width: "100%", height: "100%" }} /></View>
-        <Text numberOfLines={2} style={[s.small, { fontSize: 11, color: c.text, textAlign: "center", fontWeight: "700" }]}>{person.name}</Text>
-        <Text style={[s.small, { fontSize: 10 }]}>{person.count} · {person.meanScore?.toFixed(1) ?? "—"}</Text>
-      </View>)}
-    </ScrollView>
+    {pageSwipeGesture ? <GestureDetector gesture={sidewaysScrollerGesture(pageSwipeGesture)}>{row}</GestureDetector> : row}
   </View>;
 }

@@ -12,7 +12,7 @@ import { useCatalogData } from "../data/app-data";
 import { fetchPublicAnimeCatalog, type HomeRecommendation } from "../data/home-feed";
 import { SEARCH_RECOMMENDATION_TARGET, useRecommendationQueue, useRecommendationTopUp } from "../data/use-recommendation-queue";
 import { useSimilarPeople } from "../data/use-similar-people";
-import { searchPeople, searchTitles, type SearchPerson } from "../data/search";
+import { searchPeople, searchStudios, searchTitles, type SearchPerson, type StudioSearchItem } from "../data/search";
 import { FilterMenu, IconButton } from "../components/app-ui";
 import { DirectoryRowsSkeleton, PeopleSkeleton, PosterGridSkeleton } from "../components/home-skeletons";
 import { SwipeTabs } from "../components/swipe-tabs";
@@ -39,7 +39,7 @@ const SEARCH_LABELS: Record<SearchTab, string> = {
   Studios: "Search studios",
 };
 /** Tabs whose results come from AniList as you type, rather than from the catalog on the phone. */
-const remoteTab = (tab: SearchTab) => tab === "Anime" || tab === "Manga" || tab === "Users";
+const remoteTab = (tab: SearchTab) => tab === "Anime" || tab === "Manga" || tab === "Users" || tab === "Studios";
 
 export default function Search() {
   const { c, s } = useUI();
@@ -84,6 +84,7 @@ export default function Search() {
   const [refreshCatalogError, setRefreshCatalogError] = useState(false);
   const [people, setPeople] = useState<SearchPerson[]>([]);
   const [remoteTitles, setRemoteTitles] = useState<Anime[]>([]);
+  const [remoteStudios, setRemoteStudios] = useState<StudioSearchItem[]>([]);
   const [socialKey, setSocialKey] = useState("");
   const [socialLoading, setSocialLoading] = useState(false);
   const [socialLoadingMore, setSocialLoadingMore] = useState(false);
@@ -122,6 +123,7 @@ export default function Search() {
   const activeSocialKey = `${scope}:${refreshKey}:${term}`;
   const visiblePeople = socialKey === activeSocialKey ? people : [];
   const visibleRemoteTitles = useMemo(() => socialKey === activeSocialKey ? remoteTitles : [], [socialKey, activeSocialKey, remoteTitles]);
+  const visibleRemoteStudios = useMemo(() => socialKey === activeSocialKey ? remoteStudios : [], [socialKey, activeSocialKey, remoteStudios]);
   const visibleSocialError = socialKey === activeSocialKey ? socialError : "";
   const visibleSocialPageError = socialKey === activeSocialKey ? socialPageError : "";
   const visibleSocialLoading = Boolean(term) && remoteTab(scope) && (socialKey !== activeSocialKey || socialLoading);
@@ -203,18 +205,24 @@ export default function Search() {
     const timer = setTimeout(() => {
       lastFetchedSearch.current = null;
       setSocialKey(activeSocialKey);
-      setPeople([]); setRemoteTitles([]); setSocialError(""); setSocialPageError("");
+      setPeople([]); setRemoteTitles([]); setRemoteStudios([]); setSocialError(""); setSocialPageError("");
       socialPage.current = 1;
       setSocialLoading(true); setSocialHasMore(false);
       const refresh = requestedTitleRefresh.current;
       const forceTitleSearch = Boolean(refresh && refresh.scope === scope && refresh.term === term && refresh.key === refreshKey);
       const request = scope === "Users"
         ? searchPeople(term, 1, controller.signal).then((result) => { if (active) setPeople(result.items); return result.hasMore; })
-        : searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", 1, controller.signal, forceTitleSearch).then((result) => {
-          if (active) setRemoteTitles(result.items);
-          if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
-          return result.hasMore;
-        });
+        : scope === "Studios"
+          ? searchStudios(term, 1, controller.signal, forceTitleSearch).then((result) => {
+            if (active) setRemoteStudios(result.items);
+            if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
+            return result.hasMore;
+          })
+          : searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", 1, controller.signal, forceTitleSearch).then((result) => {
+            if (active) setRemoteTitles(result.items);
+            if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
+            return result.hasMore;
+          });
       void request.then((hasMore) => {
         if (active) {
           lastFetchedSearch.current = searchCacheKey;
@@ -244,7 +252,7 @@ export default function Search() {
   async function refreshSearch() {
     if (refreshing) return;
     if (term && remoteTab(scope)) {
-      if (scope === "Anime" || scope === "Manga") requestedTitleRefresh.current = { scope, term, key: refreshKey + 1 };
+      if (scope === "Anime" || scope === "Manga" || scope === "Studios") requestedTitleRefresh.current = { scope, term, key: refreshKey + 1 };
       setRefreshKey((value) => value + 1);
       return;
     }
@@ -299,6 +307,11 @@ export default function Search() {
         if (generation !== searchGeneration.current) return;
         setPeople((current) => [...new Map([...current, ...result.items].map((person) => [person.userId, person])).values()]);
         hasMore = result.hasMore;
+      } else if (scope === "Studios") {
+        const result = await searchStudios(term, next);
+        if (generation !== searchGeneration.current) return;
+        setRemoteStudios((current) => [...new Map([...current, ...result.items].map((studio) => [studio.id, studio])).values()]);
+        hasMore = result.hasMore;
       } else {
         const result = await searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", next);
         if (generation !== searchGeneration.current) return;
@@ -349,8 +362,8 @@ export default function Search() {
     };
     if (!active) return <RetainedSearchPage active={false} />;
     if (recentSearches) add("recent", () => recentSearches);
-    if (page === "Anime" || page === "Studios" || (page === "Manga" && !term)) add("filters", () => swipe ? <GestureDetector gesture={Gesture.Native().blocksExternalGesture(swipe)}>{filterControl(page)}</GestureDetector> : filterControl(page));
-    if ((page === "Anime" || page === "Studios") && catalogFailure) add("catalog:error", () => <SearchRetry message={catalogFailure} label="Retry loading the full catalog" retrying={refreshing} onPress={() => void refreshSearch()} />);
+    if (page === "Anime" || (page === "Studios" && !term) || (page === "Manga" && !term)) add("filters", () => swipe ? <GestureDetector gesture={Gesture.Native().blocksExternalGesture(swipe)}>{filterControl(page)}</GestureDetector> : filterControl(page));
+    if ((page === "Anime" || (page === "Studios" && !term)) && catalogFailure) add("catalog:error", () => <SearchRetry message={catalogFailure} label="Retry loading the full catalog" retrying={refreshing} onPress={() => void refreshSearch()} />);
     if (page === "Manga") {
       if (term) {
         if (visibleSocialLoading && !visibleTitleResults.length) loadingPosters("manga:loading", "Searching AniList");
@@ -413,7 +426,16 @@ export default function Search() {
       }
     }
     if (page === "Studios") {
-      if (selectedStudio) {
+      if (term) {
+        if (visibleSocialLoading && !visibleRemoteStudios.length) add("studios:loading", () => <DirectoryRowsSkeleton label="Searching studios" kind="studio" />);
+        for (const studio of visibleRemoteStudios) {
+          add(`studio-remote:${studio.id}`, () => <StudioSearchRow studio={studio} onOpen={() => {
+            remember();
+            router.push({ pathname: "/studio/[id]" as never, params: { id: String(studio.id) } } as never);
+          }} />, 10);
+        }
+        if (!visibleSocialLoading && !visibleSocialError && !visibleRemoteStudios.length) message("studios:empty", "No studios match your search.");
+      } else if (selectedStudio) {
         add("studio:title", () => <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to studios" onPress={() => setSelectedStudio("")} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: c.surface }}><Icon name="arrow-back" size={17} /></Pressable>
           <Text style={[s.sectionTitle, { flex: 1 }]} numberOfLines={1}>{selectedStudio}</Text><Text style={s.small}>{studioTitles.length} titles</Text>
@@ -422,7 +444,6 @@ export default function Search() {
         else posters("studio:posters", visibleStudioTitles, "No titles found for this studio and genre.");
       } else {
         if (searchCatalogLoading && !visibleStudios.length) add("studios:loading", () => <DirectoryRowsSkeleton label="Loading studios" kind="studio" />);
-        if (term && !searchCatalogLoading) message("studios:matches", `${studios.length} matching studios`);
         for (const studio of visibleStudios) add(`studio:${studio.name}`, () => <Pressable accessibilityRole="button" onPress={() => { setSelectedStudio(studio.name); setVisibleCount(48); }} style={({ pressed }) => ({ minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.65 : 1 })}><View style={{ flexDirection: "row", alignItems: "center", gap: 11 }}><Icon name="business-outline" size={20} color={c.accent} /><Text style={s.cardTitle}>{studio.name}</Text></View><Text style={s.small}>{studio.count} {studio.count === 1 ? "title" : "titles"}</Text></Pressable>);
         if (!searchCatalogLoading && !studios.length) message("studios:empty", "No studios found.");
       }
@@ -439,7 +460,7 @@ export default function Search() {
       onEndReached={active ? () => void loadMoreAtBottom() : undefined} onEndReachedThreshold={0.8}
       overScrollMode="never"
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: headerHeight + behindStatusBar + 10, paddingBottom: 124 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}
-      ListFooterComponent={active && socialKey === activeSocialKey && socialLoadingMore ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : <PosterGridSkeleton label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
+      ListFooterComponent={active && socialKey === activeSocialKey && socialLoadingMore ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : page === "Studios" ? <DirectoryRowsSkeleton label="Loading more studios" kind="studio" rows={2} /> : <PosterGridSkeleton label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
     /></PullToRefresh></RetainedSearchPage>;
   };
 
@@ -463,6 +484,37 @@ export default function Search() {
     </KeyboardAvoidingView>
     <RecommendationPopup item={openPick} onClose={() => setOpenPick(null)} onResolved={resolveRecommendation} onCommitted={() => commitRecommendation(recommendationPool.length - 1)} onRestored={restoreRecommendation} />
   </View>;
+}
+
+function StudioSearchRow({ studio, onOpen }: { studio: StudioSearchItem; onOpen: () => void }) {
+  const { c, s } = useUI();
+  return <Pressable
+    accessibilityRole="link"
+    accessibilityLabel={`${studio.name}, ${studio.animation ? "Animation studio" : "Producer"}, ${studio.favourites.toLocaleString()} favourites`}
+    onPress={onOpen}
+    style={({ pressed }) => ({ padding: 12, borderRadius: 14, backgroundColor: c.surface, gap: 10, opacity: pressed ? 0.72 : 1 })}
+  >
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
+        <Icon name="business-outline" size={18} color={c.accent} />
+        <Text numberOfLines={1} style={[s.cardTitle, { flex: 1 }]}>{studio.name}</Text>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Icon name="heart" size={12} color="#E85D75" />
+        <Text style={[s.small, { fontWeight: "700" }]}>{studio.favourites.toLocaleString()}</Text>
+        <Icon name="chevron-forward" size={15} color={c.muted} />
+      </View>
+    </View>
+    {studio.shows.length > 0 && (
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {studio.shows.slice(0, 6).map((show) => (
+          <View key={show.id} style={{ flex: 1, maxWidth: 56, aspectRatio: 0.7, borderRadius: 6, overflow: "hidden", backgroundColor: c.background, alignItems: "center", justifyContent: "center" }}>
+            {show.cover ? <CoverImage uri={show.cover} width={64} transition={120} style={{ width: "100%", height: "100%" }} /> : <Text style={{ color: c.text, fontSize: 16, fontWeight: "800" }}>{show.motif}</Text>}
+          </View>
+        ))}
+      </View>
+    )}
+  </Pressable>;
 }
 
 function SearchRetry({ message, label, onPress, retrying = false }: { message: string; label: string; onPress: () => void; retrying?: boolean }) {

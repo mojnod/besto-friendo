@@ -33,7 +33,7 @@ export type StaffPage = {
   /** Production credits (director, music, theme songs …). */
   credits: Paged<Appearance>;
 };
-export type StudioPage = { id: number; name: string; animation: boolean; favourites: number; siteUrl: string; titles: Paged<Anime> };
+export type StudioPage = { id: number; name: string; animation: boolean; favourites: number; isFavourite: boolean; siteUrl: string; titles: Paged<Anime> };
 
 type NameRow = { full?: string | null; native?: string | null; userPreferred?: string | null; alternative?: (string | null)[] | null } | null;
 type PersonRow = { id: number; name?: NameRow; image?: { large?: string | null; medium?: string | null } | null };
@@ -186,6 +186,22 @@ export const peekCharacter = (id: number) => (firstPagesCache?.peek(`character:$
 export const peekStaff = (id: number) => (firstPagesCache?.peek(`staff:${id}`)?.value as StaffPage | undefined) ?? null;
 export const peekStudio = (id: number) => (firstPagesCache?.peek(`studio:${id}`)?.value as StudioPage | undefined) ?? null;
 
+/** Updates cached page 1 favourite state and count after a toggle so revisiting shows it at once. */
+export function notePersonFavouriteChanged(kind: "character" | "staff" | "studio", id: number, isFavourite: boolean) {
+  const key = `${kind}:${id}`;
+  const cache = getFirstPagesCache();
+  const update = (page: CharacterPage | StaffPage | StudioPage) => page.isFavourite === isFavourite
+    ? page
+    : { ...page, isFavourite, favourites: Math.max(0, page.favourites + (isFavourite ? 1 : -1)) };
+  if (cache.peek(key)) {
+    cache.patch(key, update);
+  } else {
+    void cache.read(key).then((saved) => {
+      if (saved) cache.write(key, update(saved.value), saved.at);
+    }).catch(() => undefined);
+  }
+}
+
 export async function fetchCharacter(id: number, page = 1): Promise<CharacterPage | null> {
   const load = async () => {
     const data = await gql<{ Character: CharacterRow | null }>(CHARACTER_QUERY, { id, page, perPage: PER_PAGE }, { cacheMs: CACHE_MS, cacheTags: [] });
@@ -245,8 +261,8 @@ export async function fetchStaff(id: number, page = 1, list: "both" | "roles" | 
 // ---- Studio ------------------------------------------------------------------------------------------------------
 
 const STUDIO_QUERY = `query ($id: Int, $page: Int, $perPage: Int) { Studio(id: $id) {
-  id name isAnimationStudio favourites siteUrl
-  media(sort: [START_DATE_DESC], isMain: true, page: $page, perPage: $perPage) { pageInfo { hasNextPage } nodes { ${MEDIA_CARD} } }
+  id name isAnimationStudio favourites isFavourite siteUrl
+  media(sort: [START_DATE_DESC], page: $page, perPage: $perPage) { pageInfo { hasNextPage } nodes { ${MEDIA_CARD} } }
 } }`;
 
 type StudioRow = { id: number; name: string; isAnimationStudio?: boolean | null; favourites?: number | null; isFavourite?: boolean | null; siteUrl: string; media?: { pageInfo?: PageInfo; nodes?: (MediaRow | null)[] | null } | null };
@@ -255,7 +271,7 @@ export function mapStudio(row: StudioRow): StudioPage {
   const nodes = (row.media?.nodes ?? []).filter((node): node is MediaRow => Boolean(node));
   rememberMedia(nodes);
   return {
-    id: row.id, name: row.name, animation: Boolean(row.isAnimationStudio), favourites: row.favourites ?? 0, siteUrl: row.siteUrl,
+    id: row.id, name: row.name, animation: Boolean(row.isAnimationStudio), favourites: row.favourites ?? 0, isFavourite: Boolean(row.isFavourite), siteUrl: row.siteUrl,
     titles: { items: nodes.map(mediaToAnime).filter((anime) => !anime.isAdult), hasMore: Boolean(row.media?.pageInfo?.hasNextPage) },
   };
 }

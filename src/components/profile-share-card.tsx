@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import * as Sharing from "expo-sharing";
 import { captureRef } from "react-native-view-shot";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,20 +19,13 @@ const CARD_HEIGHT = 640;
 const INK = "#0B0B0D";
 const MUTED = "#D1D2DA";
 const isAniListProfile = /^https:\/\/anilist\.co\/user\/[^/?#]+\/?$/i;
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- The browser has no native mask view manager.
-const MaskedView = Platform.OS === "web" ? null : (require("@react-native-masked-view/masked-view") as typeof import("@react-native-masked-view/masked-view")).default;
 
 export function profileCardLink({ name, siteUrl }: Pick<ProfileIdentity, "name" | "siteUrl">) {
   return isAniListProfile.test(siteUrl) ? siteUrl : `https://anilist.co/user/${encodeURIComponent(name)}`;
 }
 
 function ProfileShareCharacter({ id, scale, onDisplay, onError }: { id: ArchetypeId; scale: number; onDisplay: () => void; onError: () => void }) {
-  const style = { position: "absolute" as const, left: -22 * scale, bottom: 6 * scale, width: 170 * scale, height: 228 * scale, overflow: "hidden" as const };
-  const art = <ArchetypeArt id={id} height={style.height} onDisplay={onDisplay} onError={onError} style={{ position: "absolute", left: 0, bottom: 0 }} />;
-  if (!MaskedView) return <View style={style}>{art}</View>;
-  return <MaskedView style={style} androidRenderingMode="software" maskElement={
-    <LinearGradient colors={["#000000", "#000000", "#00000000"]} locations={[0, 0.74, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-  }>{art}</MaskedView>;
+  return <ArchetypeArt id={id} height={206 * scale} onDisplay={onDisplay} onError={onError} style={{ position: "absolute", left: -18 * scale, bottom: 4 * scale }} />;
 }
 
 /** The visible preview is also the canvas captured for sharing. */

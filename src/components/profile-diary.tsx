@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useUI } from "../design/ui";
 import { heavy } from "../design/fonts";
-import type { Anime } from "../data/anime";
+import { haptic } from "../design/haptics";
+import type { Anime, MediaKind } from "../data/anime";
 import { messageOf } from "../data/error-message";
+import { kindOf } from "../data/media-words";
 import { fetchListActivityPage, historyFromActivity, type HistoryEntry } from "../data/title-history";
 import { CoverImage } from "./cover-image";
 import { LoadingGroup, SkeletonBlock } from "./home-skeletons";
@@ -12,6 +14,56 @@ import { InlineSpinner } from "./loading-spinner";
 
 type DiaryEntry = HistoryEntry & { media: Anime };
 type DiaryDay = { key: string; date: Date; entries: DiaryEntry[] };
+type MediaFilter = "all" | MediaKind;
+type ActivityFilter = "all" | "episode" | "completed" | "started" | "dropped";
+
+const MEDIA_FILTERS: readonly { key: MediaFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "anime", label: "Anime" },
+  { key: "manga", label: "Manga" },
+];
+
+const ACTIVITY_FILTERS: readonly { key: ActivityFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "episode", label: "Progress" },
+  { key: "completed", label: "Completed" },
+  { key: "started", label: "Started" },
+  { key: "dropped", label: "Dropped" },
+];
+
+function FilterChips<T extends string>({ label, options, value, onChange }: {
+  label: string;
+  options: readonly { key: T; label: string }[];
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  const { c } = useUI();
+  return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+    {options.map((option) => {
+      const selected = value === option.key;
+      return <Pressable
+        key={option.key}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${option.label}`}
+        accessibilityState={{ selected }}
+        hitSlop={{ top: 5, bottom: 5 }}
+        onPress={() => { if (!selected) { haptic("step"); onChange(option.key); } }}
+        style={({ pressed }) => ({
+          minHeight: 34,
+          paddingHorizontal: 12,
+          borderRadius: 17,
+          justifyContent: "center",
+          borderWidth: 1,
+          borderColor: selected ? c.accent : c.border,
+          backgroundColor: selected ? c.accentSoft : c.surface,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <Text style={{ color: selected ? c.accent : c.text, fontSize: 12, fontWeight: selected ? "800" : "600" }}>{option.label}</Text>
+      </Pressable>;
+    })}
+  </View>;
+}
 
 const dayKeyOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const monthLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
@@ -37,6 +89,8 @@ function groupByDay(entries: DiaryEntry[]): DiaryDay[] {
 export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKey: number }) {
   const { c, s } = useUI();
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -58,12 +112,21 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the first page loads on open and on refresh, as the other profile tabs do.
   useEffect(() => { void load(1); }, [load, refreshKey]);
 
+  const filtered = useMemo(() => entries.filter((entry) =>
+    (mediaFilter === "all" || kindOf(entry.media) === mediaFilter) &&
+    (activityFilter === "all" || entry.kind === activityFilter),
+  ), [entries, mediaFilter, activityFilter]);
+
   // A month heading over the first day of each month.
-  const days = groupByDay(entries).map((day, index, all) => {
+  const days = useMemo(() => groupByDay(filtered).map((day, index, all) => {
     const label = monthLabel.format(day.date);
     return { ...day, header: index === 0 || monthLabel.format(all[index - 1].date) !== label ? label : null };
-  });
+  }), [filtered]);
   return <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 4 }}>
+    <View style={{ gap: 8, marginBottom: 8 }}>
+      <FilterChips label="Media filter" options={MEDIA_FILTERS} value={mediaFilter} onChange={setMediaFilter} />
+      <FilterChips label="Activity filter" options={ACTIVITY_FILTERS} value={activityFilter} onChange={setActivityFilter} />
+    </View>
     {!loaded && !error && <LoadingGroup label="Loading your diary" style={{ gap: 18 }}>
       {[0, 1, 2].map((row) => <View key={row} style={{ flexDirection: "row", gap: 14 }}>
         <SkeletonBlock style={{ width: 40, height: 44, borderRadius: 10 }} sweepOffset={row * 0.1} />
@@ -76,7 +139,9 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
       </View>)}
     </LoadingGroup>}
     {!!error && <Pressable onPress={() => void load(loaded ? page + 1 : 1)} style={{ paddingVertical: 12 }}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
-    {loaded && !error && !days.length && <Text style={[s.small, { paddingVertical: 12 }]}>Nothing logged yet. Episodes and chapters you log show up here, day by day.</Text>}
+    {loaded && !error && !days.length && <Text style={[s.small, { paddingVertical: 12 }]}>
+      {entries.length ? "No entries match the current filter." : "Nothing logged yet. Episodes and chapters you log show up here, day by day."}
+    </Text>}
     {days.map((day) => {
       return <View key={day.key} style={{ gap: 10 }}>
         {day.header && <Text accessibilityRole="header" style={[s.sectionTitle, { marginTop: 14, marginBottom: 2 }]}>{day.header}</Text>}

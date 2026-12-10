@@ -22,6 +22,7 @@ const fuzzy = (date) => {
 function harness({
   device = memoryDeviceCache(),
   library = null,
+  media = title,
   initialRow = { id: 123, status: "CURRENT", score: 7, progress: 2, notes: "Original note", repeat: 0, startedAt: fuzzy("2025-01-05"), completedAt: null },
   onListCollection,
   onLibraryBundle,
@@ -45,7 +46,10 @@ function harness({
         case "./feed-cache": return { invalidateFeeds() {} };
         case "./recommendation-cache": return { markRecommendationsStale: async () => undefined };
         case "./persona-progress": return { notePersonaProgress: async () => undefined };
-        case "./anilist/media-cache": return { cachedMedia: () => title, rememberMedia: (rows) => rows };
+        case "./anilist/media-cache": return {
+          cachedMedia: (id) => Array.isArray(media) ? media.find((item) => item.id === id) ?? null : (media?.id === id ? media : null),
+          rememberMedia: (rows) => rows,
+        };
         case "./anilist/media": return { mediaToAnime: (media) => media, isoToFuzzy: fuzzy, fuzzyToIso: (date) => date && [date.year, date.month, date.day].map((part) => String(part).padStart(2, "0")).join("-") };
         case "./anilist/library": return {
           fetchOwnEntry: async () => { requests.push({ read: true }); return { entry: row, favourite: false }; },
@@ -441,4 +445,64 @@ test("fetchFollowingIds persists via keyed cache and refreshes on setFollowing a
   await act2.setFollowing("300", true);
   assert.deepEqual(plain(await act2.fetchFollowingIds("1")), ["100", "200", "300"]);
   act2.forgetFollowingIds();
+});
+
+test("manga completion fills all chapters and volumes for both explicit completed status and rating-without-status promotion", async () => {
+  const manga = { id: 77, kind: "manga", episodes: 64, volumes: 8, watched: 10 };
+
+  // 1. Explicit status = "completed"
+  const explicitLog = harness({
+    media: manga,
+    library: { rows: [{ ...manga, status: "watching", watched: 10, volumesRead: 1, listEntryId: 901 }], syncedAt: Date.now() },
+    initialRow: { id: 901, status: "CURRENT", score: null, progress: 10, progressVolumes: 1, notes: "", repeat: 0, startedAt: fuzzy("2025-01-05"), completedAt: null },
+  });
+  await explicitLog.loadQuickLogLibrary("1");
+  const prev = explicitLog.getCachedQuickLogEntry("1", 77);
+  const completed = await explicitLog.saveQuickLogEntry("1", 77, prev, { ...prev, status: "completed" }, false, 64);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.episodes, 64);
+  assert.equal(explicitLog.requests[1].write.status, "COMPLETED");
+  assert.equal(explicitLog.requests[1].write.progress, 64);
+  assert.equal(explicitLog.requests[1].write.progressVolumes, 8);
+  assert.equal(explicitLog.getCachedQuickLogLibrary("1")[0].watched, 64);
+  assert.equal(explicitLog.getCachedQuickLogLibrary("1")[0].volumesRead, 8);
+
+  // 2. Rating an unstarted/unlisted manga without status promotes to "completed" and fills chapters + volumes
+  const ratedLog = harness({
+    media: manga,
+    library: { rows: [], syncedAt: Date.now() },
+    initialRow: null,
+  });
+  await ratedLog.loadQuickLogLibrary("1");
+  const promoted = await ratedLog.saveQuickLogEntry("1", 77, ratedLog.emptyQuickLogEntry, { ...ratedLog.emptyQuickLogEntry, score: 8.5 }, false, 0);
+  assert.equal(promoted.status, "completed");
+  assert.equal(promoted.episodes, 64);
+  assert.equal(promoted.score, 8.5);
+  assert.equal(ratedLog.requests[1].write.status, "COMPLETED");
+  assert.equal(ratedLog.requests[1].write.score, 8.5);
+  assert.equal(ratedLog.requests[1].write.progress, 64);
+  assert.equal(ratedLog.requests[1].write.progressVolumes, 8);
+  assert.equal(ratedLog.getCachedQuickLogLibrary("1")[0].watched, 64);
+  assert.equal(ratedLog.getCachedQuickLogLibrary("1")[0].volumesRead, 8);
+
+  // 3. Action queue optimistically sets episodes to anime.episodes when completing
+  const shown = [];
+  let resolveSave;
+  const apply = queueHarness({
+    getCachedQuickLogEntry: () => null,
+    quickWatchStep: () => ({ next: "completed" }),
+    saveQuickLogEntry: async (_userId, _mediaId, previous, next) => new Promise((resolve) => { resolveSave = () => resolve({ ...previous, ...next, episodes: 64 }); }),
+    loadQuickLogEntry: async () => null,
+  });
+  const pending = apply({
+    userId: "1",
+    anime: manga,
+    shown: { score: null, status: "watching", favorite: false, episodes: 10, following: false },
+    change: "cycle",
+    show: (entry) => shown.push(plain(entry)),
+  });
+  assert.deepEqual(shown, [{ score: null, status: "completed", favorite: false, episodes: 64, following: false }]);
+  await Promise.resolve();
+  resolveSave();
+  await pending;
 });

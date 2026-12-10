@@ -13,7 +13,7 @@ import { useUI } from "./ui";
  * glass while its tab is focused, and every `ChromeBackdrop` (all of them outside the content) blurs whichever page
  * holds it. Before a page has claimed it, the backdrop is a near-solid fill, never a hole onto the page.
  */
-type Registry = { target: RefObject<View | null> | null; claim: (ref: RefObject<View | null>) => () => void };
+type Registry = { target: RefObject<View | null> | null; claim: (ref: RefObject<View | null>) => void; release: (ref: RefObject<View | null>) => void };
 const BlurRegistry = createContext<Registry | null>(null);
 
 // The same target, readable from outside the tabs (the notice floats over every screen from the root layout).
@@ -37,10 +37,12 @@ export function ChromeBlurProvider({ children }: PropsWithChildren) {
   const [target, setTarget] = useState<RefObject<View | null> | null>(null);
   useEffect(() => { sharedTarget = target; listeners.forEach((listener) => listener()); }, [target]);
   const claim = useCallback((ref: RefObject<View | null>) => {
-    setTarget(ref);
-    return () => setTarget((current) => (current === ref ? null : current));
+    setTarget((current) => (current === ref ? current : ref));
   }, []);
-  const value = useMemo(() => ({ target, claim }), [target, claim]);
+  const release = useCallback((ref: RefObject<View | null>) => {
+    setTarget((current) => (current === ref ? null : current));
+  }, []);
+  const value = useMemo(() => ({ target, claim, release }), [target, claim, release]);
   return <BlurRegistry.Provider value={value}>{children}</BlurRegistry.Provider>;
 }
 
@@ -50,7 +52,11 @@ export function ChromeBlurTarget({ children, style }: PropsWithChildren<{ style?
   const registry = useContext(BlurRegistry);
   const ref = useRef<View | null>(null);
   const claim = registry?.claim;
-  useFocusEffect(useCallback(() => claim?.(ref), [claim]));
+  const release = registry?.release;
+  // Hand off the blur target directly from the old tab to the new one on focus instead of clearing to null on blur,
+  // which tore down and rebuilt every native BlurView twice per tab switch.
+  useFocusEffect(useCallback(() => { claim?.(ref); }, [claim]));
+  useEffect(() => () => release?.(ref), [release]);
   if (Platform.OS !== "android" || !registry) return <View style={[{ flex: 1 }, style]}>{children}</View>;
   // Opaque in the page colour: the blur reads whatever the target holds, and where a page is transparent it read
   // white, which came out as grey bars over a black page.

@@ -13,7 +13,6 @@ import type { createOffsetStore } from "../design/scroll-window";
 import { Icon, useUI } from "../design/ui";
 import { SheetModal } from "./sheet-modal";
 import { CoverImage } from "./cover-image";
-import { WatchDiary } from "./watch-diary";
 import { PosterGridSkeleton } from "./home-skeletons";
 
 type GridProps = {
@@ -37,17 +36,16 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ProfileLibrarySort>("Recently updated");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useState<"Library" | "Diary">("Library");
   const watchingIds = useMemo(() => library.filter((anime) => anime.status === "watching").map((anime) => anime.id).sort((a, b) => a - b), [library]);
   const rewatchKey = `${userId}:${refreshKey ?? 0}:${watchingIds.join(",")}`;
   const [rewatches, setRewatches] = useState<{ key: string; ids: ReadonlySet<number> } | null>(null);
   useEffect(() => {
-    if (!userId || !grid.active || view !== "Library" || (ownProfile && !signedIn)) return;
+    if (!userId || !grid.active || (ownProfile && !signedIn)) return;
     let current = true;
     void loadRewatchingTitles(userId, watchingIds).then((ids) => { if (current) setRewatches({ key: rewatchKey, ids }); })
       .catch(() => { if (current) setRewatches({ key: rewatchKey, ids: NO_REWATCHES }); });
     return () => { current = false; };
-  }, [userId, watchingIds, rewatchKey, grid.active, view, ownProfile, signedIn]);
+  }, [userId, watchingIds, rewatchKey, grid.active, ownProfile, signedIn]);
   const rewatching = rewatches?.key === rewatchKey ? rewatches.ids : NO_REWATCHES;
   const [collapsed, setCollapsed] = useState<ReadonlySet<ProfileLibrarySectionKey>>(() => new Set());
   const toggleSection = useCallback((key: ProfileLibrarySectionKey) => setCollapsed((current) => {
@@ -64,12 +62,6 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   const items = useMemo(() => filterProfileLibrary(library, filter, term, sort), [library, filter, term, sort]);
   if (ownProfile && !signedIn) return <Text style={s.body}>Sign in to see your library.</Text>;
   return <View style={{ gap: 14 }}>
-    {ownProfile && userId && <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 8 }}>
-      {(["Library", "Diary"] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityLabel={`${value} view`} accessibilityState={{ selected: view === value }} onPress={() => { Keyboard.dismiss(); setFiltersOpen(false); setView(value); }} style={({ pressed }) => ({ flex: 1, height: 34, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 17, backgroundColor: view === value ? c.accentSoft : c.surface, borderWidth: 1, borderColor: view === value ? c.accent : c.border, opacity: pressed ? 0.7 : 1 })}>
-        <Icon name={value === "Diary" ? "calendar-outline" : "grid-outline"} size={14} color={view === value ? c.accent : c.text} /><Text numberOfLines={1} style={{ color: view === value ? c.accent : c.text, fontSize: 13, fontWeight: "800" }}>{value}</Text>
-      </Pressable>)}
-    </View>}
-    {ownProfile && userId && view === "Diary" ? <WatchDiary key={userId} userId={userId} active={grid.active} refreshKey={refreshKey} /> : <View style={{ gap: 14 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
       <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setFilter("all"); setCollapsed(new Set()); }} />
       <Pressable accessibilityRole="button" accessibilityLabel="Library Filters" accessibilityHint={`${filterLabel}, sorted by ${sort.toLowerCase()}`} accessibilityState={{ expanded: filtersOpen, selected: activeFilters > 0 }} onPress={() => { Keyboard.dismiss(); setFiltersOpen(true); }} style={({ pressed }) => ({ minHeight: 40, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 20, backgroundColor: activeFilters ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
@@ -116,7 +108,6 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
         <Pressable accessibilityRole="button" accessibilityLabel="Done filtering library" onPress={() => setFiltersOpen(false)} style={({ pressed }) => ({ minHeight: 46, marginHorizontal: 20, marginTop: 20, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.7 : 1 })}><Text style={{ color: c.accentText, fontSize: 14, fontWeight: "800" }}>Show {items.length.toLocaleString()} {items.length === 1 ? "title" : "titles"}</Text></Pressable>
       </View>
     </SheetModal>
-    </View>}
   </View>;
 }
 

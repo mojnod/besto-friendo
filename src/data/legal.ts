@@ -8,6 +8,8 @@ export type LegalPage = "terms" | "privacy";
 export const SUPPORT_EMAIL: string | null = "support@bestofriendo.com";
 /** Copyright notices go to the same inbox. */
 export const COPYRIGHT_EMAIL = SUPPORT_EMAIL;
+/** Community Discord invite for feedback, support and beta updates. */
+export const DISCORD_URL = "https://discord.gg/v4PjpxPG97";
 
 /** A mailto link that opens a draft to the developer, or null when no address is set. */
 export function supportMailto(subject = "Besto Friendo"): string | null {

@@ -82,8 +82,9 @@ export default function QuickLog() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [savedIds, setSavedIds] = useState<number[]>([]);
   const [savedLibrary, setSavedLibrary] = useState<Anime[]>([]);
+  const initialDraft = initialAnime ? previewEntry(initialAnime) : emptyQuickLogEntry;
   const [original, setOriginal] = useState<QuickLogEntry | null>(null);
-  const [draft, setDraft] = useState<QuickLogEntry>(initialAnime ? previewEntry(initialAnime) : emptyQuickLogEntry);
+  const [draft, setDraft] = useState<QuickLogEntry>(initialDraft);
   const [statusCleared, setStatusCleared] = useState(false);
   const [ratingEditor, setRatingEditor] = useState<Anime | null>(null);
   const ratingEditing = ratingEditor !== null && ratingEditor === selected;
@@ -92,7 +93,7 @@ export default function QuickLog() {
   const statuses = statusesFor(manga);
   const unit = manga ? "chapter" : "episode";
   const statusLabel = draft.status === null ? (manga ? "No reading status" : "No watch status") : statuses.find((option) => option.value === draft.status)?.label ?? "Choose status";
-  const [episodeInput, setEpisodeInput] = useState(String(initialAnime?.watched ?? 0));
+  const [episodeInput, setEpisodeInput] = useState(String(initialDraft.episodes));
   const [loading, setLoading] = useState(Boolean(initialAnime));
   const [saving, setSaving] = useState(false);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
@@ -139,7 +140,8 @@ export default function QuickLog() {
     void requestedTitle.then((anime) => {
       if (!active || !anime || initialSelectionFound.current) return;
       initialSelectionFound.current = true;
-      setSelected(anime); setDraft(previewEntry(anime)); setOriginal(null); setEpisodeInput(String(anime.watched)); setLoading(true); setSelectionResolved(true);
+      const initial = previewEntry(anime);
+      setSelected(anime); setDraft(initial); setOriginal(null); setEpisodeInput(String(initial.episodes)); setLoading(true); setSelectionResolved(true);
     }).catch(() => undefined);
     quickLogSession().then(async (id) => {
       if (!active) return;
@@ -226,7 +228,8 @@ export default function QuickLog() {
   const pastDateChanges = watchSessions.filter((watch) => watch.sequence < (originalWatch?.sequence ?? 1) && pastDateDrafts[watch.id]
     && (pastDateDrafts[watch.id].startDate !== watch.startDate || pastDateDrafts[watch.id].endDate !== watch.endDate));
   const datesChanged = currentDatesChanged || pastDateChanges.length > 0;
-  const changed = Boolean(original && (datesChanged || original.score !== draft.score || original.status !== draft.status || original.favorite !== draft.favorite || original.following !== draft.following || original.episodes !== draft.episodes || originalReview !== review));
+  const baselineEpisodes = original?.status === "completed" && selected && selected.episodes > 0 ? selected.episodes : original?.episodes;
+  const changed = Boolean(original && (datesChanged || original.score !== draft.score || original.status !== draft.status || original.favorite !== draft.favorite || original.following !== draft.following || baselineEpisodes !== draft.episodes || originalReview !== review));
   const canSave = changed && !loading && !saving && Boolean(original && originalWatch) && userId !== undefined;
   const selectedAiring = Boolean(selected?.airing);
   // What the schedule says is out for the title being logged, for the "not out yet" question at save.
@@ -335,7 +338,7 @@ export default function QuickLog() {
   // Saving progress past the latest aired episode of a show still airing is asked about first: it is almost always a
   // slip of the stepper. "Save anyway" is there for a schedule that is late.
   function saveOrAsk() {
-    if (selected && original && draft.episodes > original.episodes && episodeNotOut(draft.episodes, airedInfo)) {
+    if (selected && original && draft.episodes > (baselineEpisodes ?? original.episodes) && episodeNotOut(draft.episodes, airedInfo)) {
       const aired = airedInfo?.aired ?? 0;
       showDialog(`Episode ${draft.episodes} is not out yet`, `${selected.title} airs episode ${aired + 1} in ${countdownFromNow(airedInfo?.nextAt ?? null)}.`, [
         { text: "Cancel", style: "cancel" },
@@ -380,7 +383,7 @@ export default function QuickLog() {
       setSavedLibrary((current) => current.some((item) => item.id === selected.id)
         ? current.map((item) => item.id === selected.id ? { ...item, ...saved } : item)
         : [...current, { ...selected, ...saved }]);
-      setOriginal(stored); setDraft(stored);
+      setOriginal(stored); setDraft(stored); setEpisodeInput(String(stored.episodes));
       setOriginalReview(note); setReview(note);
       if (!savedIds.includes(selected.id) && (draft.status !== null || draft.favorite || draft.episodes > 0 || draft.score !== null)) setSavedIds([selected.id, ...savedIds]);
       setSaveConfirmed(true);
