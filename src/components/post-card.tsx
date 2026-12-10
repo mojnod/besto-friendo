@@ -32,13 +32,15 @@ export function openPost(post: FeedPost) {
  * One AniList activity in a feed: a status post, a list update or a profile message. Tapping the body opens the post
  * with its replies; the heart likes it on AniList.
  */
-export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, detail = false }: {
+export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, detail = false, visible = true }: {
   post: FeedPost;
   now: number;
   onLike: (post: FeedPost) => void;
   onMenu: (post: FeedPost) => void;
   /** On the post's own page: no tap-through, and the text is never shortened. */
   detail?: boolean;
+  /** True while this post is on screen: prioritizes its images and plays GIFs. */
+  visible?: boolean;
 }) {
   const { c, s } = useUI();
   if (post.kind === "thread") return <ThreadCard post={post} now={now} onLike={onLike} onMenu={onMenu} />;
@@ -70,9 +72,9 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
               <Text style={{ fontWeight: "800" }}>{post.media.title}</Text>
             </Text>
           </Pressable>
-          : <AniListText source={post.text} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
+          : <AniListText source={post.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
         {/* The author's own first reply reads as part of the post, under what it comments on. */}
-        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
+        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
       </Pressable>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 36 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}`} disabled={!open} onPress={open} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 32 }}>

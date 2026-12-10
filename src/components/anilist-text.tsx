@@ -607,7 +607,7 @@ const HEADING_STYLES: Record<number, { fontSize: number; lineHeight: number }> =
   6: { fontSize: 13, lineHeight: 19 },
 };
 
-function Picture({ url, width, widthPercent, link, inRow = false, maxWidth }: { url: string; width: number | null; widthPercent?: number; link?: string; inRow?: boolean; maxWidth?: number }) {
+function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visible = true }: { url: string; width: number | null; widthPercent?: number; link?: string; inRow?: boolean; maxWidth?: number; visible?: boolean }) {
   const { c } = useUI();
   const { width: screen } = useWindowDimensions();
   const max = Math.max(80, Math.min(maxWidth ?? (screen - 84), 560));
@@ -620,14 +620,14 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth }: { 
   const shown = Math.min(target, max);
   const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
-  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay transition={0} priority="normal"
+  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
     onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={{ width: shown, maxWidth: "100%", height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
   if (!link) return image;
   return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { openAniListUrl(link); }} style={({ pressed }) => ({ maxWidth: "100%", opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
 }
 
-function Spoiler({ parts, label, style, maxWidth }: { parts: AniListPart[]; label?: string; style?: StyleProp<TextStyle>; maxWidth?: number }) {
+function Spoiler({ parts, label, style, maxWidth, visible = true }: { parts: AniListPart[]; label?: string; style?: StyleProp<TextStyle>; maxWidth?: number; visible?: boolean }) {
   const { c, s } = useUI();
   const [open, setOpen] = useState(false);
   if (label) {
@@ -637,17 +637,17 @@ function Spoiler({ parts, label, style, maxWidth }: { parts: AniListPart[]; labe
         <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{open ? "▾" : "▸"} {label}</Text>
       </Pressable>
       {open && <View style={{ paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: c.border }}>
-        <AniListParts parts={parts} style={style} maxWidth={maxWidth ? Math.max(80, maxWidth - 12) : undefined} />
+        <AniListParts parts={parts} style={style} maxWidth={maxWidth ? Math.max(80, maxWidth - 12) : undefined} visible={visible} />
       </View>}
     </View>;
   }
-  if (open) return <AniListParts parts={parts} style={style} maxWidth={maxWidth} />;
+  if (open) return <AniListParts parts={parts} style={style} maxWidth={maxWidth} visible={visible} />;
   return <Pressable accessibilityRole="button" accessibilityLabel="Show spoiler" onPress={() => setOpen(true)} style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1, marginVertical: 2 })}>
     <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>Spoiler, tap to show</Text>
   </Pressable>;
 }
 
-function AniListParts({ parts, style, align = "left", maxWidth }: { parts: AniListPart[]; style?: StyleProp<TextStyle>; align?: "left" | "center" | "right"; maxWidth?: number }) {
+function AniListParts({ parts, style, align = "left", maxWidth, visible = true }: { parts: AniListPart[]; style?: StyleProp<TextStyle>; align?: "left" | "center" | "right"; maxWidth?: number; visible?: boolean }) {
   const { c, s } = useUI();
   // Consecutive text runs share one Text so they wrap together; pictures and spoilers sit on their own, and pictures
   // that follow one another (with at most a single line break between) share a wrapping row.
@@ -665,9 +665,9 @@ function AniListParts({ parts, style, align = "left", maxWidth }: { parts: AniLi
     runHasContent = false;
   };
   const flushGallery = () => {
-    if (gallery.length === 1) blocks.push(<View key={`g${blocks.length}`} style={{ alignSelf: justify, maxWidth: "100%" }}><Picture url={gallery[0].url} width={gallery[0].width} widthPercent={gallery[0].widthPercent} link={gallery[0].link} maxWidth={maxWidth} /></View>);
+    if (gallery.length === 1) blocks.push(<View key={`g${blocks.length}`} style={{ alignSelf: justify, maxWidth: "100%" }}><Picture url={gallery[0].url} width={gallery[0].width} widthPercent={gallery[0].widthPercent} link={gallery[0].link} maxWidth={maxWidth} visible={visible} /></View>);
     else if (gallery.length > 1) blocks.push(<View key={`g${blocks.length}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 4, justifyContent: justify, maxWidth: "100%" }}>
-      {gallery.map((image, index) => <Picture key={`${image.url}${index}`} url={image.url} width={image.width} widthPercent={image.widthPercent} link={image.link} maxWidth={maxWidth} inRow />)}
+      {gallery.map((image, index) => <Picture key={`${image.url}${index}`} url={image.url} width={image.width} widthPercent={image.widthPercent} link={image.link} maxWidth={maxWidth} visible={visible} inRow />)}
     </View>);
     gallery = [];
     galleryBreaks = 0;
@@ -707,17 +707,17 @@ function AniListParts({ parts, style, align = "left", maxWidth }: { parts: AniLi
         </View>
       );
     }
-    else if (part.kind === "quote") { flush(); blocks.push(<View key={`q${index}`} style={{ alignSelf: "stretch", borderLeftWidth: 3, borderLeftColor: c.border, paddingLeft: 10, marginVertical: 2 }}><AniListParts parts={part.parts} style={[style, { color: c.muted }]} maxWidth={maxWidth ? Math.max(80, maxWidth - 13) : undefined} /></View>); }
-    else if (part.kind === "center") { flush(); blocks.push(<View key={`c${index}`} style={{ alignSelf: "stretch", alignItems: "center" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="center" /></View>); }
-    else if (part.kind === "right") { flush(); blocks.push(<View key={`rt${index}`} style={{ alignSelf: "stretch", alignItems: "flex-end" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="right" /></View>); }
-    else { flush(); blocks.push(<Spoiler key={`s${index}`} parts={part.parts} label={part.label} style={textStyle} maxWidth={maxWidth} />); }
+    else if (part.kind === "quote") { flush(); blocks.push(<View key={`q${index}`} style={{ alignSelf: "stretch", borderLeftWidth: 3, borderLeftColor: c.border, paddingLeft: 10, marginVertical: 2 }}><AniListParts parts={part.parts} style={[style, { color: c.muted }]} maxWidth={maxWidth ? Math.max(80, maxWidth - 13) : undefined} visible={visible} /></View>); }
+    else if (part.kind === "center") { flush(); blocks.push(<View key={`c${index}`} style={{ alignSelf: "stretch", alignItems: "center" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="center" visible={visible} /></View>); }
+    else if (part.kind === "right") { flush(); blocks.push(<View key={`rt${index}`} style={{ alignSelf: "stretch", alignItems: "flex-end" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="right" visible={visible} /></View>); }
+    else { flush(); blocks.push(<Spoiler key={`s${index}`} parts={part.parts} label={part.label} style={textStyle} maxWidth={maxWidth} visible={visible} />); }
   });
   flush();
   return <View style={{ gap: 2, alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "stretch" }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
 }
 
 /** Shows AniList markup: text with links, pictures and GIFs, and tap-to-show spoilers. */
-export const AniListText = memo(function AniListText({ source, style }: { source: string; style?: StyleProp<TextStyle> }) {
+export const AniListText = memo(function AniListText({ source, style, visible = true }: { source: string; style?: StyleProp<TextStyle>; visible?: boolean }) {
   const parts = useMemo(() => parseAniListText(source), [source]);
   const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
   return <View
@@ -727,6 +727,6 @@ export const AniListText = memo(function AniListText({ source, style }: { source
     }}
     style={{ width: "100%" }}
   >
-    <AniListParts parts={parts} style={style} maxWidth={containerWidth} />
+    <AniListParts parts={parts} style={style} maxWidth={containerWidth} visible={visible} />
   </View>;
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Pressable, Text, View, type FlatList } from "react-native";
+import { Pressable, Text, View, type FlatList, type ViewToken } from "react-native";
 import Reanimated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, useUI } from "../../design/ui";
@@ -60,6 +60,27 @@ export default function Community() {
   const [now, setNow] = useState(() => Date.now());
   const [focused, setFocused] = useState(false);
   const scrollRefs = useRef(new Map<FeedTab, FlatList<FeedPost>>());
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 10, minimumViewTime: 60 }).current;
+  const [visibleKeys, setVisibleKeys] = useState<Record<FeedTab, ReadonlySet<string>>>(() => ({
+    Following: new Set(), Global: new Set(), You: new Set(),
+  }));
+  const viewabilityHandlers = useRef<Partial<Record<FeedTab, (info: { viewableItems: ViewToken[] }) => void>>>({});
+  const getViewabilityHandler = (which: FeedTab) => {
+    if (!viewabilityHandlers.current[which]) {
+      viewabilityHandlers.current[which] = ({ viewableItems }) => {
+        const next = new Set<string>();
+        for (const token of viewableItems) {
+          if (token.isViewable && token.key) next.add(token.key);
+        }
+        setVisibleKeys((current) => {
+          const prev = current[which];
+          if (prev.size === next.size && [...next].every((key) => prev.has(key))) return current;
+          return { ...current, [which]: next };
+        });
+      };
+    }
+    return viewabilityHandlers.current[which]!;
+  };
   const offsets = useRef<Record<FeedTab, number>>({ Following: 0, Global: 0, You: 0 });
   const chrome = useScrollChromeActions();
   const blockedVersion = useBlockedUsers();
@@ -223,7 +244,12 @@ export default function Community() {
         ref={(instance) => { if (instance) scrollRefs.current.set(which, instance as unknown as FlatList<FeedPost>); else scrollRefs.current.delete(which); }}
         data={posts}
         keyExtractor={(post) => post.key}
-        renderItem={({ item }) => <FadeInOnce id={`post:${item.key}`}><PostCard post={item} now={now} onLike={like} onMenu={setMenuPost} /></FadeInOnce>}
+        renderItem={({ item }) => {
+          const onScreen = focused && which === tab && (visibleKeys[which].size === 0 || visibleKeys[which].has(item.key));
+          return <FadeInOnce id={`post:${item.key}`}><PostCard post={item} now={now} onLike={like} onMenu={setMenuPost} visible={onScreen} /></FadeInOnce>;
+        }}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={getViewabilityHandler(which)}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
         initialNumToRender={5}
