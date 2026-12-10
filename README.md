@@ -64,9 +64,7 @@ npm run export:android
 eas build --platform android --profile development
 ```
 
-Install the APK, then `npx expo start --private-key-path keys/private-key.pem` serves JavaScript to it from this
-computer. The key is needed because builds verify update signatures (see "Signing updates"); without it the
-development build shows "Failed to download remote update". A fork without `certs/` can drop the flag.
+Install the APK, then run `npx expo start` to serve JavaScript to it from this computer.
 
 **A store build**, needed for any native change (a new native package, permissions, icon, splash, an Expo SDK upgrade):
 
@@ -79,29 +77,13 @@ Every native release must be tested in a development build first; see [AGENTS.md
 **A JavaScript-only fix** can go to installed apps with EAS Update:
 
 ```sh
-eas update --channel production --platform android --message "What changed" --private-key-path keys/private-key.pem
+eas update --channel production --environment production --platform android --message "What changed"
 ```
 
 The runtime version uses the `fingerprint` policy, so an update only reaches builds whose native code matches.
 
 The Expo project is `@donjom/besto-friendo`; its ID is in `app.json`. A fork needs its own: remove `owner`,
 `extra.eas.projectId` and `updates.url` from `app.json` and run `eas init`.
-
-### Signing updates
-
-Over-the-air updates are signed. `certs/certificate.pem` is committed and built into every app; a build that has it
-runs only updates signed by the matching private key, so someone who got into the Expo account still could not push
-code to phones. The private key is `keys/private-key.pem`, which git ignores. Publish with it:
-
-```sh
-eas update --channel production --platform android --message "What changed" --private-key-path keys/private-key.pem
-```
-
-**Back the private key up somewhere safe** (a password manager, say). If it is lost, the builds already installed can
-never take another update; only a new store build with a new certificate fixes that. Never commit it or share it.
-
-A fork that wants signed updates makes its own pair:
-`npx expo-updates codesigning:generate --key-output-directory keys --certificate-output-directory certs --certificate-validity-duration-years 10 --certificate-common-name "Your app"`.
 
 ## Structure
 

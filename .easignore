@@ -36,10 +36,8 @@ yarn-error.*
 # Firebase config for push notifications: kept in EAS as a file variable (see README)
 google-services.json
 
-# The private key that signs over-the-air updates (README, "Signing updates"). Its certificate in certs/ is committed.
+# Local signing keys (never upload)
 keys/
-# ...but the certificate is public and must reach EAS builds, or they ship without update signing.
-!certs/certificate.pem
 
 # local env files
 .env

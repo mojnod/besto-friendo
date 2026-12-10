@@ -1,4 +1,3 @@
-const { existsSync } = require("fs");
 const { withGradleProperties } = require("expo/config-plugins");
 
 // R8 on this app needs more than Gradle's default 512 MB of Metaspace: the first local release build died with
@@ -22,15 +21,8 @@ const withGradleMemory = (config) => withGradleProperties(config, (mod) => {
  *
  * There is no push server and no Firebase: the only notifications are episode alerts the phone schedules
  * for itself (expo-notifications, local only).
- *
- * Over-the-air updates are signed once ./certs/certificate.pem is in the repository: a build made with it runs only
- * updates signed by the matching private key, so someone who got into the Expo account still could not push code to
- * phones. The private key never goes in git (README, "Signing updates").
  */
 module.exports = ({ config }) => {
-  const updates = existsSync("./certs/certificate.pem")
-    ? { ...config.updates, codeSigningCertificate: "./certs/certificate.pem", codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" } }
-    : config.updates;
   const android = {
     enableMinifyInReleaseBuilds: true,
     enableShrinkResourcesInReleaseBuilds: true,
@@ -38,7 +30,6 @@ module.exports = ({ config }) => {
   };
   return withGradleMemory({
     ...config,
-    updates,
     plugins: [...(config.plugins ?? []), ["expo-build-properties", { android }]],
   });
 };
