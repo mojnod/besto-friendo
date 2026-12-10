@@ -61,3 +61,6 @@ modules/*/android/build/
 
 # Private backend snapshot used as migration reference (never commit)
 /backend-reference/
+
+# Local Play Store screenshots and copy drafts
+store-listing/
