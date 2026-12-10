@@ -42,6 +42,7 @@ import { UserAvatar } from "./user-avatar";
 import { SheetModal } from "./sheet-modal";
 import { ActionSheet } from "./action-sheet";
 import { LoadingSpinner, InlineSpinner } from "./loading-spinner";
+import { PullToRefresh } from "./pull-to-refresh";
 import { FadeImage } from "./fade-image";
 import { BestoWash } from "../design/besto-wash";
 import { heavy } from "../design/fonts";
@@ -128,6 +129,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   const [menuOpen, setMenuOpen] = useState(false);
   const [sharingProfileId, setSharingProfileId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const blockedVersion = useBlockedUsers();
   const scrollRef = useRef<ScrollView>(null);
   const viewportHeight = useRef(0);
@@ -269,16 +271,30 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
             </View>
           </GestureDetector>;
 
+  const refreshProfile = useCallback(async () => {
+    if (refreshing || !userId) return;
+    setRefreshing(true);
+    requestProfileRefresh(userId);
+    setRefreshKey((key) => key + 1);
+    try {
+      await Promise.allSettled([
+        loadProfile(true),
+        loadQuickLogLibrary(userId, { persist: own, force: true }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, userId, own, loadProfile]);
+
   return <View style={{ flex: 1, backgroundColor: c.background }}>
-    <Reanimated.ScrollView ref={scrollRef as never} showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 118 + insets.bottom }} keyboardShouldPersistTaps="handled"
-      onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height; }}
-      onScroll={(event) => offsets.set(event.nativeEvent.contentOffset.y)} scrollEventThrottle={16}>
-      {header}
-      {body}
-      <View style={{ alignItems: "center", paddingTop: 24 }}>
-        <Pressable accessibilityRole="button" onPress={() => { if (userId) requestProfileRefresh(userId); void loadProfile(true); setRefreshKey((key) => key + 1); }}><Text style={[s.small, { fontSize: 12 }]}>{/* keeps refresh reachable without pull */}</Text></Pressable>
-      </View>
-    </Reanimated.ScrollView>
+    <PullToRefresh refreshing={refreshing} onRefresh={() => void refreshProfile()} indicatorTop={insets.top + 12} enabled={Boolean(userId)}>
+      <Reanimated.ScrollView ref={scrollRef as never} showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 118 + insets.bottom }} keyboardShouldPersistTaps="handled"
+        onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height; }}
+        onScroll={(event) => offsets.set(event.nativeEvent.contentOffset.y)} scrollEventThrottle={16}>
+        {header}
+        {body}
+      </Reanimated.ScrollView>
+    </PullToRefresh>
     {/* The banner runs up behind the status bar, so there is no title bar repeating the name. A light shade keeps the
         clock readable over the banner and over whatever scrolls under it, and the back button floats over both. */}
     <LinearGradient pointerEvents="none" colors={["#000000A0", "#00000000"]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top + 24 }} />

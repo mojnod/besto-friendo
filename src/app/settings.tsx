@@ -29,6 +29,7 @@ const groups: { title: string; rows: Row[] }[] = [
       { label: "Quick Rate", detail: "Rate watched shows one card at a time", icon: "flash-outline", href: "/quick-rate" },
       // AniList's own importer reads a MyAnimeList export and matches it there; the list then shows up here as-is.
       { label: "Import from MyAnimeList", detail: "Bring your MAL list over with AniList's importer", icon: "cloud-download-outline", url: "https://anilist.co/settings/import" },
+      { label: "Import from Zenbu (CSV)", detail: "Keep decimal ratings, dates and favourites from Zenbu", icon: "cloud-download-outline", href: "/import-zenbu" as Href },
     ],
   },
   {
