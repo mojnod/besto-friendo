@@ -229,6 +229,7 @@ export default function Community() {
         initialNumToRender={6}
         maxToRenderPerBatch={6}
         windowSize={7}
+        removeClippedSubviews={false}
         onEndReached={() => { if (state.loaded && state.hasMore && !state.loading && !state.loadingMore && !state.appendError && posts.length) void load(which, state.page + 1, "more"); }}
         onEndReachedThreshold={0.6}
         onScroll={which === tab ? onScroll : undefined}

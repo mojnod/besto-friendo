@@ -113,7 +113,7 @@ export default function Post() {
     <ScreenHeader title="Post" />
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 54 : 0}>
       {/* Replies are a list that draws only what is near the screen: a busy post has hundreds, many with GIFs. */}
-      <FlatList data={post ? shownReplies : []} keyExtractor={(row) => String(row.id)} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      <FlatList removeClippedSubviews={false} data={post ? shownReplies : []} keyExtractor={(row) => String(row.id)} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         initialNumToRender={8} maxToRenderPerBatch={8} windowSize={9}
         onEndReached={() => { if (!repliesLoading && moreReplies) void loadReplies(repliesPage + 1); }} onEndReachedThreshold={0.8}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}

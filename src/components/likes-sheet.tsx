@@ -70,7 +70,7 @@ export function LikesSheet({ target, onClose }: { target: Target | null; onClose
         <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1 }]}>Likes</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close likes list" onPress={onClose} hitSlop={8} style={{ minHeight: 40, minWidth: 40, alignItems: "center", justifyContent: "center" }}><Icon name="close-outline" size={22} /></Pressable>
       </View>
-      <FlatList data={visible} keyExtractor={(person) => person.id} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 20 }} showsVerticalScrollIndicator={false}
+      <FlatList removeClippedSubviews={false} data={visible} keyExtractor={(person) => person.id} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 20 }} showsVerticalScrollIndicator={false}
         onEndReached={() => { if (target && hasMore && !loading && !error) void load(target, page + 1); }} onEndReachedThreshold={0.5}
         renderItem={({ item: person }) => <Pressable accessibilityRole="link" accessibilityLabel={`Open ${person.name}'s profile`} onPress={() => openPerson(person)} style={({ pressed }) => ({ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.65 : 1 })}>
           <UserAvatar userId={person.id} url={person.avatar} name={person.name} size={40} />

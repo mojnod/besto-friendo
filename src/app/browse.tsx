@@ -101,7 +101,7 @@ export default function BrowseScreen() {
     <Stack.Screen options={{ headerShown: false }} />
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
       <ScreenHeader title="Browse" />
-      <FlatList<Anime> key={columns} data={current?.items ?? []} numColumns={columns} keyExtractor={(item) => String(item.id)}
+      <FlatList<Anime> removeClippedSubviews={false} key={columns} data={current?.items ?? []} numColumns={columns} keyExtractor={(item) => String(item.id)}
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         columnWrapperStyle={columns > 1 ? { gap: 10 } : undefined}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28 + insets.bottom, gap: 14 }}

@@ -265,7 +265,7 @@ export default function EpisodeChat() {
       {!spoilerGate && source === "forum" && episodeThread ? <View style={{ flex: 1, paddingBottom: insets.bottom }}>
         <EpisodeForum key={episodeThread.id} thread={episodeThread} header={header} episode={episode} order={order} signedIn={Boolean(viewerId)} />
       </View> : !spoilerGate && source === "deciding" ? <View style={{ paddingHorizontal: 16 }}>{header}<PostSkeleton label="Loading discussion" style={{ paddingTop: 12 }} /></View> : <>
-      <FlatList
+      <FlatList removeClippedSubviews={false}
         data={spoilerGate || load.status !== "ready" ? [] : messages}
         keyExtractor={(row) => row.id}
         renderItem={renderMessage}

@@ -86,7 +86,7 @@ export default function NotificationsScreen() {
         <Text style={s.body}>Sign in with AniList to see likes, replies, new followers and episode alerts.</Text>
         <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()}><Text style={s.link}>Sign In with AniList</Text></Pressable>
       </View>
-      : <FlatList
+      : <FlatList removeClippedSubviews={false}
         data={shown}
         keyExtractor={(item) => item.id}
         refreshing={refreshing}

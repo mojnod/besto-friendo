@@ -93,7 +93,7 @@ export function PeopleSearchModal({ visible, onClose, onFollowed, autoFocusSearc
       {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error, paddingHorizontal: 20, paddingVertical: 8 }]}>{error}</Text>}
       {loading && !people.length && <PeopleSkeleton label="Finding people" follow inset={PEOPLE_INSET} />}
       {!loading && !error && !people.length && term && <Text style={[s.body, { paddingHorizontal: 20, paddingTop: 10 }]}>No AniList users matched that search.</Text>}
-      <FlatList showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: PEOPLE_INSET, paddingBottom: 32 }}
+      <FlatList removeClippedSubviews={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: PEOPLE_INSET, paddingBottom: 32 }}
         data={people} keyExtractor={(person) => person.userId} onEndReached={() => void more()} onEndReachedThreshold={0.5}
         renderItem={({ item: person }) => <MemberRow person={person} onOpen={presentation === "modal" ? onClose : undefined}
           action={viewerId && person.userId !== viewerId ? <Pressable accessibilityRole="button" accessibilityLabel={`${person.following ? "Unfollow" : "Follow"} ${person.username}`} accessibilityState={{ disabled: busy !== null, selected: Boolean(person.following) }} disabled={busy !== null} onPress={() => void follow(person)}

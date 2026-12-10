@@ -522,7 +522,7 @@ function PeopleSheet({ userId, kind, onClose }: { userId: string | null; kind: "
   return <SheetModal visible={Boolean(userId)} onClose={onClose} closeLabel={`Close ${kind.toLowerCase()}`} grabber>
     <View style={{ height: height * 0.7, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 18, paddingBottom: insets.bottom }}>
       <Text accessibilityRole="header" style={[s.sectionTitle, { paddingHorizontal: 18, paddingBottom: 8 }]}>{kind}</Text>
-      <FlatList data={people.filter((person) => !isBlocked(person.id))} keyExtractor={(person) => person.id} contentContainerStyle={{ paddingHorizontal: 18 }}
+      <FlatList removeClippedSubviews={false} data={people.filter((person) => !isBlocked(person.id))} keyExtractor={(person) => person.id} contentContainerStyle={{ paddingHorizontal: 18 }}
         onEndReached={() => { if (userId && hasMore && !loading) void load(userId, page + 1); }} onEndReachedThreshold={0.5}
         renderItem={({ item }) => <Pressable accessibilityRole="link" onPress={() => { onClose(); setTimeout(() => openProfile(item), 140); }} style={({ pressed }) => ({ minHeight: 60, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.7 : 1 })}>
           <UserAvatar userId={item.id} url={item.avatar} name={item.name} size={38} />

@@ -157,7 +157,7 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
   </View>;
 
   return <>
-    <FlatList
+    <FlatList removeClippedSubviews={false}
       data={status === "ready" ? shown : []}
       keyExtractor={(row) => row.id}
       renderItem={({ item }) => renderComment(item, 0)}
