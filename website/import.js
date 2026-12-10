@@ -1,5 +1,4 @@
-// Optional: set an AniList OAuth client ID registered with redirect URL https://bestofriendo.com/import for 1-click sign-in.
-const ANILIST_WEB_CLIENT_ID = "";
+const ANILIST_WEB_CLIENT_ID = "59647";
 const ANILIST_API = "https://graphql.anilist.co";
 const STATUS_MAP = {
   completed: "COMPLETED", watching: "CURRENT", reading: "CURRENT", current: "CURRENT",
@@ -327,9 +326,20 @@ $("cancel-btn").addEventListener("click", () => abortCtrl?.abort());
 if (ANILIST_WEB_CLIENT_ID) {
   $("oauth-row").classList.remove("hidden");
   $("oauth-btn").addEventListener("click", () => {
+    try {
+      if (rawCsv) sessionStorage.setItem("besto_import_csv", rawCsv);
+    } catch {}
     location.href = "https://anilist.co/api/v2/oauth/authorize?client_id=" + encodeURIComponent(ANILIST_WEB_CLIENT_ID) + "&response_type=token";
   });
 }
+
+try {
+  const savedCsv = sessionStorage.getItem("besto_import_csv");
+  if (savedCsv) {
+    sessionStorage.removeItem("besto_import_csv");
+    handleCsvText(savedCsv, "Restored CSV");
+  }
+} catch {}
 
 const hashToken = new URLSearchParams(location.hash.replace(/^#/, "")).get("access_token");
 if (hashToken) {
