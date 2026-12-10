@@ -42,7 +42,7 @@ import { UserAvatar } from "./user-avatar";
 import { SheetModal } from "./sheet-modal";
 import { ActionSheet } from "./action-sheet";
 import { LoadingSpinner, InlineSpinner } from "./loading-spinner";
-import { PullToRefresh } from "./pull-to-refresh";
+import { PullToRefresh, usePullOffset } from "./pull-to-refresh";
 import { FadeImage } from "./fade-image";
 import { BestoWash } from "../design/besto-wash";
 import { heavy } from "../design/fonts";
@@ -130,6 +130,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   const [sharingProfileId, setSharingProfileId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const pull = usePullOffset();
   const blockedVersion = useBlockedUsers();
   const scrollRef = useRef<ScrollView>(null);
   const viewportHeight = useRef(0);
@@ -287,10 +288,10 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
           </GestureDetector>;
 
   return <View style={{ flex: 1, backgroundColor: c.background }}>
-    <PullToRefresh refreshing={refreshing} onRefresh={() => void refreshProfile()} indicatorTop={insets.top + 12} enabled={Boolean(userId)}>
+    <PullToRefresh refreshing={refreshing} onRefresh={() => void refreshProfile()} indicatorTop={insets.top + 12} scrollOffset={pull.offset} enabled={Boolean(userId)}>
       <Reanimated.ScrollView ref={scrollRef as never} showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 118 + insets.bottom }} keyboardShouldPersistTaps="handled"
         onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height; }}
-        onScroll={(event) => offsets.set(event.nativeEvent.contentOffset.y)} scrollEventThrottle={16}>
+        onScroll={(event) => { pull.scrollProps.onScroll(event); offsets.set(event.nativeEvent.contentOffset.y); }} scrollEventThrottle={16}>
         {header}
         {body}
       </Reanimated.ScrollView>

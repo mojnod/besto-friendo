@@ -50,10 +50,13 @@ export type LikeTarget = "ACTIVITY" | "ACTIVITY_REPLY" | "THREAD" | "THREAD_COMM
 const USER = `id name avatar { large medium }`;
 // AniList returns every reply here (there is no way to ask for just the first), so only the fields the note needs.
 const FIRST_REPLY = `replies { id text createdAt user { id } }`;
+const TEXT_ACTIVITY_FIELDS = `id type text createdAt likeCount replyCount isLiked siteUrl user { ${USER} } ${FIRST_REPLY}`;
+const LIST_ACTIVITY_FIELDS = `id type status progress createdAt likeCount replyCount isLiked siteUrl user { ${USER} } media { ${MEDIA_CARD} } ${FIRST_REPLY}`;
+const MESSAGE_ACTIVITY_FIELDS = `id type message isPrivate createdAt likeCount replyCount isLiked siteUrl messenger { ${USER} } recipient { ${USER} }`;
 const ACTIVITY = `
-  ... on TextActivity { id type text createdAt likeCount replyCount isLiked siteUrl user { ${USER} } ${FIRST_REPLY} }
-  ... on ListActivity { id type status progress createdAt likeCount replyCount isLiked siteUrl user { ${USER} } media { ${MEDIA_CARD} } ${FIRST_REPLY} }
-  ... on MessageActivity { id type message isPrivate createdAt likeCount replyCount isLiked siteUrl messenger { ${USER} } recipient { ${USER} } }
+  ... on TextActivity { ${TEXT_ACTIVITY_FIELDS} }
+  ... on ListActivity { ${LIST_ACTIVITY_FIELDS} }
+  ... on MessageActivity { ${MESSAGE_ACTIVITY_FIELDS} }
 `;
 const REPLY = `id activityId text createdAt likeCount isLiked user { ${USER} }`;
 
@@ -230,7 +233,7 @@ function checkText(text: string): string {
 /** Posts (or, with an id, edits) a status post. */
 export async function saveTextPost(text: string, id?: string): Promise<TextPost> {
   const data = await mutate<{ SaveTextActivity: ActivityRow }>(
-    `mutation ($id: Int, $text: String) { SaveTextActivity(id: $id, text: $text) { ${ACTIVITY} } }`,
+    `mutation ($id: Int, $text: String) { SaveTextActivity(id: $id, text: $text) { ${TEXT_ACTIVITY_FIELDS} } }`,
     { id: id ? Number(id) : undefined, text: checkText(text) },
     { invalidate: ["activity"] },
   );
@@ -242,7 +245,7 @@ export async function saveTextPost(text: string, id?: string): Promise<TextPost>
 /** Posts on a member's profile. Private ones are seen only by the two of you. */
 export async function sendMessage(recipientId: string, text: string, isPrivate = false, id?: string): Promise<MessagePost> {
   const data = await mutate<{ SaveMessageActivity: ActivityRow }>(
-    `mutation ($id: Int, $recipientId: Int, $message: String, $private: Boolean) { SaveMessageActivity(id: $id, recipientId: $recipientId, message: $message, private: $private) { ${ACTIVITY} } }`,
+    `mutation ($id: Int, $recipientId: Int, $message: String, $private: Boolean) { SaveMessageActivity(id: $id, recipientId: $recipientId, message: $message, private: $private) { ${MESSAGE_ACTIVITY_FIELDS} } }`,
     { id: id ? Number(id) : undefined, recipientId: Number(recipientId), message: checkText(text), private: isPrivate },
     { invalidate: ["activity"] },
   );
