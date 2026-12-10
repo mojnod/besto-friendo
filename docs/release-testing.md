@@ -3,6 +3,11 @@
 Every native build must pass a development-build check before it goes to Play Console (AGENTS.md). One entry per
 check, newest first. Unit tests, typecheck, a JavaScript export and Expo Go do not count.
 
+## 2026-12-10 — 1.0.0 closed testing (versionCode 7 released; versionCode 8 queued)
+
+- **Released to Google Play Closed Testing:** EAS `production` build `f0c8c013-f148-480e-b665-14129f4c7b38`, versionCode 7, from `a847ebb` (removed `@react-native-masked-view/masked-view`, AniList 30-RPM caching/batching, 10 bug fixes, redesigned Besto Type & share cards, compact Diary filters with date picker, faster similar-user search, optimized AniList CDN poster/avatar sizes, `removeClippedSubviews={false}` on image-heavy FlatLists, upgraded AniList bio rendering). Validated against EAS `development` build `1d69fd35-3c99-45e2-917d-bcf4cec0f55e` + live Metro reload before publishing.
+- **Queued (pending dev-build validation before Play Console):** EAS `production` build `e5ba8b84-4403-4467-b5fc-c47d9cd01778`, versionCode 8, from `aa14fd8` (adds Profile pull-to-refresh, in-app Zenbu CSV importer, and removes `codeSigningCertificate` in `app.config.js` so free-tier unsigned EAS Updates work). Because `app.config.js` changed native update configuration, verify in a rebuilt dev build and test upgrading over a signed-in install before promoting versionCode 8 to Play Console.
+
 ## 2026-12-08 — 1.0.0 pre-release, first pass (cleared for Play: versionCode 3)
 
 - **Source:** `main` at `4c42058` plus uncommitted changes: built-in AniList client ID, EAS project `@donjom/besto-friendo`,

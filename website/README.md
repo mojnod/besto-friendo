@@ -1,7 +1,6 @@
 # bestofriendo.com
 
-The app's website: a home page, the privacy policy Play Console asks for, and (later) the Android App Links file. Plain
-HTML and CSS, no build step. Cloudflare Pages serves this folder as it is.
+The app's website: a home page, generated Besto Type archetype pages (`archetypes/`), a zero-server Zenbu CSV importer (`import.html`), the privacy policy Play Console asks for (`privacy.html`), and (later) the Android App Links file. Plain HTML and CSS, no build step. Cloudflare Pages serves this folder as it is.
 
 ## Deploy (once)
 
@@ -15,8 +14,8 @@ Every push to the production branch redeploys; other branches get preview links.
 
 ## Before public launch
 
-- When the public Play listing is live, replace the closed-beta copy in `index.html` and `scripts/archetype-pages.py`,
-  add the listing link, and regenerate the archetype pages.
+- Closed beta links are live in `index.html` (Google Group, Google Play Testing, Google Play, and Discord). When the public Play listing is live, replace the closed-beta copy in `index.html` and `scripts/archetype-pages.py`, and regenerate the archetype pages with `python scripts/archetype-pages.py`.
+- Optional: for 1-click AniList sign-in on `import.html` (`/import`), register an AniList OAuth client with redirect URL `https://bestofriendo.com/import` and set `ANILIST_WEB_CLIENT_ID` in `website/import.html`.
 - Add the GitHub Sponsors link (`https://github.com/sponsors/mojnod`) after GitHub approves the profile. Ko-fi is live at `https://ko-fi.com/bestofriendoapp`
   (`ko-fi.com/bestofriendo`, without "app", belongs to someone else).
 - Set up **Email Routing** for `support@bestofriendo.com`; the site and privacy policy use that address.
