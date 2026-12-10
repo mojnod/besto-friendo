@@ -25,14 +25,15 @@ function rememberRatio(url: string, ratio: number) {
  * written.
  */
 export type AniListPart =
-  | ({ kind: "text"; text: string; heading?: boolean } & TextStyleFlags)
+  | ({ kind: "text"; text: string; heading?: boolean; headingLevel?: number } & TextStyleFlags)
   | { kind: "link"; text: string; url: string }
-  | { kind: "image"; url: string; width: number | null; link?: string }
+  | { kind: "image"; url: string; width: number | null; widthPercent?: number; link?: string }
   | { kind: "center"; parts: AniListPart[] }
+  | { kind: "right"; parts: AniListPart[] }
   | { kind: "rule" }
   | { kind: "code"; text: string }
   | { kind: "video"; url: string; label: string }
-  | { kind: "spoiler"; parts: AniListPart[] }
+  | { kind: "spoiler"; label?: string; parts: AniListPart[] }
   | { kind: "quote"; parts: AniListPart[] }
   | { kind: "break" };
 
@@ -45,7 +46,7 @@ export type AniListRoute =
   | { pathname: "/post/[key]"; params: { key: string } }
   | { pathname: "/forum/[id]"; params: { id: string } };
 
-type TextStyleFlags = { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; code?: boolean; heading?: boolean };
+type TextStyleFlags = { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; code?: boolean; heading?: boolean; headingLevel?: number };
 
 /** Maps an AniList URL to an in-app Expo Router destination, or null for external URLs. */
 export function parseAniListRoute(url: string): AniListRoute | null {
@@ -127,9 +128,13 @@ const INLINE = /(__|\*\*)([\s\S]+?)\1|(?<![\w])(_|\*)(?!\s)([\s\S]+?)(?<!\s)\3(?
 type ParseContext = {
   blocks: string[];
   inlines: string[];
+  details: { label: string; body: string }[];
+  rights: string[];
   blockRe: RegExp;
   blockSingleRe: RegExp;
   inlineRe: RegExp;
+  detailRe: RegExp;
+  rightRe: RegExp;
 };
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -234,8 +239,8 @@ function lines(text: string, out: AniListPart[], ctx: ParseContext) {
     const rowIsBlockOnly = ctx.blockSingleRe.test(row);
     const canBreakAfterLast = last != null && (last.kind === "text" || last.kind === "link" || last.kind === "image" || last.kind === "video" || last.kind === "break");
     if (index > 0 && canBreakAfterLast && !rowIsBlockOnly) out.push({ kind: "break" });
-    const heading = /^\s*#{1,6}\s+(.*)$/.exec(row);
-    if (heading) { emitLine(clean(heading[1]), out, { heading: true }, ctx); return; }
+    const heading = /^\s*(#{1,6})\s+(.*)$/.exec(row);
+    if (heading) { emitLine(clean(heading[2]), out, { heading: true, headingLevel: heading[1].length }, ctx); return; }
     const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(row);
     if (bullet) { out.push({ kind: "text", text: `${bullet[1]}•  ` }); emitLine(clean(bullet[2]), out, {}, ctx); return; }
     const ordered = /^(\s*)(\d+)\.\s+(.*)$/.exec(row);
@@ -252,10 +257,12 @@ function media(text: string, out: AniListPart[], ctx: ParseContext) {
     const kind = (linked ? match[1] : match[5]).toLowerCase();
     const sizeText = (linked ? match[2] : match[6]) ?? "";
     const size = sizeText ? Number.parseFloat(sizeText) : NaN;
+    const isPercent = sizeText.endsWith("%");
     const target = decode(linked ? match[3] : match[7]);
-    const width = Number.isFinite(size) && size > 0 && !sizeText.endsWith("%") ? size : null;
+    const width = Number.isFinite(size) && size > 0 && !isPercent ? size : null;
+    const widthPercent = Number.isFinite(size) && size > 0 && isPercent ? Math.min(100, size) : undefined;
     if (kind === "img" && /^https?:\/\//i.test(target)) {
-      out.push({ kind: "image", url: target, width, ...(linked ? { link: decode(match[4]) } : {}) });
+      out.push({ kind: "image", url: target, width, ...(widthPercent !== undefined ? { widthPercent } : {}), ...(linked ? { link: decode(match[4]) } : {}) });
     }
     else if (kind === "youtube") out.push({ kind: "video", url: /^https?:\/\//i.test(target) ? target : `https://youtu.be/${target}`, label: "YouTube video" });
     else if (kind === "webm" && /^https?:\/\//i.test(target)) out.push({ kind: "video", url: target, label: "Video" });
@@ -279,6 +286,8 @@ function stripBareAnchors(source: string): string {
 
 const isCenteredTag = (tag: string, attrs: string) =>
   tag === "center" || /\balign\s*=\s*(?:"\s*center\s*"|'\s*center\s*'|center\b)|text-align\s*:\s*center\b/i.test(attrs);
+const isRightTag = (attrs: string) =>
+  /\balign\s*=\s*(?:"\s*right\s*"|'\s*right\s*'|right\b)|text-align\s*:\s*right\b/i.test(attrs);
 
 function convertLists(source: string, br: string): string {
   const cleaned = source
@@ -404,6 +413,8 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
   const br = pickSentinel(source, "\uE001");
   const blocks: string[] = [];
   const inlines: string[] = [];
+  const details: { label: string; body: string }[] = [];
+  const rights: string[] = [];
   const stashBlock = (value: string) => {
     const id = blocks.length;
     blocks.push(value);
@@ -413,6 +424,16 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
     const id = inlines.length;
     inlines.push(value);
     return `${mark}I${id}${mark}`;
+  };
+  const stashDetail = (label: string, body: string) => {
+    const id = details.length;
+    details.push({ label, body });
+    return `${br}${mark}D${id}${mark}${br}`;
+  };
+  const stashRight = (body: string) => {
+    const id = rights.length;
+    rights.push(body);
+    return `${br}${mark}R${id}${mark}${br}`;
   };
 
   let text = stripReferenceComments(source.replace(/\r\n?/g, "\n"));
@@ -468,6 +489,16 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
       const heading = `${"#".repeat(Number(level))} ${body}`;
       return centered ? `${br}<center>${heading}</center>${br}` : `${br}${heading}${br}`;
     });
+  text = text.replace(/<details\b[^>]*>([\s\S]*?)<\/details>/gi, (_whole, inner: string) => {
+    const summaryMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(inner);
+    const label = decode((summaryMatch?.[1] ?? "Details").replace(/<[^>]+>/g, "")).trim() || "Details";
+    const bodyText = summaryMatch ? inner.slice(0, summaryMatch.index) + inner.slice(summaryMatch.index + summaryMatch[0].length) : inner;
+    return stashDetail(label, bodyText.trim());
+  });
+  text = text.replace(/<(div|p)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (whole, _tag: string, attrs: string, inner: string) => {
+    if (!isRightTag(attrs)) return whole;
+    return stashRight(inner.trim());
+  });
   text = convertLists(text, br);
   text = convertContainers(text, br);
   text = convertBlockquotes(text, br);
@@ -479,11 +510,35 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
     ctx: {
       blocks,
       inlines,
+      details,
+      rights,
       blockRe: new RegExp(`${markEsc}B(\\d+)${markEsc}`, "g"),
       blockSingleRe: new RegExp(`^\\s*${markEsc}B(\\d+)${markEsc}\\s*$`),
       inlineRe: new RegExp(`${markEsc}I(\\d+)${markEsc}`, "g"),
+      detailRe: new RegExp(`${markEsc}D(\\d+)${markEsc}`, "g"),
+      rightRe: new RegExp(`${markEsc}R(\\d+)${markEsc}`, "g"),
     },
   };
+}
+
+function expandContainers(source: string, out: AniListPart[], ctx: ParseContext) {
+  const tokenRe = new RegExp(`${ctx.detailRe.source}|${ctx.rightRe.source}`, "g");
+  let at = 0;
+  for (const match of source.matchAll(tokenRe)) {
+    if (match.index > at) body(source.slice(at, match.index), out, ctx);
+    if (match[1] !== undefined) {
+      const detail = ctx.details[Number(match[1])];
+      if (detail) out.push({ kind: "spoiler", label: detail.label, parts: parseAniListText(detail.body) });
+    } else if (match[2] !== undefined) {
+      const rightBody = ctx.rights[Number(match[2])];
+      if (rightBody !== undefined) {
+        const inner = parseAniListText(rightBody);
+        if (inner.length) out.push({ kind: "right", parts: inner });
+      }
+    }
+    at = match.index + match[0].length;
+  }
+  if (at < source.length) body(source.slice(at), out, ctx);
 }
 
 /** AniList markup as a list of parts (centred blocks and spoilers hold their own parts). */
@@ -492,13 +547,13 @@ export function parseAniListText(source: string): AniListPart[] {
   const out: AniListPart[] = [];
   let at = 0;
   for (const match of text.matchAll(CENTER)) {
-    if (match.index > at) body(text.slice(at, match.index), out, ctx);
+    if (match.index > at) expandContainers(text.slice(at, match.index), out, ctx);
     const inner: AniListPart[] = [];
-    body(match[1].replace(/^\n+|\n+$/g, ""), inner, ctx);
+    expandContainers(match[1].replace(/^\n+|\n+$/g, ""), inner, ctx);
     if (inner.length) out.push({ kind: "center", parts: inner });
     at = match.index + match[0].length;
   }
-  if (at < text.length) body(text.slice(at), out, ctx);
+  if (at < text.length) expandContainers(text.slice(at), out, ctx);
   return out;
 }
 
@@ -522,9 +577,9 @@ export function plainAniListText(source: string): string {
         : part.kind === "break" ? "\n"
           : part.kind === "image" ? (/\.gif(\?|$)/i.test(part.url) ? "[GIF]" : "[Image]")
             : part.kind === "video" ? `[${part.label}]`
-              : part.kind === "center" || part.kind === "quote" ? `\n${walk(part.parts)}\n`
+              : part.kind === "center" || part.kind === "right" || part.kind === "quote" ? `\n${walk(part.parts)}\n`
                 : part.kind === "rule" ? "\n"
-                  : "[Spoiler]").join("");
+                  : part.kind === "spoiler" && part.label ? `[${part.label}]` : "[Spoiler]").join("");
   return walk(parseAniListText(source)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -533,40 +588,67 @@ export function imageMarkup(url: string): string {
   return `img(${url.trim()})`;
 }
 
-function Picture({ url, width, link, inRow = false }: { url: string; width: number | null; link?: string; inRow?: boolean }) {
+const MAX_IMAGE_HEIGHT = 480;
+const HEADING_STYLES: Record<number, { fontSize: number; lineHeight: number }> = {
+  1: { fontSize: 22, lineHeight: 28 },
+  2: { fontSize: 19, lineHeight: 25 },
+  3: { fontSize: 17, lineHeight: 23 },
+  4: { fontSize: 15, lineHeight: 21 },
+  5: { fontSize: 14, lineHeight: 20 },
+  6: { fontSize: 13, lineHeight: 19 },
+};
+
+function Picture({ url, width, widthPercent, link, inRow = false, maxWidth }: { url: string; width: number | null; widthPercent?: number; link?: string; inRow?: boolean; maxWidth?: number }) {
   const { c } = useUI();
   const { width: screen } = useWindowDimensions();
-  const max = Math.min(screen - 40, 560);
+  const max = Math.max(80, Math.min(maxWidth ?? (screen - 84), 560));
   // A picture's shape is only known once it loads; remembering it means it never changes height when it comes back.
   const [ratio, setRatio] = useState(() => RATIOS.get(url) ?? 16 / 9);
-  // In a row of pictures with no size given, each takes about half the width rather than the whole line.
-  const shown = Math.min(width ?? (inRow ? Math.floor(max / 2) - 4 : max), max);
+  // Percentage widths (e.g. img50%, <img width="33%">) scale against the container so multi-column bio galleries match the web.
+  const target = widthPercent !== undefined
+    ? Math.max(24, Math.floor(max * (widthPercent / 100)) - (inRow && widthPercent < 95 ? 4 : 0))
+    : (width ?? (inRow ? Math.floor((max - 6) / 2) : max));
+  const shown = Math.min(target, max);
+  const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
-  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" autoplay priority="low"
+  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay priority="low"
     onLoad={(event) => { const { width: w, height: h } = event.source; if (w && h) { rememberRatio(url, w / h); setRatio(w / h); } }}
-    style={{ width: shown, height: shown / ratio, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
+    style={{ width: shown, maxWidth: "100%", height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
   if (!link) return image;
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { openAniListUrl(link); }} style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
+  return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { openAniListUrl(link); }} style={({ pressed }) => ({ maxWidth: "100%", opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
 }
 
-function Spoiler({ parts, style }: { parts: AniListPart[]; style?: StyleProp<TextStyle> }) {
+function Spoiler({ parts, label, style, maxWidth }: { parts: AniListPart[]; label?: string; style?: StyleProp<TextStyle>; maxWidth?: number }) {
   const { c, s } = useUI();
   const [open, setOpen] = useState(false);
-  if (open) return <AniListParts parts={parts} style={style} />;
+  if (label) {
+    return <View style={{ marginVertical: 3, gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${open ? "Hide" : "Show"} ${label}`} accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}
+        style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
+        <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{open ? "▾" : "▸"} {label}</Text>
+      </Pressable>
+      {open && <View style={{ paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: c.border }}>
+        <AniListParts parts={parts} style={style} maxWidth={maxWidth ? Math.max(80, maxWidth - 12) : undefined} />
+      </View>}
+    </View>;
+  }
+  if (open) return <AniListParts parts={parts} style={style} maxWidth={maxWidth} />;
   return <Pressable accessibilityRole="button" accessibilityLabel="Show spoiler" onPress={() => setOpen(true)} style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1, marginVertical: 2 })}>
     <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>Spoiler, tap to show</Text>
   </Pressable>;
 }
 
-function AniListParts({ parts, style, center = false }: { parts: AniListPart[]; style?: StyleProp<TextStyle>; center?: boolean }) {
+function AniListParts({ parts, style, align = "left", maxWidth }: { parts: AniListPart[]; style?: StyleProp<TextStyle>; align?: "left" | "center" | "right"; maxWidth?: number }) {
   const { c, s } = useUI();
   // Consecutive text runs share one Text so they wrap together; pictures and spoilers sit on their own, and pictures
-  // that follow one another (with only line breaks between) share a wrapping row.
+  // that follow one another (with at most a single line break between) share a wrapping row.
   const blocks: ReactNode[] = [];
   let run: ReactNode[] = [];
   let runHasContent = false;
   let gallery: Extract<AniListPart, { kind: "image" }>[] = [];
-  const textStyle = center ? [style, { textAlign: "center" as const }] : style;
+  let galleryBreaks = 0;
+  const textStyle = align === "left" ? style : [style, { textAlign: align }];
+  const justify = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
   const flushText = () => {
     // A run of nothing but line breaks or whitespace between pictures is spacing, not text.
     if (run.length && runHasContent) blocks.push(<Text key={`t${blocks.length}`} style={textStyle}>{run}</Text>);
@@ -574,23 +656,29 @@ function AniListParts({ parts, style, center = false }: { parts: AniListPart[]; 
     runHasContent = false;
   };
   const flushGallery = () => {
-    if (gallery.length === 1) blocks.push(<View key={`g${blocks.length}`} style={{ alignSelf: center ? "center" : "flex-start" }}><Picture url={gallery[0].url} width={gallery[0].width} link={gallery[0].link} /></View>);
-    else if (gallery.length > 1) blocks.push(<View key={`g${blocks.length}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 4, justifyContent: center ? "center" : "flex-start" }}>
-      {gallery.map((image, index) => <Picture key={`${image.url}${index}`} url={image.url} width={image.width} link={image.link} inRow />)}
+    if (gallery.length === 1) blocks.push(<View key={`g${blocks.length}`} style={{ alignSelf: justify, maxWidth: "100%" }}><Picture url={gallery[0].url} width={gallery[0].width} widthPercent={gallery[0].widthPercent} link={gallery[0].link} maxWidth={maxWidth} /></View>);
+    else if (gallery.length > 1) blocks.push(<View key={`g${blocks.length}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 4, justifyContent: justify, maxWidth: "100%" }}>
+      {gallery.map((image, index) => <Picture key={`${image.url}${index}`} url={image.url} width={image.width} widthPercent={image.widthPercent} link={image.link} maxWidth={maxWidth} inRow />)}
     </View>);
     gallery = [];
+    galleryBreaks = 0;
   };
   const flush = () => { flushText(); flushGallery(); };
   parts.forEach((part, index) => {
-    if (part.kind === "image") { flushText(); gallery.push(part); return; }
-    if (part.kind === "break" && gallery.length) return;
+    if (part.kind === "image") { flushText(); galleryBreaks = 0; gallery.push(part); return; }
+    if (part.kind === "break" && gallery.length) {
+      galleryBreaks += 1;
+      if (galleryBreaks >= 2) flushGallery();
+      return;
+    }
     if (part.kind === "text" && gallery.length && !part.text.trim()) return;
     flushGallery();
     if (part.kind === "text") {
       if (part.text.trim()) runHasContent = true;
       const decoration = part.underline && part.strike ? "underline line-through" : part.underline ? "underline" : part.strike ? "line-through" : undefined;
+      const headingStyle = part.heading ? (HEADING_STYLES[part.headingLevel ?? 3] ?? HEADING_STYLES[3]) : undefined;
       run.push(<Text key={index} style={[part.bold && { fontWeight: "800" }, part.italic && { fontStyle: "italic" }, decoration && { textDecorationLine: decoration },
-        part.code && { fontFamily: "monospace", backgroundColor: c.border, fontSize: 13 }, part.heading && { fontWeight: "800", fontSize: 18 }]}>{part.text}</Text>);
+        part.code && { fontFamily: "monospace", backgroundColor: c.border, fontSize: 13 }, part.heading && { fontWeight: "800", ...headingStyle }]}>{part.text}</Text>);
     }
     else if (part.kind === "link") {
       runHasContent = true;
@@ -610,16 +698,26 @@ function AniListParts({ parts, style, center = false }: { parts: AniListPart[]; 
         </View>
       );
     }
-    else if (part.kind === "quote") { flush(); blocks.push(<View key={`q${index}`} style={{ alignSelf: "stretch", borderLeftWidth: 3, borderLeftColor: c.border, paddingLeft: 10, marginVertical: 2 }}><AniListParts parts={part.parts} style={[style, { color: c.muted }]} /></View>); }
-    else if (part.kind === "center") { flush(); blocks.push(<View key={`c${index}`} style={{ alignSelf: "stretch", alignItems: "center" }}><AniListParts parts={part.parts} style={style} center /></View>); }
-    else { flush(); blocks.push(<Spoiler key={`s${index}`} parts={part.parts} style={textStyle} />); }
+    else if (part.kind === "quote") { flush(); blocks.push(<View key={`q${index}`} style={{ alignSelf: "stretch", borderLeftWidth: 3, borderLeftColor: c.border, paddingLeft: 10, marginVertical: 2 }}><AniListParts parts={part.parts} style={[style, { color: c.muted }]} maxWidth={maxWidth ? Math.max(80, maxWidth - 13) : undefined} /></View>); }
+    else if (part.kind === "center") { flush(); blocks.push(<View key={`c${index}`} style={{ alignSelf: "stretch", alignItems: "center" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="center" /></View>); }
+    else if (part.kind === "right") { flush(); blocks.push(<View key={`rt${index}`} style={{ alignSelf: "stretch", alignItems: "flex-end" }}><AniListParts parts={part.parts} style={style} maxWidth={maxWidth} align="right" /></View>); }
+    else { flush(); blocks.push(<Spoiler key={`s${index}`} parts={part.parts} label={part.label} style={textStyle} maxWidth={maxWidth} />); }
   });
   flush();
-  return <View style={{ gap: 2, alignItems: center ? "center" : "stretch" }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
+  return <View style={{ gap: 2, alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "stretch" }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
 }
 
 /** Shows AniList markup: text with links, pictures and GIFs, and tap-to-show spoilers. */
 export const AniListText = memo(function AniListText({ source, style }: { source: string; style?: StyleProp<TextStyle> }) {
   const parts = useMemo(() => parseAniListText(source), [source]);
-  return <AniListParts parts={parts} style={style} />;
+  const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
+  return <View
+    onLayout={(event) => {
+      const next = Math.floor(event.nativeEvent.layout.width);
+      if (next > 0 && next !== containerWidth) setContainerWidth(next);
+    }}
+    style={{ width: "100%" }}
+  >
+    <AniListParts parts={parts} style={style} maxWidth={containerWidth} />
+  </View>;
 });

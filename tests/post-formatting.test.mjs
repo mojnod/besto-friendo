@@ -79,7 +79,7 @@ test("markdown pictures, linked or not, and percentage widths", () => {
   const linked = plain(text.parseAniListText("[![](https://x.com/a.png)](https://y.com)"));
   assert.deepEqual(linked, [{ kind: "image", url: "https://x.com/a.png", width: null, link: "https://y.com" }]);
   const half = plain(text.parseAniListText('<img src="https://x.com/b.png" width="50%" align="left">'));
-  assert.deepEqual(half, [{ kind: "image", url: "https://x.com/b.png", width: null }]);
+  assert.deepEqual(half, [{ kind: "image", url: "https://x.com/b.png", width: null, widthPercent: 50 }]);
 });
 
 test("markdown reference comments are stripped completely", () => {
@@ -103,7 +103,7 @@ test("unquoted/src-less img tags, multiline tags, whitespace, and px/decimal wid
   assert.deepEqual(plain(text.parseAniListText("<img width=100%>")), []);
   assert.equal(text.plainAniListText("hi <img width=100%> there"), "hi  there");
   assert.deepEqual(plain(text.parseAniListText("<img width=100% src=https://x.com/a.png>")), [
-    { kind: "image", url: "https://x.com/a.png", width: null },
+    { kind: "image", url: "https://x.com/a.png", width: null, widthPercent: 100 },
   ]);
   assert.deepEqual(
     plain(text.parseAniListText("<img\n  width = 220px\n  src = https://x.com/a.png?w=1&amp;h=2\n>")),
@@ -111,7 +111,7 @@ test("unquoted/src-less img tags, multiline tags, whitespace, and px/decimal wid
   );
   assert.deepEqual(
     plain(text.parseAniListText("[ img50.5%( https://x.com/a.png ) ]( https://anilist.co/anime/1 )")),
-    [{ kind: "image", url: "https://x.com/a.png", width: null, link: "https://anilist.co/anime/1" }],
+    [{ kind: "image", url: "https://x.com/a.png", width: null, widthPercent: 50.5, link: "https://anilist.co/anime/1" }],
   );
   assert.deepEqual(
     plain(text.parseAniListText("<a href = https://anilist.co/manga/2><img width=220px src=https://x.com/b.png></a>")),
@@ -125,20 +125,20 @@ test("HTML code tags strip bare anchors and inline backticks work inside heading
 
   const headingBackticks = plain(text.parseAniListText("### `desperately trying to fix my sleep schedule to no avail`"));
   assert.deepEqual(headingBackticks, [
-    { kind: "text", text: "desperately trying to fix my sleep schedule to no avail", heading: true, code: true },
+    { kind: "text", text: "desperately trying to fix my sleep schedule to no avail", heading: true, headingLevel: 3, code: true },
   ]);
 
   const headingMixed = plain(text.parseAniListText("# <code><a>❤️</a> hi</code> **bold** [link](https://x.com)"));
   assert.deepEqual(headingMixed, [
-    { kind: "text", text: "❤️ hi", heading: true, code: true },
-    { kind: "text", text: " ", heading: true },
-    { kind: "text", text: "bold", heading: true, bold: true },
-    { kind: "text", text: " ", heading: true },
+    { kind: "text", text: "❤️ hi", heading: true, headingLevel: 1, code: true },
+    { kind: "text", text: " ", heading: true, headingLevel: 1 },
+    { kind: "text", text: "bold", heading: true, headingLevel: 1, bold: true },
+    { kind: "text", text: " ", heading: true, headingLevel: 1 },
     { kind: "link", text: "link", url: "https://x.com" },
   ]);
 
-  assert.deepEqual(plain(text.parseAniListText("<h6>six</h6>")), [{ kind: "text", text: "six", heading: true }]);
-  assert.deepEqual(plain(text.parseAniListText("###### six")), [{ kind: "text", text: "six", heading: true }]);
+  assert.deepEqual(plain(text.parseAniListText("<h6>six</h6>")), [{ kind: "text", text: "six", heading: true, headingLevel: 6 }]);
+  assert.deepEqual(plain(text.parseAniListText("###### six")), [{ kind: "text", text: "six", heading: true, headingLevel: 6 }]);
   assert.deepEqual(plain(text.parseAniListText("` padded ` `punct!`")), [
     { kind: "text", text: " padded ", code: true },
     { kind: "text", text: " " },
@@ -244,4 +244,11 @@ test("parseAniListRoute maps AniList URLs in-app and returns null for external U
   text.openAniListUrl("https://example.com/about");
   assert.deepEqual(plain(pushed), [{ pathname: "/anime/[id]", params: { id: "1535" } }]);
   assert.deepEqual(openedExternal, ["https://example.com/about"]);
+});
+
+test("details/summary collapsible sections and right-aligned blocks parse cleanly", () => {
+  const details = plain(text.parseAniListText("<details><summary>My Top 5</summary>\n**Steins;Gate**</details>"));
+  assert.deepEqual(details, [{ kind: "spoiler", label: "My Top 5", parts: [{ kind: "text", text: "Steins;Gate", bold: true }] }]);
+  const right = plain(text.parseAniListText('<p align="right">signed</p>'));
+  assert.deepEqual(right, [{ kind: "right", parts: [{ kind: "text", text: "signed" }] }]);
 });

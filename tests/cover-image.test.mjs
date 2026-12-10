@@ -60,8 +60,10 @@ function imageWorld() {
   vm.runInNewContext(transpile("src/design/image-recovery.ts"), { ...context, exports: recovery, require: (name) => name === "react" ? react : { AppState: appState, Platform: { OS: "android" } } });
   const fade = {};
   vm.runInNewContext(transpile("src/components/fade-image.tsx"), { ...context, exports: fade, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "../design/motion" ? { useReducedMotion: () => false } : {} });
+  const anilistImageUrl = {};
+  vm.runInNewContext(transpile("src/design/anilist-image-url.ts"), { ...context, Number, exports: anilistImageUrl });
   const cover = {};
-  vm.runInNewContext(transpile("src/components/cover-image.tsx"), { ...context, exports: cover, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "./fade-image" ? fade : {} });
+  vm.runInNewContext(transpile("src/components/cover-image.tsx"), { ...context, exports: cover, require: (name) => name === "react" ? react : name === "expo-image" ? { Image: "Image" } : name === "react/jsx-runtime" ? { jsx: (type, props, key) => ({ type, props, key }) } : name === "../design/image-recovery" ? recovery : name === "../design/anilist-image-url" ? anilistImageUrl : name === "./fade-image" ? fade : {} });
 
   const mountComponent = (renderElement, initialUri) => {
     const instance = { hooks: [], effects: [], cursor: 0, errors: 0, loads: 0, lastLoadEvent: null, lastErrorEvent: null, uri: initialUri };
@@ -357,4 +359,18 @@ test("a pending image that displays before its foreground batch is kept", () => 
   world.tick();
   assert.equal(posters[4].render().key, before[4].key);
   assert.notEqual(posters[5].render().key, before[5].key);
+});
+
+test("AniList CDN image URL optimizer picks smaller cover and avatar variants safely", () => {
+  const imageUrl = {};
+  vm.runInNewContext(transpile("src/design/anilist-image-url.ts"), { Number, exports: imageUrl });
+  const cover = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498-73IhOXpJZiMF.jpg";
+  assert.equal(imageUrl.optimizeAniListCoverUrl(cover, 38), "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx16498-73IhOXpJZiMF.jpg");
+  assert.equal(imageUrl.optimizeAniListCoverUrl(cover, 90), "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx16498-73IhOXpJZiMF.jpg");
+  assert.equal(imageUrl.optimizeAniListCoverUrl(cover, 190), cover);
+  assert.equal(imageUrl.optimizeAniListCoverUrl("https://example.com/a.jpg", 40), "https://example.com/a.jpg");
+
+  const avatar = "https://s4.anilist.co/file/anilistcdn/user/avatar/large/b8103741-abc.png";
+  assert.equal(imageUrl.optimizeAniListAvatarUrl(avatar, 40), "https://s4.anilist.co/file/anilistcdn/user/avatar/medium/b8103741-abc.png");
+  assert.equal(imageUrl.optimizeAniListAvatarUrl(avatar, 84), avatar);
 });
