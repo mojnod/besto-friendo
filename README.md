@@ -4,6 +4,17 @@
 
 There is no Besto Friendo server. Nothing costs money to keep running, and there are no Besto Friendo accounts: you sign in with AniList.
 
+## Closed Beta & Community
+
+Besto Friendo is currently in Android closed beta:
+
+1. Join the [Google Group](https://groups.google.com/g/bestofriendo).
+2. Opt in on [Google Play Testing](https://play.google.com/apps/testing/com.bestofriendo.app).
+3. Install from [Google Play](https://play.google.com/store/apps/details?id=com.bestofriendo.app).
+
+- Website: [bestofriendo.com](https://bestofriendo.com)
+- Discord: [Join the Discord](https://discord.gg/v4PjpxPG97)
+
 ## What it does
 
 - **Library for anime and manga**, synced both ways with your AniList lists: status, progress, score, rewatches/rereads, dates, favourites.
@@ -110,6 +121,6 @@ Issues and pull requests are welcome. Keep it free to run: no feature may need a
 
 Besto Friendo's source code is licensed under the **GNU General Public License Version 3.0 (GPL-3.0)**; see [LICENSE](LICENSE).
 
-Please note that the **Besto Friendo** name, app icons, logos, wordmarks, and **Besto Type character artwork** (`assets/brand/`, `assets/besto-type/`, `website/img/`) are **All Rights Reserved** and excluded from the GPL v3.0 grant. See [ASSETS-LICENSE.md](ASSETS-LICENSE.md) for full details and rebranding requirements for forks and redistributions.
+Please note that the **Besto Friendo** name, app icons, logos, wordmarks, and **Besto Type character artwork** (`assets/brand/`, `assets/app-icons/`, `assets/besto-type/`, `website/img/`) are **All Rights Reserved** and excluded from the GPL v3.0 grant. See [ASSETS-LICENSE.md](ASSETS-LICENSE.md) for full details and rebranding requirements for forks and redistributions.
 
 Besto Friendo is not affiliated with AniList.
