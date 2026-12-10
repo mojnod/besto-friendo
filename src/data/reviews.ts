@@ -1,6 +1,5 @@
 import { invalidateFeeds } from "./feed-cache";
 import { gql, mutate } from "./anilist/client";
-import { fetchOwnEntry, saveEntry } from "./anilist/library";
 import { mapReview, type AnimeReview } from "./anime-community";
 
 /**
@@ -12,18 +11,6 @@ export const NOTE_MAX_LENGTH = 2000;
 export const REVIEW_SUMMARY_MIN = 20;
 export const REVIEW_SUMMARY_MAX = 120;
 export const REVIEW_BODY_MIN = 2200;
-
-export async function loadMyNote(mediaId: number): Promise<string> {
-  const entry = await fetchOwnEntry(mediaId);
-  return entry?.entry?.notes ?? "";
-}
-
-export async function saveMyNote(mediaId: number, note: string): Promise<void> {
-  const text = note.trim();
-  if (text.length > NOTE_MAX_LENGTH) throw new Error(`Notes can be up to ${NOTE_MAX_LENGTH.toLocaleString()} characters.`);
-  await saveEntry(mediaId, { notes: text || null });
-  invalidateFeeds();
-}
 
 export type ReviewDraft = { summary: string; body: string; score: number; private: boolean };
 
@@ -45,6 +32,7 @@ export async function loadMyReview(userId: string, mediaId: number): Promise<Ani
   const data = await gql<{ Page: { reviews: Parameters<typeof mapReview>[0][] } }>(
     `query ($userId: Int, $mediaId: Int) { Page(perPage: 1) { reviews(userId: $userId, mediaId: $mediaId) { ${REVIEW_FIELDS} } } }`,
     { userId: Number(userId), mediaId },
+    { cacheTags: ["reviews"] },
   );
   const row = data.Page.reviews[0];
   return row ? mapReview(row) : null;
@@ -59,12 +47,13 @@ export async function saveMyReview(mediaId: number, draft: ReviewDraft, reviewId
       SaveReview(id: $id, mediaId: $mediaId, summary: $summary, body: $body, score: $score, private: $private) { ${REVIEW_FIELDS} }
     }`,
     { id: reviewId ? Number(reviewId) : undefined, mediaId, summary: draft.summary.trim(), body: draft.body.trim(), score: Math.round(draft.score * 10), private: draft.private },
+    { invalidate: ["reviews", "profile"] },
   );
   invalidateFeeds();
   return mapReview(data.SaveReview);
 }
 
 export async function deleteMyReview(reviewId: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteReview(id: $id) { deleted } }`, { id: Number(reviewId) });
+  await mutate(`mutation ($id: Int) { DeleteReview(id: $id) { deleted } }`, { id: Number(reviewId) }, { invalidate: ["reviews", "profile"] });
   invalidateFeeds();
 }

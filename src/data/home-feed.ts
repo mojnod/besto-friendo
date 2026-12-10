@@ -1,10 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { auth } from "./auth";
 import { matchesAnimeFormat, type Anime } from "./anime";
-import { getCachedQuickLogLibrary, loadQuickLogEntry, loadQuickLogLibrary, saveQuickLogEntry, type QuickLogEntry } from "./quick-log";
+import { getCachedQuickLogLibrary, getFreshQuickLogEntry, loadQuickLogEntry, loadQuickLogLibrary, saveQuickLogEntry, type QuickLogEntry } from "./quick-log";
 import { fetchCatalogRows } from "./catalog-api";
 import { readSavedCatalog, CATALOG_MAX_AGE_MS } from "./catalog-cache";
 import { readDeviceCache, writeDeviceCache } from "./device-cache";
+import { createKeyedCache, type KeyedCache } from "./keyed-cache";
 import { markRecommendationsStale, readRecommendationsEntry, recommendationsFresh, recommendationsRevision, writeRecommendationsEntry } from "./recommendation-cache";
 import { sortAiringOptions, upcomingLabel } from "./airing-options";
 import { gql } from "./anilist/client";
@@ -79,31 +80,26 @@ export async function readCachedFollowedAiring(): Promise<AiringStory[] | null> 
   return Array.isArray(stored) ? stored.map((story) => ({ ...story, sortAt: story.sortAt ?? Infinity })) : null;
 }
 
-const RELEASING_BY_IDS = `query ($ids: [Int], $page: Int) { Page(page: $page, perPage: 50) { media(id_in: $ids, status_in: [RELEASING, NOT_YET_RELEASED]) { ${MEDIA_CARD} } } }`;
-
 /** Shows on your watching and planning lists that are airing or about to, with the latest and next episodes. */
 export async function fetchFollowedAiring(): Promise<AiringStory[]> {
   const userId = await signedInUser();
   if (!userId) return [];
-  const followed = (await library(userId)).filter((anime) => anime.kind !== "manga" && (anime.status === "watching" || anime.status === "planned") && (anime.airing || anime.unreleased));
-  if (!followed.length) { writeDeviceCache(scheduleCacheKey(userId), []); return []; }
-  const ids = followed.map((anime) => anime.id);
-  const pages = await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
-    gql<{ Page: { media: MediaRow[] } }>(RELEASING_BY_IDS, { ids: ids.slice(index * 50, index * 50 + 50), page: 1 })));
-  const titles = rememberMedia(pages.flatMap((page) => page.Page.media));
+  // The library's media fragment already includes release status and the next episode.
+  const titles = (await library(userId)).filter((anime) => anime.kind !== "manga" && (anime.status === "watching" || anime.status === "planned") && (anime.airing || anime.unreleased));
   const now = Date.now();
   const stories = titles.flatMap((anime): AiringStory[] => {
     const next = anime.nextEpisode;
-    const nextAt = next ? new Date(next.airingAt * 1000).toISOString() : null;
+    const nextAiring = next && next.airingAt * 1000 > now;
+    const nextAt = nextAiring ? new Date(next.airingAt * 1000).toISOString() : null;
     const common = { id: anime.id, title: anime.title, cover: anime.cover };
     const out: AiringStory[] = [];
-    const aired = next ? next.episode - 1 : anime.airing ? anime.episodes || null : null;
+    const aired = next ? next.episode - Number(nextAiring) : anime.airing ? anime.episodes || null : null;
     if (aired && aired > 0) {
       // AniList gives the next airing time; the last one was most likely a week before it.
-      const airedAt = Math.min(now, next ? next.airingAt * 1000 - 7 * 86_400_000 : now - 86_400_000);
+      const airedAt = next ? Math.min(now, next.airingAt * 1000 - (nextAiring ? 7 * 86_400_000 : 0)) : now - 86_400_000;
       out.push({ ...common, key: `${anime.id}:aired:${aired}`, kind: "aired", episode: aired, nextAt: null, highlight: true, sortAt: airedAt });
     }
-    if (next || anime.unreleased) out.push({
+    if (nextAiring || (!next && anime.unreleased)) out.push({
       ...common, key: `${anime.id}:upcoming:${next?.episode ?? 1}`, kind: "upcoming", episode: next?.episode ?? 1, nextAt,
       highlight: Boolean(next && next.airingAt * 1000 - now <= 86_400_000), sortAt: next ? next.airingAt * 1000 : Infinity,
     });
@@ -175,15 +171,23 @@ async function readDismissed(userId: string): Promise<number[]> {
     return Array.isArray(parsed) ? parsed.filter((id): id is number => Number.isInteger(id)) : [];
   } catch { return []; }
 }
-async function writeDismissed(userId: string, ids: number[]) {
-  await AsyncStorage.setItem(dismissedKey(userId), JSON.stringify(ids.slice(-500))).catch(() => undefined);
+const dismissalWrites = new Map<string, Promise<void>>();
+async function updateDismissed(userId: string, change: (ids: number[]) => number[]) {
+  const write = (dismissalWrites.get(userId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    const ids = change(await readDismissed(userId));
+    await AsyncStorage.setItem(dismissedKey(userId), JSON.stringify(ids.slice(-500)));
+  });
+  dismissalWrites.set(userId, write);
+  try { await write; }
+  finally { if (dismissalWrites.get(userId) === write) dismissalWrites.delete(userId); }
 }
 
 export async function readCachedHomeRecommendations(): Promise<HomeRecommendation[] | null> {
   const userId = await signedInUser();
   if (!userId) return null;
-  const entry = await readRecommendationsEntry(userId);
-  return entry ? shuffleRecommendations(entry.items, recommendationSeed(entry.seed)) : null;
+  const [entry, dismissed] = await Promise.all([readRecommendationsEntry(userId), readDismissed(userId)]);
+  const hidden = new Set(dismissed);
+  return entry ? shuffleRecommendations(entry.items.filter(({ anime }) => !hidden.has(anime.id)), recommendationSeed(entry.seed)) : null;
 }
 
 const recommendationRequests = new Map<string, { revision: number; request: Promise<HomeRecommendation[]> }>();
@@ -204,7 +208,9 @@ export async function fetchHomeRecommendations(options: { force?: boolean; reshu
   const requestKey = JSON.stringify([userId, Boolean(options.reshuffle)]);
   const running = recommendationRequests.get(requestKey);
   if (running?.revision === revision) return filterPicks(await running.request, options.filters);
-  const request = loadHomeRecommendations(userId, revision, options.reshuffle).finally(() => { recommendationRequests.delete(requestKey); });
+  const request = loadHomeRecommendations(userId, revision, options.reshuffle).finally(() => {
+    if (recommendationRequests.get(requestKey)?.request === request) recommendationRequests.delete(requestKey);
+  });
   recommendationRequests.set(requestKey, { revision, request });
   return filterPicks(await request, options.filters);
 }
@@ -216,14 +222,77 @@ function filterPicks(items: HomeRecommendation[], filters?: RecommendationFilter
 }
 
 type RecommendationRow = { id: number; recommendations?: { nodes: ({ rating?: number | null; mediaRecommendation?: MediaRow | null } | null)[] } | null };
-const RECS_FOR = `query ($ids: [Int]) { Page(perPage: 6) { media(id_in: $ids) { id recommendations(sort: RATING_DESC, perPage: 8) { nodes { rating mediaRecommendation { ${MEDIA_TASTE} } } } } } }`;
+const SEED_REC_FRESH_MS = 7 * 24 * 60 * 60_000;
+let seedRecsCache: KeyedCache<RecommendationRow> | null = null;
+function getSeedRecsCache() {
+  return (seedRecsCache ??= createKeyedCache<RecommendationRow>({
+    name: "seed-recs",
+    version: 1,
+    ttlMs: SEED_REC_FRESH_MS,
+    maxEntries: 60,
+    persist: true,
+  }));
+}
+const REC_FIELDS = `id recommendations(sort: RATING_DESC, perPage: 8) { nodes { rating mediaRecommendation { ${MEDIA_TASTE} } } }`;
+
+async function fetchSeedRecommendations(seedIds: number[]): Promise<RecommendationRow[]> {
+  const unique = [...new Set(seedIds)];
+  if (!unique.length) return [];
+  const cache = getSeedRecsCache();
+  const entries = await Promise.all(unique.map((id) => cache.read(String(id)).catch(() => null)));
+  const rows: RecommendationRow[] = [];
+  const staleById = new Map<number, RecommendationRow>();
+  const missing: number[] = [];
+  unique.forEach((id, index) => {
+    const entry = entries[index];
+    if (entry && cache.isFresh(entry)) rows.push(entry.value);
+    else {
+      missing.push(id);
+      if (entry) staleById.set(id, entry.value);
+    }
+  });
+  if (!missing.length) return rows;
+  const chunks: number[][] = [];
+  for (let i = 0; i < missing.length; i += 6) chunks.push(missing.slice(i, i + 6));
+  const varDecls = chunks.map((_, index) => `$c${index}: [Int]`).join(", ");
+  const selections = chunks.map((_, index) => `c${index}: Page(perPage: 6) { media(id_in: $c${index}) { ${REC_FIELDS} } }`).join("\n  ");
+  const query = `query (${varDecls}) {\n  ${selections}\n}`;
+  const variables = Object.fromEntries(chunks.map((chunk, index) => [`c${index}`, chunk]));
+  const startedAt = Date.now();
+  const data = await gql<Record<string, { media: RecommendationRow[] } | null | undefined>>(
+    query,
+    variables,
+    { auth: false, priority: "background", cacheTags: [] },
+  ).catch(() => null);
+  if (!data) {
+    for (const id of missing) {
+      const stale = staleById.get(id);
+      if (stale) rows.push(stale);
+    }
+    return rows;
+  }
+  const returned = new Map<number, RecommendationRow>();
+  for (const page of Object.values(data)) {
+    for (const row of page?.media ?? []) returned.set(row.id, row);
+  }
+  for (const id of missing) {
+    const row = returned.get(id) ?? { id, recommendations: { nodes: [] } };
+    cache.write(String(id), row, startedAt);
+    rows.push(row);
+  }
+  return rows;
+}
 
 /**
  * Popular manga, the manga side's equivalent of the anime catalog: the pool manga picks are ranked from when a
- * member's manga list is too short to have community recommendations of its own. Two requests, kept on the phone
+ * member's manga list is too short to have community recommendations of its own. Kept on the phone
  * for a day, so it costs nothing on most visits.
  */
-const MANGA_POOL_QUERY = `query ($page: Int) { Page(page: $page, perPage: 50) { media(type: MANGA, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_TASTE} } } }`;
+const MANGA_POOL_FIELDS = `media(type: MANGA, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_TASTE} }`;
+const MANGA_POOL_QUERY = `query {
+  p1: Page(page: 1, perPage: 50) { ${MANGA_POOL_FIELDS} }
+  p2: Page(page: 2, perPage: 50) { ${MANGA_POOL_FIELDS} }
+}`;
 const MANGA_POOL_KEY = "manga-pool:v1";
 const MANGA_POOL_FRESH_MS = 24 * 60 * 60 * 1000;
 
@@ -231,8 +300,12 @@ async function fetchMangaPool(): Promise<Anime[]> {
   const saved = await readDeviceCache<{ at: number; rows: Anime[] }>(MANGA_POOL_KEY).catch(() => null);
   if (saved && Array.isArray(saved.rows) && saved.rows.length && Date.now() - saved.at < MANGA_POOL_FRESH_MS) return saved.rows;
   try {
-    const pages = await Promise.all([1, 2].map((page) => gql<{ Page: { media: MediaRow[] } }>(MANGA_POOL_QUERY, { page }, { auth: false })));
-    const rows = rememberMedia(pages.flatMap((page) => page.Page.media).filter((media) => !media.isAdult));
+    const data = await gql<{ p1?: { media: MediaRow[] } | null; p2?: { media: MediaRow[] } | null }>(
+      MANGA_POOL_QUERY,
+      {},
+      { auth: false, priority: "background", cacheTags: [] },
+    );
+    const rows = rememberMedia([...(data.p1?.media ?? []), ...(data.p2?.media ?? [])].filter((media) => !media.isAdult));
     if (rows.length) writeDeviceCache(MANGA_POOL_KEY, { at: Date.now(), rows });
     return rows;
   } catch {
@@ -275,10 +348,9 @@ async function loadHomeRecommendations(userId: string, revision: number, reshuff
     .slice(0, limit);
   const likedAnime = likedOf(false, 12);
   const likedManga = likedOf(true, 6);
-  const chunks = [likedAnime.slice(0, 6), likedAnime.slice(6, 12), likedManga].filter((chunk) => chunk.length);
-  const pages = await Promise.all(chunks.map((chunk) => gql<{ Page: { media: RecommendationRow[] } }>(RECS_FOR, { ids: chunk.map((anime) => anime.id) }).catch(() => null)));
+  const seedRows = await fetchSeedRecommendations([...likedAnime, ...likedManga].map((anime) => anime.id));
   const bySource = new Map<number, RecommendationCandidate & { title: Anime }>();
-  for (const row of pages.flatMap((page) => page?.Page.media ?? [])) {
+  for (const row of seedRows) {
     for (const node of row.recommendations?.nodes ?? []) {
       const media = node?.mediaRecommendation;
       if (!media || media.isAdult) continue;
@@ -319,7 +391,7 @@ async function loadHomeRecommendations(userId: string, revision: number, reshuff
     const confidence = pick.predicted == null ? "exploratory" as const : pick.predicted >= 8 ? "strong" as const : pick.predicted >= 7 ? "good" as const : "exploratory" as const;
     return [{ anime, reason: reasons[0], reasons, confidence, personalized: true, predicted: pick.predicted }];
   });
-  writeRecommendationsEntry(userId, items, recommendationsRevision(userId) === revision ? Date.now() : 0, seed);
+  if (recommendationsRevision(userId) === revision) writeRecommendationsEntry(userId, items, Date.now(), seed);
   return shuffleRecommendations(items, seed);
 }
 
@@ -327,11 +399,11 @@ export async function applyRecommendationAction(item: HomeRecommendation, action
   const userId = await signedInUser();
   if (!userId) throw new Error("Sign in with AniList to save recommendations.");
   if (action === "remove") {
-    await writeDismissed(userId, [...new Set([...await readDismissed(userId), item.anime.id])]);
+    await updateDismissed(userId, (ids) => [...new Set([...ids, item.anime.id])]);
     await markRecommendationsStale(userId, item.anime.id);
     return null;
   }
-  const previous = await loadQuickLogEntry(userId, item.anime.id);
+  const previous = getFreshQuickLogEntry(userId, item.anime.id) ?? await loadQuickLogEntry(userId, item.anime.id);
   const next = { ...previous, status: action === "watched" ? "completed" as const : "plan" as const,
     episodes: action === "watched" ? Math.max(previous.episodes, item.anime.episodes) : previous.episodes };
   await saveQuickLogEntry(userId, item.anime.id, previous, next, Boolean(item.anime.airing), item.anime.episodes);
@@ -343,14 +415,14 @@ export async function undoRecommendationAction(item: HomeRecommendation, action:
   if (!previous) throw new Error("This recommendation action can no longer be undone.");
   const userId = await signedInUser();
   if (!userId) throw new Error("Sign in with AniList to undo this.");
-  const current = await loadQuickLogEntry(userId, item.anime.id);
+  const current = getFreshQuickLogEntry(userId, item.anime.id) ?? await loadQuickLogEntry(userId, item.anime.id);
   await saveQuickLogEntry(userId, item.anime.id, current, { ...current, status: previous.status, episodes: previous.episodes }, Boolean(item.anime.airing), item.anime.episodes);
 }
 
 export async function undoRecommendationRemoval(mediaId: number) {
   const userId = await signedInUser();
   if (!userId) throw new Error("Sign in with AniList to restore recommendations.");
-  await writeDismissed(userId, (await readDismissed(userId)).filter((id) => id !== mediaId));
+  await updateDismissed(userId, (ids) => ids.filter((id) => id !== mediaId));
   await markRecommendationsStale(userId);
 }
 
@@ -385,24 +457,62 @@ export async function fetchSeasonalAnime(date = new Date()): Promise<Anime[]> {
   return fetchSeasonalAnimeFor(season, year);
 }
 
-const seasonalCache = new Map<string, { at: number; items: Anime[] }>();
-const SEASONAL_CACHE_MS = 10 * 60_000;
-const SEASON_QUERY = `query ($season: MediaSeason, $year: Int, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } media(season: $season, seasonYear: $year, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_TASTE} } } }`;
+const PAST_SEASON_FRESH_MS = 30 * 24 * 60 * 60_000;
+const CURRENT_SEASON_FRESH_MS = 2 * 60 * 60_000;
+const SEASON_INDEX = ["winter", "spring", "summer", "fall"] as const;
+const seasonOrdinal = (season: Anime["season"], year: number) =>
+  year * 4 + Math.max(0, SEASON_INDEX.indexOf(String(season).toLowerCase() as (typeof SEASON_INDEX)[number]));
+let seasonalCache: KeyedCache<Anime[]> | null = null;
+function getSeasonalCache() {
+  return (seasonalCache ??= createKeyedCache<Anime[]>({
+    name: "seasonal-anime",
+    version: 1,
+    ttlMs: PAST_SEASON_FRESH_MS,
+    maxEntries: 16,
+    persist: true,
+  }));
+}
+const SEASON_FIELDS = `media(season: $season, seasonYear: $year, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_TASTE} }`;
+const SEASON_QUERY = `query ($season: MediaSeason, $year: Int) {
+  p1: Page(page: 1, perPage: 50) { ${SEASON_FIELDS} }
+  p2: Page(page: 2, perPage: 50) { ${SEASON_FIELDS} }
+  p3: Page(page: 3, perPage: 50) { ${SEASON_FIELDS} }
+}`;
 
 /** A season's anime on AniList, most popular first (up to 150). */
 export async function fetchSeasonalAnimeFor(season: Anime["season"], year: number, force = false): Promise<Anime[]> {
+  const cache = getSeasonalCache();
   const cacheKey = `${season} ${year}`;
-  const cached = seasonalCache.get(cacheKey);
-  if (!force && cached && Date.now() - cached.at < SEASONAL_CACHE_MS) return cached.items;
-  const rows: MediaRow[] = [];
-  for (let page = 1; page <= 3; page++) {
-    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; media: MediaRow[] } }>(SEASON_QUERY, { season: String(season).toUpperCase(), year, page });
-    rows.push(...data.Page.media);
-    if (!data.Page.pageInfo.hasNextPage) break;
+  const current = currentAnimeSeason();
+  const freshMs = seasonOrdinal(season, year) < seasonOrdinal(current.season, current.year) ? PAST_SEASON_FRESH_MS : CURRENT_SEASON_FRESH_MS;
+  const saved = await cache.read(cacheKey).catch(() => null);
+  const now = Date.now();
+  if (!force && saved && saved.at > 0 && saved.at > cache.invalidatedAt() && now - saved.at < freshMs) {
+    rememberMedia(saved.value);
+    return saved.value;
   }
-  const items = rememberMedia(rows).filter((anime) => anime.cover);
-  seasonalCache.set(cacheKey, { at: Date.now(), items });
-  return items;
+  const fetchSeason = async () => {
+    const data = await gql<Record<"p1" | "p2" | "p3", { media: MediaRow[] } | null | undefined>>(
+      SEASON_QUERY,
+      { season: String(season).toUpperCase(), year },
+      { auth: false, cacheMs: force ? 0 : undefined, cacheTags: [] },
+    );
+    const rows = [...(data.p1?.media ?? []), ...(data.p2?.media ?? []), ...(data.p3?.media ?? [])];
+    return rememberMedia(rows).filter((anime) => anime.cover);
+  };
+  try {
+    if (!force) return await cache.load(cacheKey, fetchSeason);
+    const startedAt = Date.now();
+    const items = await fetchSeason();
+    cache.write(cacheKey, items, startedAt);
+    return items;
+  } catch (cause) {
+    if (!force && saved) {
+      rememberMedia(saved.value);
+      return saved.value;
+    }
+    throw cause;
+  }
 }
 
 // --- follow airing shows ------------------------------------------------------------------------------------------
@@ -424,28 +534,36 @@ export function airingCountdown(nextAt: string | null, now: number): string {
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-const STATUS_QUERY = `query ($status: MediaStatus, $page: Int) { Page(page: $page, perPage: 50) { media(status: $status, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_CARD} } } }`;
+const AIRING_OPTIONS_QUERY = `query {
+  releasing1: Page(page: 1, perPage: 50) { media(status: RELEASING, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_CARD} } }
+  releasing2: Page(page: 2, perPage: 50) { media(status: RELEASING, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_CARD} } }
+  upcoming: Page(page: 1, perPage: 50) { media(status: NOT_YET_RELEASED, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_CARD} } }
+}`;
 
 /** Every popular title airing now, the most popular announced ones, and which of them the member follows. */
 export async function fetchAiringOptions(): Promise<{ shows: AiringOption[]; upcoming: UpcomingOption[]; followed: Map<number, FollowState> }> {
   const userId = await signedInUser();
-  const [airingA, airingB, coming, titles] = await Promise.all([
-    gql<{ Page: { media: MediaRow[] } }>(STATUS_QUERY, { status: "RELEASING", page: 1 }),
-    gql<{ Page: { media: MediaRow[] } }>(STATUS_QUERY, { status: "RELEASING", page: 2 }),
-    gql<{ Page: { media: MediaRow[] } }>(STATUS_QUERY, { status: "NOT_YET_RELEASED", page: 1 }),
+  const [data, titles] = await Promise.all([
+    gql<{ releasing1?: { media: MediaRow[] } | null; releasing2?: { media: MediaRow[] } | null; upcoming?: { media: MediaRow[] } | null }>(
+      AIRING_OPTIONS_QUERY,
+      {},
+      { auth: false, cacheTags: [] },
+    ),
     userId ? library(userId) : Promise.resolve([] as Anime[]),
   ]);
   const now = Date.now();
-  const candidates = [...airingA.Page.media, ...airingB.Page.media].map((row) => {
+  const releasingRows = [...(data.releasing1?.media ?? []), ...(data.releasing2?.media ?? [])];
+  const upcomingRows = data.upcoming?.media ?? [];
+  const candidates = releasingRows.map((row) => {
     const anime = mediaToAnime(row);
     const next = row.nextAiringEpisode;
     const nextAt = next && next.airingAt * 1000 > now ? new Date(next.airingAt * 1000).toISOString() : null;
     const option: AiringOption = { id: anime.id, title: anime.title, cover: anime.cover, episodes: anime.episodes, nextEpisode: next?.episode ?? null, nextAt };
     return { option, nextAt, members: anime.popularity ?? 0 };
   });
-  rememberMedia([...airingA.Page.media, ...airingB.Page.media, ...coming.Page.media]);
+  rememberMedia([...releasingRows, ...upcomingRows]);
   const shows = sortAiringOptions(candidates).slice(0, 60).map((item) => item.option);
-  const upcoming: UpcomingOption[] = coming.Page.media.map((row) => {
+  const upcoming: UpcomingOption[] = upcomingRows.map((row) => {
     const anime = mediaToAnime(row);
     return { id: anime.id, title: anime.title, cover: anime.cover, episodes: anime.episodes, when: upcomingLabel(fuzzyToIso(row.startDate ?? null), row.season ?? null, row.seasonYear ?? row.startDate?.year ?? null, now) };
   });

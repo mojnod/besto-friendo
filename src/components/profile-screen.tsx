@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Linking, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import Reanimated from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
@@ -24,6 +24,7 @@ import { useNoticeActions } from "../data/app-data";
 import { AniListText } from "./anilist-text";
 import { BestoTypeCard, TypeRadar, familyColor } from "./besto-type-card";
 import { ProfileLibrary } from "./profile-library";
+import { ProfileShareModal } from "./profile-share-card";
 import { ProfileDiary } from "./profile-diary";
 import { ProfileStatsTab } from "./profile-anilist-stats";
 import { CoverImage } from "./cover-image";
@@ -76,7 +77,7 @@ function useLibrary(userId: string | null, own: boolean, refreshKey = 0) {
       if (saved && !held) setState({ userId, items: saved, loading: false, error: "" });
       if (saved && !force && libraryIsFresh(userId, PROFILE_LIBRARY_FRESH_MS)) return;
       try {
-        const items = await loadQuickLogLibrary(userId, { persist: own });
+        const items = await loadQuickLogLibrary(userId, { persist: own, force });
         if (active) setState({ userId, items, loading: false, error: "" });
       } catch (cause) {
         if (active) setState((current) => ({ ...current, loading: false, error: current.items.length ? "" : messageOf(cause, "This list could not be loaded. It may be private.") }));
@@ -102,6 +103,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   const [followBusy, setFollowBusy] = useState(false);
   const [peopleSheet, setPeopleSheet] = useState<"Followers" | "Following" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sharingProfileId, setSharingProfileId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const blockedVersion = useBlockedUsers();
   const scrollRef = useRef<ScrollView>(null);
@@ -125,8 +127,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
       setProfileState(next ? "ready" : "missing");
     } catch { setProfileState((current) => current === "ready" ? current : "error"); }
   }, [userId]);
-  useEffect(() => { void loadProfile(); }, [loadProfile]);
-  useFocusEffect(useCallback(() => { if (own) void loadProfile(); }, [own, loadProfile]));
+  useFocusEffect(useCallback(() => { void loadProfile(); }, [loadProfile]));
 
   const compatibility = useMemo(() => {
     if (own || !viewerId || !myLibrary.items.length || !library.items.length) return null;
@@ -168,7 +169,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
       {profile?.banner && <FadeImage source={{ uri: profile.banner }} contentFit="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} accessibilityIgnoresInvertColors />}
       <LinearGradient pointerEvents="none" colors={[withAlpha(c.background, 0), withAlpha(c.background, 0.95)]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 80 }} />
       {!routeId && <View style={{ position: "absolute", top: insets.top + 6, right: 12, flexDirection: "row", gap: 8 }}>
-        {profile && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile" onPress={() => void Share.share({ message: profile.siteUrl })} style={roundButton(c)}><Icon name="share-social-outline" size={20} color="#FFFFFF" /></Pressable>}
+        {profile?.id === userId && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={() => setSharingProfileId(profile.id)} style={roundButton(c)}><Icon name="share-social-outline" size={20} color="#FFFFFF" /></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={() => router.push("/settings")} style={roundButton(c)}><Icon name="settings-outline" size={20} color="#FFFFFF" /></Pressable>
       </View>}
     </View>
@@ -237,7 +238,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     {compatibility && <CompatibilitySheet visible={compareOpen} onClose={() => setCompareOpen(false)} name={name} compatibility={compatibility} theirLibrary={library.items} myBesto={myBesto ?? null} theirBesto={besto ?? null} width={width} />}
     {profile && !own && <ActionSheet visible={menuOpen} title={name} onClose={() => setMenuOpen(false)} items={[
       { label: "Open on AniList", icon: "open-outline", onPress: () => { void Linking.openURL(profile.siteUrl).catch(() => undefined); } },
-      { label: "Share Profile", icon: "share-social-outline", onPress: () => { void Share.share({ message: profile.siteUrl }); } },
+      { label: "Share Profile", icon: "share-social-outline", onPress: () => setSharingProfileId(profile.id) },
       { label: "Report on AniList", icon: "flag-outline", onPress: () => reportOnAniList(profile.siteUrl, "member") },
       ...(viewerId ? [{ label: hidden ? `Show ${name}` : `Hide ${name}`, icon: "eye-off-outline" as const, destructive: !hidden, onPress: () => {
         if (hidden) { void unblockUser(userId); return; }
@@ -247,6 +248,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
         ]);
       } }] : []),
     ]} />}
+    {profile?.id === userId && <ProfileShareModal visible={sharingProfileId === userId} profile={profile} besto={besto} onClose={() => setSharingProfileId(null)} />}
   </View>;
 }
 

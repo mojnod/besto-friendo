@@ -15,6 +15,7 @@ export function loadModule(file, requires = {}) {
 export const reactMock = {
   useState: (init) => [typeof init === "function" ? init() : init, () => undefined],
   useMemo: (fn) => fn(),
+  memo: (fn) => fn,
   useCallback: (fn) => fn,
   useEffect: () => undefined,
   useRef: (value) => ({ current: value }),
@@ -59,4 +60,5 @@ export const chromeBlurMock = {
   ChromeBlurTarget: "ChromeBlurTarget",
   ChromeBlurProvider: "ChromeBlurProvider",
   useChromeGlass: () => false,
+  setChromeBlurPaused: () => {},
 };

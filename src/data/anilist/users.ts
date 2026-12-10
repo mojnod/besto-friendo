@@ -48,8 +48,7 @@ type UserRow = {
   } | null;
 };
 
-const PROFILE_QUERY = `query ($id: Int, $name: String) {
-  User(id: $id, name: $name) {
+const PROFILE_FIELDS = `
     id name about(asHtml: false) avatar { large } bannerImage siteUrl createdAt isFollowing isFollower isFollowRequested donatorTier donatorBadge
     statistics { anime { count episodesWatched minutesWatched meanScore } manga { count chaptersRead volumesRead meanScore } }
     favourites {
@@ -59,15 +58,18 @@ const PROFILE_QUERY = `query ($id: Int, $name: String) {
       staff(perPage: 25) { nodes { id name { full } image { large } primaryOccupations siteUrl } }
       studios(perPage: 25) { nodes { id name siteUrl } }
     }
-  }
-}`;
+`;
 
-const COUNTS_QUERY = `query ($id: Int!) {
+const COUNT_FIELDS = `
   followers: Page(perPage: 1) { pageInfo { total } followers(userId: $id) { id } }
   following: Page(perPage: 1) { pageInfo { total } following(userId: $id) { id } }
-}`;
+`;
+const PROFILE_BY_ID = `query ($id: Int!) { User(id: $id) { ${PROFILE_FIELDS} } ${COUNT_FIELDS} }`;
+const PROFILE_BY_NAME = `query ($name: String!) { User(name: $name) { ${PROFILE_FIELDS} } }`;
+const COUNTS_QUERY = `query ($id: Int!) { ${COUNT_FIELDS} }`;
+type CountsRow = Partial<Record<"followers" | "following", { pageInfo: { total: number | null } } | null>>;
 
-const PROFILE_FRESH_MS = 2 * 60_000;
+const PROFILE_FRESH_MS = 15 * 60_000;
 /**
  * Profiles from earlier visits, kept on the device too, so a profile opens with its header, counts and favourites
  * on screen while AniList is asked again. By id; `byName` remembers which id a name led to (memory only).
@@ -90,16 +92,18 @@ export async function fetchUserProfile(idOrName: string, options: { byName?: boo
   const cached = profiles.peek(options.byName ? byName.get(idOrName) ?? "" : idOrName);
   if (!options.force && cached && profiles.isFresh(cached)) return cached.value;
   const startedAt = Date.now();
-  let row: UserRow | null;
+  let data: CountsRow & { User: UserRow | null };
+  const requestOptions = { cacheMs: options.force ? 0 : undefined, cacheTags: ["profile"] as const };
   try {
-    const data = await gql<{ User: UserRow | null }>(PROFILE_QUERY, options.byName ? { name: idOrName } : { id: Number(idOrName) });
-    row = data.User;
+    data = await gql<CountsRow & { User: UserRow | null }>(options.byName ? PROFILE_BY_NAME : PROFILE_BY_ID,
+      options.byName ? { name: idOrName } : { id: Number(idOrName) }, requestOptions);
   } catch (cause) {
     if (cause instanceof Error && /not found/i.test(cause.message)) return null;
     throw cause;
   }
+  const row = data.User;
   if (!row) return null;
-  const counts = await gql<{ followers: { pageInfo: { total: number | null } }; following: { pageInfo: { total: number | null } } }>(COUNTS_QUERY, { id: row.id }).catch(() => null);
+  const counts = options.byName ? await gql<CountsRow>(COUNTS_QUERY, { id: row.id }, requestOptions).catch(() => null) : data;
   const media = (nodes: (MediaRow | null)[] | undefined) => rememberMedia((nodes ?? []).filter((node): node is MediaRow => Boolean(node)));
   const anime = row.statistics?.anime;
   const manga = row.statistics?.manga;
@@ -108,7 +112,7 @@ export async function fetchUserProfile(idOrName: string, options: { byName?: boo
     createdAt: row.createdAt ? new Date(row.createdAt * 1000).toISOString() : null,
     isFollowing: Boolean(row.isFollowing), isFollower: Boolean(row.isFollower), followRequested: Boolean(row.isFollowRequested),
     donator: row.donatorTier && row.donatorTier > 0 ? { tier: row.donatorTier, badge: row.donatorBadge?.trim() || "Donator" } : null,
-    followers: counts?.followers.pageInfo.total ?? 0, following: counts?.following.pageInfo.total ?? 0,
+    followers: counts?.followers?.pageInfo.total ?? 0, following: counts?.following?.pageInfo.total ?? 0,
     anime: { count: anime?.count ?? 0, episodes: anime?.episodesWatched ?? 0, minutes: anime?.minutesWatched ?? 0, meanScore: anime?.meanScore ? anime.meanScore / 10 : null },
     manga: { count: manga?.count ?? 0, chapters: manga?.chaptersRead ?? 0, volumes: manga?.volumesRead ?? 0, meanScore: manga?.meanScore ? manga.meanScore / 10 : null },
     favourites: {

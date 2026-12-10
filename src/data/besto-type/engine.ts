@@ -337,82 +337,138 @@ export type CompatibilityInput = {
   favouriteCharacters?: number[];
 };
 
-function cosine(a: number[], b: number[]): number | null {
-  let dot = 0, na = 0, nb = 0;
-  for (let index = 0; index < a.length; index++) { dot += a[index] * b[index]; na += a[index] ** 2; nb += b[index] ** 2; }
-  if (na === 0 || nb === 0) return null;
-  return dot / Math.sqrt(na * nb);
-}
-
 /** Preference per genre and tag: attention given to each, liked titles weighted up (a share that sums to 1). */
-function themeVector(titles: TasteTitle[]): Map<string, number> {
-  const stats = scoreStats(titles);
+function themeVector(titles: TasteTitle[], stats: ScoreStats = scoreStats(titles)): FeatureVector {
   const totals = new Map<string, number>();
   let sum = 0;
   for (const title of titles) {
     const e = engagement(title);
     if (e <= 0) continue;
     const weight = e * Math.max(0.05, 1 + 0.5 * (leaning(title.score, stats) ?? 0));
-    const keys = [...(title.genres ?? []).map((genre) => `g:${genre}`), ...(title.tags ?? []).filter((tag) => tag.rank >= 60).map((tag) => `t:${tag.name}`)];
-    for (const key of keys) { totals.set(key, (totals.get(key) ?? 0) + weight); sum += weight; }
+    for (const genre of title.genres ?? []) {
+      const key = `g:${genre}`;
+      totals.set(key, (totals.get(key) ?? 0) + weight);
+      sum += weight;
+    }
+    for (const tag of title.tags ?? []) {
+      if (tag.rank < 60) continue;
+      const key = `t:${tag.name}`;
+      totals.set(key, (totals.get(key) ?? 0) + weight);
+      sum += weight;
+    }
   }
-  if (sum > 0) for (const [key, value] of totals) totals.set(key, value / sum);
-  return totals;
+  let normSq = 0;
+  if (sum > 0) {
+    for (const [key, value] of totals) {
+      const normalized = value / sum;
+      totals.set(key, normalized);
+      normSq += normalized * normalized;
+    }
+  }
+  return { weights: totals, norm: Math.sqrt(normSq) };
+}
+
+type PreparedCompatibility = {
+  titles: TasteTitle[];
+  stats: ScoreStats;
+  byId: Map<number, TasteTitle>;
+  type: BestoType | null;
+  themes: FeatureVector;
+  favourites: number[];
+  favouriteSet: Set<number>;
+  characters: number[];
+  characterSet: Set<number>;
+};
+
+const preparedCompatibility = new WeakMap<CompatibilityInput, PreparedCompatibility>();
+
+function buildPreparedCompatibility(input: CompatibilityInput): PreparedCompatibility {
+  const existing = preparedCompatibility.get(input);
+  if (existing) return existing;
+  const stats = scoreStats(input.titles);
+  const byId = new Map<number, TasteTitle>();
+  const favourites: number[] = [];
+  for (const title of input.titles) {
+    byId.set(title.id, title);
+    if (title.favorite) favourites.push(title.id);
+  }
+  const characters = input.favouriteCharacters ?? [];
+  return {
+    titles: input.titles,
+    stats,
+    byId,
+    type: input.type ?? (input.titles.length ? computeBestoType(input.titles) : null),
+    themes: themeVector(input.titles, stats),
+    favourites,
+    favouriteSet: new Set(favourites),
+    characters,
+    characterSet: new Set(characters),
+  };
+}
+
+/** Precomputes stats, id index, and theme vector once when comparing one member against many candidates. */
+export function prepareCompatibility(input: CompatibilityInput): CompatibilityInput {
+  const prepared = buildPreparedCompatibility(input);
+  const handle: CompatibilityInput = { ...input };
+  preparedCompatibility.set(handle, prepared);
+  return handle;
 }
 
 export function computeCompatibility(me: CompatibilityInput, them: CompatibilityInput): Compatibility {
-  const myStats = scoreStats(me.titles);
-  const theirStats = scoreStats(them.titles);
-  const theirs = new Map(them.titles.map((title) => [title.id, title]));
-  const mine = new Map(me.titles.map((title) => [title.id, title]));
+  const my = buildPreparedCompatibility(me);
+  const their = buildPreparedCompatibility(them);
 
   // 1. Rating agreement on shared titles, each score read against its rater's own average.
   let agreement = 0, shared = 0;
   const sharedLoves: number[] = [];
   const gaps: [number, number, number][] = [];
-  for (const title of me.titles) {
-    const other = theirs.get(title.id);
+  for (const title of my.titles) {
+    const other = their.byId.get(title.id);
     if (!other || title.score == null || other.score == null || title.score <= 0 || other.score <= 0) continue;
     shared++;
-    const difference = Math.abs((title.score - myStats.mean) - (other.score - theirStats.mean));
+    const difference = Math.abs((title.score - my.stats.mean) - (other.score - their.stats.mean));
     agreement += Math.max(0, 1 - difference / 4);
-    if (title.score - myStats.mean > 0.6 * myStats.spread && other.score - theirStats.mean > 0.6 * theirStats.spread) sharedLoves.push(title.id);
+    if (title.score - my.stats.mean > 0.6 * my.stats.spread && other.score - their.stats.mean > 0.6 * their.stats.spread) sharedLoves.push(title.id);
     gaps.push([title.id, title.score, other.score]);
   }
   // Few shared ratings say little: lean toward a neutral 0.5 until there are some.
   const ratings = shared ? { score: (agreement + 0.5 * 4) / (shared + 4), shared } : null;
 
   // 2. Archetype similarity: the shapes of the two Besto Types (what each watches and what each rates up), from the middle.
-  const myType = me.type ?? (me.titles.length ? computeBestoType(me.titles) : null);
-  const theirType = them.type ?? (them.titles.length ? computeBestoType(them.titles) : null);
   let archetypes: { score: number } | null = null;
-  if (myType && theirType && myType.confidence !== "none" && theirType.confidence !== "none") {
-    const shape = (type: BestoType) => [...AXES.map((axis) => type.axes[axis] - 50), ...AXES.map((axis) => type.likes[axis] - 50)];
-    const similarity = cosine(shape(myType), shape(theirType));
+  if (my.type && their.type && my.type.confidence !== "none" && their.type.confidence !== "none") {
+    let dot = 0, na = 0, nb = 0;
+    for (const axis of AXES) {
+      const ax = my.type.axes[axis] - 50, bx = their.type.axes[axis] - 50;
+      const al = my.type.likes[axis] - 50, bl = their.type.likes[axis] - 50;
+      dot += ax * bx + al * bl;
+      na += ax * ax + al * al;
+      nb += bx * bx + bl * bl;
+    }
+    const similarity = na === 0 || nb === 0 ? null : dot / Math.sqrt(na * nb);
     archetypes = { score: similarity == null ? 0.5 : (similarity + 1) / 2 };
   }
 
   // 3. Theme and genre preferences.
-  const myThemes = themeVector(me.titles);
-  const theirThemes = themeVector(them.titles);
-  const keys = [...new Set([...myThemes.keys(), ...theirThemes.keys()])];
-  const themeSimilarity = cosine(keys.map((key) => myThemes.get(key) ?? 0), keys.map((key) => theirThemes.get(key) ?? 0));
+  const themeSimilarity = vectorCosine(my.themes, their.themes);
   // Raw cosine between two anime fans is rarely below 0.5 (everyone watches some action); stretch the useful range.
   const themes = themeSimilarity == null ? null : { score: clamp((themeSimilarity - 0.45) / 0.5, 0, 1) };
 
   // 4. Favourite titles and characters, with half credit for one's favourite the other rated highly.
-  const myFavourites = me.titles.filter((title) => title.favorite).map((title) => title.id);
-  const theirFavourites = them.titles.filter((title) => title.favorite).map((title) => title.id);
   let favourites: { score: number; shared: number } | null = null;
-  const myCharacters = me.favouriteCharacters ?? [];
-  const theirCharacters = them.favouriteCharacters ?? [];
-  if ((myFavourites.length || myCharacters.length) && (theirFavourites.length || theirCharacters.length)) {
-    const theirFavouriteSet = new Set(theirFavourites);
-    const theirCharacterSet = new Set(theirCharacters);
-    const both = myFavourites.filter((id) => theirFavouriteSet.has(id)).length + myCharacters.filter((id) => theirCharacterSet.has(id)).length;
-    const soft = myFavourites.filter((id) => !theirFavouriteSet.has(id) && (theirs.get(id)?.score ?? 0) >= 8).length
-      + theirFavourites.filter((id) => !myFavourites.includes(id) && (mine.get(id)?.score ?? 0) >= 8).length;
-    const smaller = Math.max(1, Math.min(myFavourites.length + myCharacters.length, theirFavourites.length + theirCharacters.length));
+  if ((my.favourites.length || my.characters.length) && (their.favourites.length || their.characters.length)) {
+    let both = 0, soft = 0;
+    for (const id of my.favourites) {
+      if (their.favouriteSet.has(id)) both++;
+      else if ((their.byId.get(id)?.score ?? 0) >= 8) soft++;
+    }
+    for (const id of their.favourites) {
+      if (!my.favouriteSet.has(id) && (my.byId.get(id)?.score ?? 0) >= 8) soft++;
+    }
+    for (const id of my.characters) {
+      if (their.characterSet.has(id)) both++;
+    }
+    const smaller = Math.max(1, Math.min(my.favourites.length + my.characters.length, their.favourites.length + their.characters.length));
     favourites = { score: clamp((both + 0.5 * soft) / Math.min(smaller, 6), 0, 1), shared: both };
   }
 
@@ -424,11 +480,14 @@ export function computeCompatibility(me: CompatibilityInput, them: Compatibility
   const weight = parts.reduce((total, [w]) => total + w, 0);
   const percent = weight > 0 ? Math.round(100 * parts.reduce((total, [w, s]) => total + w * s, 0) / weight) : 50;
 
-  const theyIntroduce = myType && theirType ? AXES.filter((axis) => theirType.axes[axis] >= 65 && myType.axes[axis] <= 45).sort((a, b) => theirType.axes[b] - theirType.axes[a]) : [];
-  const youIntroduce = myType && theirType ? AXES.filter((axis) => myType.axes[axis] >= 65 && theirType.axes[axis] <= 45).sort((a, b) => myType.axes[b] - myType.axes[a]) : [];
-  const theirPicks = theyIntroduce.length ? them.titles
-    .filter((title) => !mine.has(title.id) && title.score != null && title.score - theirStats.mean >= 0.5 * theirStats.spread)
-    .map((title) => ({ id: title.id, fit: theyIntroduce.reduce((total, axis) => total + titleVector(title)[axis], 0) * (title.score ?? 0) }))
+  const theyIntroduce = my.type && their.type ? AXES.filter((axis) => their.type!.axes[axis] >= 65 && my.type!.axes[axis] <= 45).sort((a, b) => their.type!.axes[b] - their.type!.axes[a]) : [];
+  const youIntroduce = my.type && their.type ? AXES.filter((axis) => my.type!.axes[axis] >= 65 && their.type!.axes[axis] <= 45).sort((a, b) => my.type!.axes[b] - my.type!.axes[a]) : [];
+  const theirPicks = theyIntroduce.length ? their.titles
+    .filter((title) => !my.byId.has(title.id) && title.score != null && title.score - their.stats.mean >= 0.5 * their.stats.spread)
+    .map((title) => {
+      const vector = titleVector(title);
+      return { id: title.id, fit: theyIntroduce.reduce((total, axis) => total + vector[axis], 0) * (title.score ?? 0) };
+    })
     .filter((entry) => entry.fit > 0)
     .sort((a, b) => b.fit - a.fit)
     .slice(0, 12)
@@ -449,17 +508,111 @@ export type PredictionAnchor = { id: number; score: number; place: "nearest" | "
 export type Prediction = { score: number; basis: number; anchors: PredictionAnchor[] };
 export const PREDICTION_MIN_RATINGS = 15;
 
+export type FeatureVector = { weights: Map<string, number>; norm: number };
+const featureVectors = new WeakMap<TasteTitle, FeatureVector>();
+
+/** Sparse genre/tag feature weights and Euclidean norm, cached per title instance for fast cosine similarity. */
+function featureVector(title: TasteTitle): FeatureVector {
+  const cached = featureVectors.get(title);
+  if (cached) return cached;
+  const weights = new Map<string, number>();
+  for (const genre of title.genres ?? []) weights.set(`g:${genre}`, 0.6);
+  for (const tag of title.tags ?? []) if (!tag.spoiler) weights.set(`t:${tag.name}`, tag.rank / 100);
+  let normSq = 0;
+  for (const weight of weights.values()) normSq += weight * weight;
+  const vector = { weights, norm: Math.sqrt(normSq) };
+  featureVectors.set(title, vector);
+  return vector;
+}
+
+function vectorCosine(a: FeatureVector, b: FeatureVector): number | null {
+  if (a.norm === 0 || b.norm === 0) return null;
+  const [small, large] = a.weights.size <= b.weights.size ? [a.weights, b.weights] : [b.weights, a.weights];
+  let dot = 0;
+  for (const [key, weight] of small) {
+    const other = large.get(key);
+    if (other !== undefined) dot += weight * other;
+  }
+  return clamp(dot / (a.norm * b.norm), -1, 1);
+}
+
 /** Similarity between two titles from their genres and tags (0-1), with a bonus when AniList users recommend one for the other. */
 export function titleSimilarity(a: TasteTitle, b: TasteTitle, recommended = 0): number {
-  const keysA = new Map<string, number>();
-  const keysB = new Map<string, number>();
-  for (const genre of a.genres ?? []) keysA.set(`g:${genre}`, 0.6);
-  for (const genre of b.genres ?? []) keysB.set(`g:${genre}`, 0.6);
-  for (const tag of a.tags ?? []) if (!tag.spoiler) keysA.set(`t:${tag.name}`, tag.rank / 100);
-  for (const tag of b.tags ?? []) if (!tag.spoiler) keysB.set(`t:${tag.name}`, tag.rank / 100);
-  const keys = [...new Set([...keysA.keys(), ...keysB.keys()])];
-  const similarity = cosine(keys.map((key) => keysA.get(key) ?? 0), keys.map((key) => keysB.get(key) ?? 0)) ?? 0;
+  const similarity = vectorCosine(featureVector(a), featureVector(b)) ?? 0;
   return clamp(similarity + Math.min(0.3, recommended / 200), 0, 1);
+}
+
+type PreparedRatedTitle = {
+  title: TasteTitle;
+  features: FeatureVector;
+  leftover: number;
+};
+
+type PreparedPredictor = {
+  rated: TasteTitle[];
+  entries: PreparedRatedTitle[];
+  slope: number;
+  intercept: number;
+};
+
+function preparePredictor(library: TasteTitle[], excludeId?: number): PreparedPredictor | null {
+  const rated = library.filter((title) => (excludeId === undefined || title.id !== excludeId) && title.score != null && title.score > 0 && (title.community ?? 0) > 0);
+  if (rated.length < PREDICTION_MIN_RATINGS) return null;
+  let scoreSum = 0, communitySum = 0;
+  for (const title of rated) {
+    scoreSum += title.score!;
+    communitySum += title.community!;
+  }
+  const meanScore = scoreSum / rated.length;
+  const meanCommunity = communitySum / rated.length;
+  let covariance = 0, variance = 0;
+  for (const title of rated) {
+    const diff = title.community! - meanCommunity;
+    covariance += diff * (title.score! - meanScore);
+    variance += diff * diff;
+  }
+  // Ridge toward a slope of 1: a member with few ratings is assumed to follow the community's ordering.
+  const ridge = 4;
+  const slope = clamp((covariance + ridge * 1) / (variance + ridge), 0.2, 2);
+  const intercept = meanScore - slope * meanCommunity;
+  const entries = rated.map((title) => ({
+    title,
+    features: featureVector(title),
+    leftover: title.score! - (intercept + slope * title.community!),
+  }));
+  return { rated, entries, slope, intercept };
+}
+
+function predictPrepared(
+  prepared: PreparedPredictor | null,
+  target: TasteTitle,
+  recommendations: Map<number, number> = new Map(),
+  includeAnchors = true,
+): Prediction | null {
+  if (!prepared || !(target.community && target.community > 0)) return null;
+  const targetFeatures = featureVector(target);
+  if (targetFeatures.norm === 0 && recommendations.size === 0) return null;
+  const neighbours: { title: TasteTitle; similarity: number; leftover: number }[] = [];
+  for (const entry of prepared.entries) {
+    if (entry.title.id === target.id) continue;
+    const recommended = recommendations.get(entry.title.id) ?? 0;
+    const raw = vectorCosine(targetFeatures, entry.features) ?? 0;
+    const similarity = clamp(raw + Math.min(0.3, recommended / 200), 0, 1);
+    if (similarity > 0.2) neighbours.push({ title: entry.title, similarity, leftover: entry.leftover });
+  }
+  if (neighbours.length < 5) return null;
+  neighbours.sort((a, b) => b.similarity - a.similarity);
+  if (neighbours.length > 30) neighbours.length = 30;
+  let weight = 0, basis = 0, weightedLeftover = 0;
+  for (const entry of neighbours) {
+    weight += entry.similarity;
+    if (entry.similarity > 0.35) basis++;
+    weightedLeftover += entry.similarity * entry.leftover;
+  }
+  if (weight < 0.75 || basis < 5) return null;
+  const lean = weightedLeftover / (weight + 1);
+  const score = Math.round(clamp(prepared.intercept + prepared.slope * target.community + lean, 1, 10) * 4) / 4;
+  return { score, basis, anchors: includeAnchors ? anchorsFor(score, prepared.rated, neighbours) : [] };
 }
 
 /**
@@ -474,28 +627,7 @@ export function titleSimilarity(a: TasteTitle, b: TasteTitle, recommended = 0): 
  * `recommendations` maps a title id to how many AniList users recommend it alongside the target.
  */
 export function predictScore(target: TasteTitle, library: TasteTitle[], recommendations: Map<number, number> = new Map()): Prediction | null {
-  const rated = library.filter((title) => title.id !== target.id && title.score != null && title.score > 0 && (title.community ?? 0) > 0);
-  if (rated.length < PREDICTION_MIN_RATINGS || !(target.community && target.community > 0)) return null;
-  const meanScore = rated.reduce((total, title) => total + title.score!, 0) / rated.length;
-  const meanCommunity = rated.reduce((total, title) => total + title.community!, 0) / rated.length;
-  let covariance = 0, variance = 0;
-  for (const title of rated) { covariance += (title.community! - meanCommunity) * (title.score! - meanScore); variance += (title.community! - meanCommunity) ** 2; }
-  // Ridge toward a slope of 1: a member with few ratings is assumed to follow the community's ordering.
-  const ridge = 4;
-  const slope = clamp((covariance + ridge * 1) / (variance + ridge), 0.2, 2);
-  const intercept = meanScore - slope * meanCommunity;
-  const line = (community: number) => intercept + slope * community;
-  const neighbours = rated
-    .map((title) => ({ title, similarity: titleSimilarity(target, title, recommendations.get(title.id) ?? 0), leftover: title.score! - line(title.community!) }))
-    .filter((entry) => entry.similarity > 0.2)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, 30);
-  const weight = neighbours.reduce((total, entry) => total + entry.similarity, 0);
-  const basis = neighbours.filter((entry) => entry.similarity > 0.35).length;
-  if (weight < 0.75 || basis < 5) return null;
-  const lean = neighbours.reduce((total, entry) => total + entry.similarity * entry.leftover, 0) / (weight + 1);
-  const score = Math.round(clamp(line(target.community) + lean, 1, 10) * 4) / 4;
-  return { score, basis, anchors: anchorsFor(score, rated, neighbours) };
+  return predictPrepared(preparePredictor(library, target.id), target, recommendations, true);
 }
 
 /** The member's closest rated title to the prediction, and the closest above and below it, for a quick sanity check. */
@@ -539,9 +671,18 @@ export type RankedRecommendation = {
  * and the reason shown is whichever counted most.
  */
 export function rankRecommendations(candidates: RecommendationCandidate[], library: TasteTitle[], type: BestoType | null, limit = 30): RankedRecommendation[] {
-  const listed = new Set(library.filter((title) => title.status != null || title.score != null).map((title) => title.id));
+  const listed = new Set<number>();
+  const byId = new Map<number, TasteTitle>();
+  for (const title of library) {
+    byId.set(title.id, title);
+    if (title.status != null || title.score != null) listed.add(title.id);
+  }
   const stats = scoreStats(library);
-  const byId = new Map(library.map((title) => [title.id, title]));
+  const predictor = preparePredictor(library);
+  const emptyRecommendations = new Map<number, number>();
+  const axisWeights = type && type.confidence !== "none"
+    ? Object.fromEntries(AXES.map((axis) => [axis, ((type.likes[axis] - 50) + 0.4 * (type.axes[axis] - 50)) / 50])) as AxisVector
+    : null;
   const ranked: RankedRecommendation[] = [];
   const seen = new Set<number>();
   for (const candidate of candidates) {
@@ -561,15 +702,19 @@ export function rankRecommendations(candidates: RecommendationCandidate[], libra
     const vector = titleVector(title);
     let fit = 0;
     let bestAxis: Axis | null = null;
-    if (type && type.confidence !== "none") {
+    let bestPull = -Infinity;
+    if (axisWeights) {
       // What they rate up predicts enjoyment; what they watch most is a lighter second signal.
-      const pull = (axis: Axis) => vector[axis] * ((type.likes[axis] - 50) + 0.4 * (type.axes[axis] - 50)) / 50;
       for (const axis of AXES) {
-        fit += pull(axis);
-        if (!bestAxis || pull(axis) > pull(bestAxis)) bestAxis = axis;
+        const pull = vector[axis] * axisWeights[axis];
+        fit += pull;
+        if (bestAxis === null || pull > bestPull) {
+          bestAxis = axis;
+          bestPull = pull;
+        }
       }
     }
-    const prediction = predictScore(title, library);
+    const prediction = predictPrepared(predictor, title, emptyRecommendations, false);
     const quality = (prediction?.score ?? title.community ?? 6.5) - 6.5;
     const score = 1.2 * Math.min(4, strength) + 1.0 * fit + 0.8 * quality + 0.1 * Math.log10(Math.max(10, title.popularity ?? 10));
     const reason: RankedRecommendation["reason"] = bestSource && 1.2 * Math.min(4, strength) >= fit

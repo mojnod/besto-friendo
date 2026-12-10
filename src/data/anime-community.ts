@@ -1,3 +1,4 @@
+import { fetchFollowingIds } from "./anilist/activity";
 import { gql, mutate } from "./anilist/client";
 import { currentUserId } from "./session";
 import { loadAnimeDetail } from "./title-page-cache";
@@ -77,38 +78,26 @@ const REVIEWS_QUERY = `query ($mediaId: Int, $userId: Int, $sort: [ReviewSort], 
   Page(page: $page, perPage: 25) { reviews(mediaId: $mediaId, userId: $userId, sort: $sort) { ${REVIEW_FIELDS} } }
 }`;
 
-const FOLLOWING_QUERY = `query ($userId: Int!, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } following(userId: $userId) { id } } }`;
-
-async function followingIds(userId: number): Promise<Set<number>> {
-  const ids = new Set<number>();
-  for (let page = 1; page <= 4; page++) {
-    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; following: { id: number }[] } }>(FOLLOWING_QUERY, { userId, page });
-    for (const user of data.Page.following) ids.add(user.id);
-    if (!data.Page.pageInfo.hasNextPage) break;
-  }
-  return ids;
-}
-
 export async function fetchAnimeReviews(animeId: number, filter: AnimeReviewFilter = "Popular"): Promise<AnimeReview[]> {
   const viewer = currentUserId();
   if (filter === "You") {
     if (!viewer) return [];
-    const data = await gql<{ Page: { reviews: ReviewRow[] } }>(REVIEWS_QUERY, { mediaId: animeId, userId: Number(viewer), page: 1 });
+    const data = await gql<{ Page: { reviews: ReviewRow[] } }>(REVIEWS_QUERY, { mediaId: animeId, userId: Number(viewer), page: 1 }, { cacheTags: ["reviews"] });
     return data.Page.reviews.map(mapReview);
   }
   const sort = filter === "Newest" || filter === "Friends" ? ["CREATED_AT_DESC"] : ["RATING_DESC", "CREATED_AT_DESC"];
-  const data = await gql<{ Page: { reviews: ReviewRow[] } }>(REVIEWS_QUERY, { mediaId: animeId, sort, page: 1 });
+  const data = await gql<{ Page: { reviews: ReviewRow[] } }>(REVIEWS_QUERY, { mediaId: animeId, sort, page: 1 }, { cacheTags: ["reviews"] });
   const reviews = data.Page.reviews.map(mapReview);
   if (filter !== "Friends") return reviews;
   if (!viewer) return [];
-  const following = await followingIds(Number(viewer));
-  return reviews.filter((review) => following.has(Number(review.userId)));
+  const following = new Set(await fetchFollowingIds(viewer));
+  return reviews.filter((review) => following.has(review.userId));
 }
 
 export async function fetchAnimeReview(reviewId: string): Promise<AnimeReview | null> {
   const id = Number(reviewId);
   if (!Number.isInteger(id) || id <= 0) return null;
-  const data = await gql<{ Review: ReviewRow | null }>(`query ($id: Int) { Review(id: $id) { ${REVIEW_FIELDS} } }`, { id }).catch((cause) => {
+  const data = await gql<{ Review: ReviewRow | null }>(`query ($id: Int) { Review(id: $id) { ${REVIEW_FIELDS} } }`, { id }, { cacheTags: ["reviews"] }).catch((cause) => {
     if ((cause as { status?: number }).status === 404) return { Review: null };
     throw cause;
   });
@@ -117,6 +106,6 @@ export async function fetchAnimeReview(reviewId: string): Promise<AnimeReview | 
 
 /** Up-vote, down-vote or clear the viewer's vote on a review. */
 export async function rateReview(reviewId: string, vote: "UP_VOTE" | "DOWN_VOTE" | "NO_VOTE"): Promise<AnimeReview> {
-  const data = await mutate<{ RateReview: ReviewRow }>(`mutation ($reviewId: Int, $rating: ReviewRating) { RateReview(reviewId: $reviewId, rating: $rating) { ${REVIEW_FIELDS} } }`, { reviewId: Number(reviewId), rating: vote });
+  const data = await mutate<{ RateReview: ReviewRow }>(`mutation ($reviewId: Int, $rating: ReviewRating) { RateReview(reviewId: $reviewId, rating: $rating) { ${REVIEW_FIELDS} } }`, { reviewId: Number(reviewId), rating: vote }, { invalidate: ["reviews"] });
   return mapReview(data.RateReview);
 }

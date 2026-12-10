@@ -11,7 +11,7 @@ import { useLibraryData, useCatalogData, useNoticeActions } from "../../data/app
 import { getCachedAnimePreview, type AnimeDetailData } from "../../data/anime-detail";
 import { refreshAnimeDetail, peekAnimeDetail, subscribeTitle } from "../../data/title-page-cache";
 import { useAnimeBanner } from "../../data/use-anime-banner";
-import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, getCachedQuickLogEntry, loadQuickLogEntry, quickLogSession, saveQuickLogEntry, type QuickLogEntry } from "../../data/quick-log";
+import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, getActiveQuickLogUserId, getCachedQuickLogEntry, getFreshQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../../data/quick-log";
 import { signInWithAniList } from "../../data/auth";
 import { RateLogSheet } from "../../components/rate-log-sheet";
 import { myLogSummary } from "../../data/my-title";
@@ -83,7 +83,6 @@ export default function AnimeDetail() {
   const [userId, setUserId] = useState<string | null>(null);
   const [entryLoading, setEntryLoading] = useState(true);
   const [score, setScore] = useState(preview?.score ?? 7);
-  const [saving, setSaving] = useState(false);
   // The sheet's toggles change on screen at once and save behind that (data/entry-action-queue.ts).
   const [applyEntryChange] = useState(createEntryActionQueue);
   const [error, setError] = useState<string | null>(null);
@@ -118,33 +117,45 @@ export default function AnimeDetail() {
     return () => { active = false; stop(); };
   }, [animeId]);
   const requestedReviewFilter: AnimeReviewFilter = "Popular";
+  const seededReviews = requestedReviewFilter === "Popular" && detail?.initialReviews
+    ? { id: animeId, filter: requestedReviewFilter, reviews: detail.initialReviews, error: false }
+    : null;
   useEffect(() => {
     if (!Number.isInteger(animeId) || animeId <= 0) return;
+    if (detail?.initialReviews && requestedReviewFilter === "Popular") return;
+    if (requestedReviewFilter === "Popular" && !detail && !detailError) return;
     let active = true;
     void fetchAnimeReviews(animeId, requestedReviewFilter)
       .then((reviews) => { if (active) setReviewsResult({ id: animeId, filter: requestedReviewFilter, reviews, error: false }); })
       .catch(() => { if (active) setReviewsResult({ id: animeId, filter: requestedReviewFilter, reviews: [], error: true }); });
     return () => { active = false; };
-  }, [animeId]);
+  }, [animeId, detail, detailError]);
   useFocusEffect(useCallback(() => {
-    let active = true;
-    const knownEntry = userId ? getCachedQuickLogEntry(userId, animeId) : null;
-    if (knownEntry) { setEntry(knownEntry); setScore(knownEntry.score ?? 7); setEntryLoading(false); }
-    else setEntryLoading(true);
-    void quickLogSession().then(async (sessionId) => {
-      if (!active) return;
-      setUserId(sessionId);
-      if (!sessionId) { setEntry(null); setEntryLoading(false); return; }
-      const cached = getCachedQuickLogEntry(sessionId, animeId);
-      if (cached && active) { setEntry(cached); setScore(cached.score ?? 7); setEntryLoading(false); }
-      const saved = await loadQuickLogEntry(sessionId, animeId);
-      if (active) { setEntry(saved); setScore(saved.score ?? 7); setEntryLoading(false); }
-    }).catch(() => { if (active) { setError("Could not load your watch activity."); setEntryLoading(false); } });
-    return () => { active = false; };
-  }, [animeId, userId]));
+    const controller = new AbortController();
+    const { signal } = controller;
+    const member = getActiveQuickLogUserId();
+    const knownEntry = member ? getCachedQuickLogEntry(member, animeId) : null;
+    setUserId(member);
+    setEntry(knownEntry);
+    setScore(knownEntry?.score ?? 7);
+    setEntryLoading(!member || !getFreshQuickLogEntry(member, animeId));
+    void (async () => {
+      try {
+        const sessionId = await quickLogSession();
+        if (signal.aborted) return;
+        setUserId(sessionId);
+        if (!sessionId) { setEntry(null); setEntryLoading(false); return; }
+        const saved = getFreshQuickLogEntry(sessionId, animeId) ?? await loadQuickLogEntry(sessionId, animeId, { signal });
+        if (!signal.aborted) { setEntry(saved); setScore(saved.score ?? 7); setEntryLoading(false); }
+      } catch {
+        if (!signal.aborted) { setError("Could not load your watch activity."); setEntryLoading(false); }
+      }
+    })();
+    return () => controller.abort();
+  }, [animeId]));
 
   async function saveRating(override?: { score: number; ratingSource?: "predicted" }) {
-    if (!item || saving || entryLoading) return;
+    if (!item || entryLoading) return;
     if (!userId) {
       setEntryLoading(true);
       try {
@@ -160,19 +171,15 @@ export default function AnimeDetail() {
     const previous = entry ?? emptyQuickLogEntry;
     const rating = override?.score ?? score;
     if (previous.score === rating) return;
-    setSaving(true); setError(null);
+    setError(null);
     try {
-      const next = { ...previous, score: rating };
-      const stored = await saveQuickLogEntry(userId, item.id, previous, next, Boolean(item.airing), item.episodes, { ratingSource: override?.ratingSource });
-      setEntry(stored);
-      setActionsOpen(false);
+      const stored = await applyEntryChange({ userId, anime: item, shown: previous, change: { score: rating }, ratingSource: override?.ratingSource, show: setEntry });
       noteRatingSaved(previous.score, stored.score);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save this rating."); }
-    finally { setSaving(false); }
   }
 
   async function applyAction(changes: EntryChange) {
-    if (!item || saving || entryLoading) return false;
+    if (!item || entryLoading) return false;
     if (!userId) { setActionsOpen(false); router.push({ pathname: "/quick-log", params: { id: String(item.id) } }); return false; }
     setError(null);
     try { await applyEntryChange({ userId, anime: item, shown: entry ?? emptyQuickLogEntry, change: changes, show: setEntry }); return true; }
@@ -206,9 +213,10 @@ export default function AnimeDetail() {
   // Episode chat opens where the member is, or at the newest episode out.
   const chatLatest = item.unreleased ? 0 : item.nextEpisode ? Math.max(0, item.nextEpisode.episode - 1) : item.episodes;
   const chatEpisode = Math.min(chatLatest, Math.max(1, entry?.episodes || chatLatest));
-  const currentReviews = (reviewsResult?.id === animeId && reviewsResult.filter === requestedReviewFilter ? reviewsResult.reviews : []).filter((review) => !isBlocked(review.userId));
-  const reviewsLoading = reviewsResult?.id !== animeId || reviewsResult.filter !== requestedReviewFilter;
-  const reviewsError = reviewsResult?.id === animeId && reviewsResult.filter === requestedReviewFilter && reviewsResult.error;
+  const activeReviews = seededReviews ?? reviewsResult;
+  const currentReviews = (activeReviews?.id === animeId && activeReviews.filter === requestedReviewFilter ? activeReviews.reviews : []).filter((review) => !isBlocked(review.userId));
+  const reviewsLoading = activeReviews?.id !== animeId || activeReviews.filter !== requestedReviewFilter;
+  const reviewsError = activeReviews?.id === animeId && activeReviews.filter === requestedReviewFilter && activeReviews.error;
 
   function openReview(review: AnimeReview) {
     rememberReviewPreview(review, item?.title, item?.cover);
@@ -276,6 +284,6 @@ export default function AnimeDetail() {
         {!!(detailError || error) && <Text accessibilityRole="alert" style={[s.small, { color: c.accent }]}>{detailError || error}</Text>}
       </View>
     </ScrollView>
-    <RateLogSheet visible={actionsOpen} anime={item} entry={entry} score={score} signedIn={Boolean(userId)} loading={entryLoading} saving={saving} error={error} onClose={() => setActionsOpen(false)} onOpenDetails={() => setActionsOpen(false)} onScoreChange={setScore} onSaveRating={(override) => { void saveRating(override); }} onToggleWatched={() => { void applyAction("cycle"); }} onToggleLike={() => { void applyAction({ favorite: !entry?.favorite }); }} onToggleWatchlist={() => { void applyAction({ status: entry?.status === "plan" ? null : "plan" }); }} onLogOrReview={() => { setActionsOpen(false); router.push({ pathname: "/quick-log", params: { id: String(item.id) } }); }} onAddToList={() => { setActionsOpen(false); router.push({ pathname: "/add-to-list" as never, params: { id: String(item.id) } }); }} onRemove={() => { setActionsOpen(false); void applyAction(REMOVE_FROM_LIBRARY).then((removed) => { if (removed) showNotice("Removed from your library"); }); }} />
+    <RateLogSheet visible={actionsOpen} anime={item} entry={entry} score={score} signedIn={Boolean(userId)} loading={entryLoading} error={error} onClose={() => setActionsOpen(false)} onOpenDetails={() => setActionsOpen(false)} onScoreChange={setScore} onSaveRating={(override) => { void saveRating(override); }} onToggleWatched={() => { void applyAction("cycle"); }} onToggleLike={() => { void applyAction({ favorite: !entry?.favorite }); }} onToggleWatchlist={() => { void applyAction({ status: entry?.status === "plan" ? null : "plan" }); }} onLogOrReview={() => { setActionsOpen(false); router.push({ pathname: "/quick-log", params: { id: String(item.id) } }); }} onAddToList={() => { setActionsOpen(false); router.push({ pathname: "/add-to-list" as never, params: { id: String(item.id) } }); }} onRemove={() => { setActionsOpen(false); void applyAction(REMOVE_FROM_LIBRARY).then((removed) => { if (removed) showNotice("Removed from your library"); }); }} />
   </>;
 }

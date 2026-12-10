@@ -19,7 +19,7 @@ import { cardMetaLine, genreLine, metaLine } from "../data/chart-meta";
 import { useNoticeActions } from "../data/app-data";
 import { MyTitleColumn, MyTitleLine, useMyTitle } from "./my-title-tag";
 import type { ChartAnime } from "../data/explore-boards";
-import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, quickWatchStep, getActiveQuickLogUserId, getCachedQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../data/quick-log";
+import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, quickWatchStep, getActiveQuickLogUserId, getCachedQuickLogEntry, getFreshQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../data/quick-log";
 import { createEntryActionQueue } from "../data/entry-action-queue";
 
 /**
@@ -69,12 +69,35 @@ function useRankedActions(personalRatings?: Map<number, number>) {
   const currentEntry = loadedEntry && loadedEntry.animeId === actionAnime?.id ? loadedEntry.entry : null;
   const currentUserId = loadedEntry && loadedEntry.animeId === actionAnime?.id ? loadedEntry.userId : null;
   useEffect(() => {
-    let active = true;
-    if (!actionAnime) return () => { active = false; };
-    void quickLogSession().then(async (userId) => ({ userId, entry: userId ? await loadQuickLogEntry(userId, actionAnime.id) : null }))
-      .then(({ userId, entry }) => { if (active) { setLoadedEntry({ animeId: actionAnime.id, userId, entry }); if (!actionScoreEdited.current) setActionScore(entry?.score ?? 7); setEntryLoading(false); } })
-      .catch((cause: unknown) => { if (active) { setStatusError(cause instanceof Error ? cause.message : "Could not load your watch activity."); setEntryLoading(false); } });
-    return () => { active = false; };
+    if (!actionAnime) return;
+    const animeId = actionAnime.id;
+    const member = getActiveQuickLogUserId();
+    if (member && getFreshQuickLogEntry(member, animeId)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      let sessionId = member;
+      try {
+        sessionId = await quickLogSession();
+        if (signal.aborted) return;
+        const entry = sessionId
+          ? getFreshQuickLogEntry(sessionId, animeId) ?? await loadQuickLogEntry(sessionId, animeId, { signal })
+          : null;
+        if (!signal.aborted) {
+          setLoadedEntry({ animeId, userId: sessionId, entry });
+          if (!actionScoreEdited.current) setActionScore(entry?.score ?? 7);
+          setEntryLoading(false);
+        }
+      } catch (cause: unknown) {
+        if (!signal.aborted) {
+          const cached = sessionId ? getCachedQuickLogEntry(sessionId, animeId) : null;
+          setStatusError(cause instanceof Error ? cause.message : "Could not load your watch activity.");
+          setLoadedEntry(sessionId ? { animeId, userId: sessionId, entry: cached ?? null } : null);
+          setEntryLoading(false);
+        }
+      }
+    })();
+    return () => controller.abort();
   }, [actionAnime]);
   async function saveAction(changes: Partial<QuickLogEntry> | "cycle", notice?: string, ratingSource?: "predicted") {
     if (!actionAnime || entryLoading) return;
@@ -82,11 +105,11 @@ function useRankedActions(personalRatings?: Map<number, number>) {
     const previous = currentEntry ?? emptyQuickLogEntry;
     const animeId = actionAnime.id, userId = currentUserId;
     setStatusError("");
-    // Shown at once and saved behind that (data/entry-action-queue.ts); the notice says what the member just did.
-    if (changes === "cycle") showNotice(quickWatchStep(previous.status, actionAnime.kind).notice); else if (notice) showNotice(notice);
+    const confirmation = changes === "cycle" ? quickWatchStep(previous.status, actionAnime.kind).notice : notice;
     try {
       const stored = await applyEntryChange({ userId, anime: actionAnime, shown: previous, change: changes, ratingSource,
         show: (entry) => setLoadedEntry((current) => current && current.animeId !== animeId ? current : { animeId, userId, entry }) });
+      if (confirmation) showNotice(confirmation);
       noteRatingSaved(previous.score, stored.score);
       return true;
     } catch (cause) { setStatusError(cause instanceof Error ? cause.message : "This change could not be saved."); return false; }
@@ -97,7 +120,7 @@ function useRankedActions(personalRatings?: Map<number, number>) {
     const cached = userId ? getCachedQuickLogEntry(userId, item.id) : null;
     actionScoreEdited.current = false;
     setLoadedEntry(cached ? { animeId: item.id, userId, entry: cached } : null);
-    setActionAnime(item); setActionScore(cached?.score ?? personalRatings?.get(item.id) ?? item.score ?? 7); setStatusError(""); setEntryLoading(!cached);
+    setActionAnime(item); setActionScore(cached?.score ?? personalRatings?.get(item.id) ?? item.score ?? 7); setStatusError(""); setEntryLoading(!userId || !getFreshQuickLogEntry(userId, item.id));
   }
   function openQuickLog() { if (!actionAnime) return; const id = actionAnime.id; setActionAnime(null); router.push({ pathname: "/quick-log", params: { id: String(id) } }); }
   function openDetails() { if (!actionAnime) return; const anime = actionAnime; cacheAnimePreview(anime); setActionAnime(null); router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } }); }

@@ -23,6 +23,7 @@ import { ShowMore, SplitBar, StatGrid, StatsChapter } from "./recap-sections";
 
 /** AniList keeps about six months of daily activity, so the grid covers that and no more: older days are unknown, not empty. */
 const ACTIVITY_WEEKS = 26;
+const MAX_RATING_POSTERS = 40;
 const LEVEL_ALPHA = [0, 0.4, 0.67, 1] as const;
 const activityLevel = (amount: number): 0 | 1 | 2 | 3 => amount <= 0 ? 0 : amount < 3 ? 1 : amount < 8 ? 2 : 3;
 
@@ -190,7 +191,8 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active }: { st
           <ProfileRatingDistribution library={titles} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
           {rating != null && <View style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={`Rated ${formatBucketScore(rating)}`} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>Clear</Text></Pressable></View>
-            <ProfilePosterRow key={rating} items={posterItems(selectedTitles)} showScore />
+            <ProfilePosterRow key={rating} items={posterItems(selectedTitles.slice(0, MAX_RATING_POSTERS))} showScore />
+            {selectedTitles.length > MAX_RATING_POSTERS && <Text style={s.small}>{`+${(selectedTitles.length - MAX_RATING_POSTERS).toLocaleString()} more`}</Text>}
           </View>}
           <StatGrid items={[
             { value: rated.length.toLocaleString(), label: "Titles rated" },

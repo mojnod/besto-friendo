@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadModule, jsxRuntime, textsOf } from "./helpers/chart-mocks.mjs";
+import { loadModule, jsxRuntime, reactMock, textsOf } from "./helpers/chart-mocks.mjs";
 
 function setup() {
   const choices = { showPosterScores: true, showPosterStatuses: true };
   const myTitle = loadModule("src/data/my-title.ts");
   const components = loadModule("src/components/my-title-tag.tsx", {
-    "react/jsx-runtime": jsxRuntime, "react-native": { Text: "Text", View: "View" },
+    react: reactMock, "react/jsx-runtime": jsxRuntime, "react-native": { Text: "Text", View: "View" },
     "expo-linear-gradient": { LinearGradient: "Gradient" },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) },
     "../data/my-title": myTitle,

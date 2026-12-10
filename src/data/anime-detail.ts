@@ -1,7 +1,8 @@
 import { type Anime, type MediaKind } from "./anime";
+import type { AnimeReview } from "./anime-community";
 import { gql } from "./anilist/client";
 import { formatLabel, fuzzyToIso, MEDIA_CARD, MEDIA_TASTE, mediaToAnime, type MediaRow } from "./anilist/media";
-import { rememberMedia } from "./anilist/media-cache";
+import { rememberDetailedMedia, rememberMedia } from "./anilist/media-cache";
 import { CREDITS_FIELDS, mapCredits, type TitleCredits } from "./anilist/people";
 
 /**
@@ -45,6 +46,8 @@ export type AnimeDetailData = {
   favourites: number | null;
   /** Main cast with Japanese voice actors, key staff and studios. */
   credits: TitleCredits;
+  /** Initial page of popular reviews loaded alongside the title detail. */
+  initialReviews?: AnimeReview[];
 };
 
 export type Trailer = { site: string; id: string; url: string | null; thumbnail: string | null };
@@ -67,8 +70,21 @@ const DETAIL_QUERY = `query ($id: Int) {
     externalLinks { site url type color icon isDisabled }
     relations { edges { relationType(version: 2) node { ${MEDIA_CARD} } } }
     recommendations(sort: RATING_DESC, perPage: 12) { nodes { rating mediaRecommendation { ${MEDIA_CARD} } } }
+    reviews(sort: [RATING_DESC, CREATED_AT_DESC], page: 1, perPage: 25) { nodes { id summary body(asHtml: false) rating ratingAmount userRating score createdAt user { id name avatar { medium } } } }
   }
 }`;
+
+type DetailReviewNode = {
+  id: number;
+  summary?: string | null;
+  body?: string | null;
+  rating?: number | null;
+  ratingAmount?: number | null;
+  userRating?: "NO_VOTE" | "UP_VOTE" | "DOWN_VOTE" | null;
+  score?: number | null;
+  createdAt: number;
+  user?: { id: number; name?: string | null; avatar?: { medium?: string | null } | null } | null;
+};
 
 type DetailRow = MediaRow & Parameters<typeof mapCredits>[0] & {
   source?: string | null;
@@ -81,6 +97,7 @@ type DetailRow = MediaRow & Parameters<typeof mapCredits>[0] & {
   externalLinks?: ({ site: string; url: string | null; type: string | null; color: string | null; icon: string | null; isDisabled: boolean | null } | null)[] | null;
   relations?: { edges?: ({ relationType: string | null; node: MediaRow | null } | null)[] | null } | null;
   recommendations?: { nodes?: ({ rating: number | null; mediaRecommendation: MediaRow | null } | null)[] | null } | null;
+  reviews?: { nodes?: (DetailReviewNode | null)[] | null } | null;
 };
 
 const RELATION_LABELS: Record<string, string> = {
@@ -176,6 +193,24 @@ export function mapAnimeDetail(row: DetailRow): AnimeDetailData {
   const recommendations = (row.recommendations?.nodes ?? [])
     .flatMap((node) => node?.mediaRecommendation && (node.rating ?? 0) > 0 ? [mediaToAnime(node.mediaRecommendation)] : [])
     .filter((title) => !title.isAdult);
+  const initialReviews = row.reviews ? (row.reviews.nodes ?? []).flatMap((node): AnimeReview[] => node ? [{
+    id: String(node.id),
+    animeId: row.id,
+    userId: node.user?.id != null ? String(node.user.id) : "",
+    username: node.user?.name ?? "AniList member",
+    avatarUrl: node.user?.avatar?.medium ?? null,
+    summary: node.summary ?? "",
+    content: node.body ?? "",
+    createdAt: new Date(node.createdAt * 1000).toISOString(),
+    score: node.score ? node.score / 10 : null,
+    likeCount: node.rating ?? 0,
+    ratingAmount: node.ratingAmount ?? 0,
+    likedByMe: node.userRating === "UP_VOTE",
+    dislikedByMe: node.userRating === "DOWN_VOTE",
+    private: false,
+    siteUrl: null,
+    spoilerFree: false,
+  }] : []) : undefined;
   const score = row.meanScore ?? null;
   return {
     anime,
@@ -198,18 +233,21 @@ export function mapAnimeDetail(row: DetailRow): AnimeDetailData {
     activity: activityFrom(row.trends),
     favourites: row.favourites ?? null,
     credits: mapCredits(row),
+    ...(initialReviews ? { initialReviews } : {}),
   };
 }
 
 /** The title's page data, or null when AniList has no such title. */
 export async function fetchAnimeDetail(id: number, onMetadata?: (detail: AnimeDetailData) => void): Promise<AnimeDetailData | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
-  const data = await gql<{ Media: DetailRow | null }>(DETAIL_QUERY, { id }).catch((cause) => {
+  const data = await gql<{ Media: DetailRow | null }>(DETAIL_QUERY, { id }, { cacheTags: ["media-stats"] }).catch((cause) => {
     if ((cause as { status?: number }).status === 404) return { Media: null };
     throw cause;
   });
   if (!data.Media) return null;
-  rememberMedia([data.Media, ...(data.Media.relations?.edges ?? []).flatMap((edge) => edge?.node ? [edge.node] : []), ...(data.Media.recommendations?.nodes ?? []).flatMap((node) => node?.mediaRecommendation ? [node.mediaRecommendation] : [])]);
+  const recommendations = data.Media.recommendations?.nodes ?? [];
+  rememberMedia([data.Media, ...(data.Media.relations?.edges ?? []).flatMap((edge) => edge?.node ? [edge.node] : []), ...recommendations.flatMap((node) => node?.mediaRecommendation ? [node.mediaRecommendation] : [])]);
+  rememberDetailedMedia(id, recommendations.flatMap((node): [number, number][] => node?.mediaRecommendation && node.rating && node.rating > 0 ? [[node.mediaRecommendation.id, node.rating]] : []));
   const detail = mapAnimeDetail(data.Media);
   cacheAnimePreview(detail.anime);
   onMetadata?.(detail);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -6,9 +6,10 @@ import { scheduleOnRN } from "react-native-worklets";
 import * as Linking from "expo-linking";
 import { useCatalogData } from "../data/app-data";
 import { type OnboardingPreferences } from "../data/onboarding";
+import { useEventCallback } from "../design/use-event-callback";
 import { motion, ProgressBar, Reveal, StepTransition } from "../design/motion";
 import { Button, Icon, useUI } from "../design/ui";
-import { isAuthConfigured, signInWithAniList } from "../data/session";
+import { completeSignIn, hasPendingSignIn, isAuthConfigured, signInWithAniList } from "../data/session";
 import { messageOf } from "../data/error-message";
 import { OnboardingStory, STORY_SCENE_COUNT } from "./onboarding-story";
 import { OnboardingWelcome } from "./onboarding-welcome";
@@ -60,14 +61,44 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
     move(step - 1);
   }
 
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (step <= 1) return false;
-      goBack();
-      return true;
-    });
-    return () => subscription.remove();
+  const completedRef = useRef(false);
+  const finishOnboarding = useEventCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onComplete({ goals: selectedGoals, favoriteIds: [] });
   });
+  const handleHardwareBack = useEventCallback(() => {
+    if (step <= 1) return false;
+    goBack();
+    return true;
+  });
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", handleHardwareBack);
+    return () => subscription.remove();
+  }, [handleHardwareBack]);
+
+  useEffect(() => {
+    if (step !== CONNECT_STEP) return;
+    let active = true;
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      if (!url.includes("auth/callback") || !hasPendingSignIn()) return;
+      setBusy(true);
+      setError("");
+      void completeSignIn(url, { fromCallback: true }).then((ok) => {
+        if (active && ok) finishOnboarding();
+      }).catch((cause) => {
+        if (active) setError(messageOf(cause, "AniList sign-in did not finish. Please try again."));
+      }).finally(() => {
+        if (active) setBusy(false);
+      });
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [step, finishOnboarding]);
+
   const swipe = Gesture.Pan()
     .enabled(!busy)
     .activeOffsetX([-18, 18])
@@ -81,7 +112,7 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
     setBusy(true);
     setError("");
     try {
-      if (await signInWithAniList()) onComplete({ goals: selectedGoals, favoriteIds: [] });
+      if (await signInWithAniList()) finishOnboarding();
     } catch (cause) {
       setError(messageOf(cause, "AniList sign-in did not finish. Please try again."));
     } finally {

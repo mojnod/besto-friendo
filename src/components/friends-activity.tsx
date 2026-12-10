@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Icon, useUI } from "../design/ui";
@@ -20,13 +20,15 @@ export function FriendsActivity({ refreshToken = 0, now = 0, hideEmpty = false, 
   const [posts, setPosts] = useState<ListPost[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  const lastRefresh = useRef({ refreshToken: 0, revision: 0 });
+  const [initialNow] = useState(Date.now);
   useBlockedUsers();
 
   useEffect(() => {
     const { subscription } = auth.onAuthStateChange((_event, session) => setViewerId(session?.user.id ?? null)).data;
     return () => subscription.unsubscribe();
   }, []);
-  useEffect(() => subscribeFeedsInvalidated(() => setRevision((value) => value + 1)), []);
+  useEffect(() => subscribeFeedsInvalidated((reason) => { if (reason !== "own-list") setRevision((value) => value + 1); }), []);
 
   useFocusEffect(useCallback(() => {
     if (!viewerId || !active) return;
@@ -36,9 +38,11 @@ export function FriendsActivity({ refreshToken = 0, now = 0, hideEmpty = false, 
       const saved = await readCachedFeed(viewerId, "Following", "list");
       if (controller.signal.aborted) return;
       if (saved) setPosts(onlyList(saved));
-      if (saved && feedFresh(saved) && !refreshToken && !revision) return;
-      const page = await fetchFeed("following", "list", 1, controller.signal, viewerId);
+      const forced = refreshToken !== lastRefresh.current.refreshToken || revision !== lastRefresh.current.revision;
+      if (saved && feedFresh(saved) && !forced) return;
+      const page = await fetchFeed("following", "list", 1, controller.signal, viewerId, "background");
       if (controller.signal.aborted) return;
+      lastRefresh.current = { refreshToken, revision };
       writeFeed(viewerId, "Following", "list", page);
       setPosts(onlyList(page));
       setFailed(false);
@@ -63,7 +67,7 @@ export function FriendsActivity({ refreshToken = 0, now = 0, hideEmpty = false, 
       </Pressable>
       <Text numberOfLines={2} style={[s.small, { flex: 1, color: c.text }]}>
         <Text style={{ fontWeight: "800" }}>{post.user.name}</Text> {listAction(post).toLowerCase()} <Text style={{ fontWeight: "700" }}>{post.media.title}</Text>
-        <Text style={{ color: c.muted }}> · {timeAgo(post.createdAt, now || Date.now())}</Text>
+        <Text style={{ color: c.muted }}> · {timeAgo(post.createdAt, now || initialNow)}</Text>
       </Text>
       <CoverImage uri={post.media.cover} width={34} style={{ width: 30, height: 43, borderRadius: 4, backgroundColor: c.surface }} />
     </Pressable>)}

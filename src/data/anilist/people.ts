@@ -1,4 +1,5 @@
 import type { Anime } from "../anime";
+import { createKeyedCache, type KeyedCache } from "../keyed-cache";
 import { gql } from "./client";
 import { MEDIA_CARD, mediaToAnime, type MediaRow } from "./media";
 import { rememberMedia } from "./media-cache";
@@ -92,7 +93,7 @@ export function mapCredits(row: CreditsRow | null | undefined): TitleCredits {
 }
 
 export async function fetchTitleCredits(id: number): Promise<TitleCredits> {
-  const data = await gql<{ Media: CreditsRow | null }>(CREDITS_QUERY, { id }, { cacheMs: CACHE_MS });
+  const data = await gql<{ Media: CreditsRow | null }>(CREDITS_QUERY, { id }, { cacheMs: CACHE_MS, cacheTags: [] });
   return mapCredits(data.Media);
 }
 
@@ -139,25 +140,60 @@ export function mapCharacter(row: CharacterRow): CharacterPage {
   };
 }
 
-// The first page of every character, staff and studio page seen this session, so going back to one draws it at once
-// instead of a skeleton while the (also cached) request comes back.
-const FIRST_PAGES = new Map<string, unknown>();
-const FIRST_PAGES_LIMIT = 60;
-function rememberFirst<T>(key: string, value: T | null): T | null {
-  if (!value) return value;
-  FIRST_PAGES.delete(key);
-  if (FIRST_PAGES.size >= FIRST_PAGES_LIMIT) FIRST_PAGES.delete(FIRST_PAGES.keys().next().value!);
-  FIRST_PAGES.set(key, value);
-  return value;
+// The first page of every character, staff and studio page seen, persisted for 7 days so going back to one
+// draws it at once without asking AniList again.
+const PEOPLE_TTL_MS = 7 * 24 * 60 * 60_000;
+let firstPagesCache: KeyedCache<CharacterPage | StaffPage | StudioPage> | null = null;
+function getFirstPagesCache() {
+  return (firstPagesCache ??= createKeyedCache<CharacterPage | StaffPage | StudioPage>({
+    name: "people-pages",
+    version: 1,
+    ttlMs: PEOPLE_TTL_MS,
+    maxEntries: 40,
+    persist: true,
+  }));
 }
-export const peekCharacter = (id: number) => (FIRST_PAGES.get(`character:${id}`) as CharacterPage | undefined) ?? null;
-export const peekStaff = (id: number) => (FIRST_PAGES.get(`staff:${id}`) as StaffPage | undefined) ?? null;
-export const peekStudio = (id: number) => (FIRST_PAGES.get(`studio:${id}`) as StudioPage | undefined) ?? null;
+class NotFound extends Error {}
+
+async function loadFirstPage<T extends CharacterPage | StaffPage | StudioPage>(
+  key: string,
+  fetcher: () => Promise<T | null>,
+  warm: (value: T) => void,
+): Promise<T | null> {
+  const cache = getFirstPagesCache();
+  const saved = await cache.read(key).catch(() => null);
+  if (saved && cache.isFresh(saved)) {
+    warm(saved.value as T);
+    return saved.value as T;
+  }
+  try {
+    return await cache.load(key, async () => {
+      const value = await fetcher();
+      if (!value) throw new NotFound();
+      return value;
+    }) as T;
+  } catch (cause) {
+    if (cause instanceof NotFound) return null;
+    if (saved) {
+      warm(saved.value as T);
+      return saved.value as T;
+    }
+    throw cause;
+  }
+}
+
+export const peekCharacter = (id: number) => (firstPagesCache?.peek(`character:${id}`)?.value as CharacterPage | undefined) ?? null;
+export const peekStaff = (id: number) => (firstPagesCache?.peek(`staff:${id}`)?.value as StaffPage | undefined) ?? null;
+export const peekStudio = (id: number) => (firstPagesCache?.peek(`studio:${id}`)?.value as StudioPage | undefined) ?? null;
 
 export async function fetchCharacter(id: number, page = 1): Promise<CharacterPage | null> {
-  const data = await gql<{ Character: CharacterRow | null }>(CHARACTER_QUERY, { id, page, perPage: PER_PAGE }, { cacheMs: CACHE_MS });
-  const result = data.Character ? mapCharacter(data.Character) : null;
-  return page === 1 ? rememberFirst(`character:${id}`, result) : result;
+  const load = async () => {
+    const data = await gql<{ Character: CharacterRow | null }>(CHARACTER_QUERY, { id, page, perPage: PER_PAGE }, { cacheMs: CACHE_MS, cacheTags: [] });
+    return data.Character ? mapCharacter(data.Character) : null;
+  };
+  return page === 1
+    ? loadFirstPage(`character:${id}`, load, (value) => { rememberMedia(value.appearances.items.map((item) => item.anime)); })
+    : load();
 }
 
 // ---- Staff -------------------------------------------------------------------------------------------------------
@@ -197,9 +233,13 @@ export function mapStaff(row: StaffRow): StaffPage {
 
 /** A staff page, or the next page of one of its two lists (`list` says which; the first load asks for both). */
 export async function fetchStaff(id: number, page = 1, list: "both" | "roles" | "credits" = "both"): Promise<StaffPage | null> {
-  const data = await gql<{ Staff: StaffRow | null }>(STAFF_QUERY, { id, page, perPage: PER_PAGE, roles: list !== "credits", credits: list !== "roles" }, { cacheMs: CACHE_MS });
-  const result = data.Staff ? mapStaff(data.Staff) : null;
-  return page === 1 && list === "both" ? rememberFirst(`staff:${id}`, result) : result;
+  const load = async () => {
+    const data = await gql<{ Staff: StaffRow | null }>(STAFF_QUERY, { id, page, perPage: PER_PAGE, roles: list !== "credits", credits: list !== "roles" }, { cacheMs: CACHE_MS, cacheTags: [] });
+    return data.Staff ? mapStaff(data.Staff) : null;
+  };
+  return page === 1 && list === "both"
+    ? loadFirstPage(`staff:${id}`, load, (value) => { rememberMedia([...value.roles.items, ...value.credits.items].map((item) => item.anime)); })
+    : load();
 }
 
 // ---- Studio ------------------------------------------------------------------------------------------------------
@@ -221,7 +261,11 @@ export function mapStudio(row: StudioRow): StudioPage {
 }
 
 export async function fetchStudio(id: number, page = 1): Promise<StudioPage | null> {
-  const data = await gql<{ Studio: StudioRow | null }>(STUDIO_QUERY, { id, page, perPage: PER_PAGE }, { cacheMs: CACHE_MS });
-  const result = data.Studio ? mapStudio(data.Studio) : null;
-  return page === 1 ? rememberFirst(`studio:${id}`, result) : result;
+  const load = async () => {
+    const data = await gql<{ Studio: StudioRow | null }>(STUDIO_QUERY, { id, page, perPage: PER_PAGE }, { cacheMs: CACHE_MS, cacheTags: [] });
+    return data.Studio ? mapStudio(data.Studio) : null;
+  };
+  return page === 1
+    ? loadFirstPage(`studio:${id}`, load, (value) => { rememberMedia(value.titles.items); })
+    : load();
 }

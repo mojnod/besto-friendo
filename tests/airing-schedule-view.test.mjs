@@ -14,7 +14,7 @@ function nodes(node) {
   return [node, ...nodes(node.props?.children), ...nodes(node.props?.ListHeaderComponent), ...nodes(node.props?.header)];
 }
 const schedule = {}, calendar = {};
-vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: () => ({}) });
+vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: () => ({ createKeyedCache: () => ({}) }) });
 vm.runInNewContext(compile("src/data/schedule-calendar.ts"), { exports: calendar, Date, require: () => schedule });
 const entry = (id) => ({ id, title: `Show ${id}`, at: new Date(Date.now() + 3600000).toISOString(), episode: 5, total: 12, members: 100, projected: false });
 

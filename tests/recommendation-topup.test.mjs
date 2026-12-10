@@ -29,13 +29,13 @@ function setup() {
   return { calls, render };
 }
 
-test("a six-title cached grid forces one refill, even while the cache is otherwise fresh", () => {
+test("a six-title cached grid triggers one non-forced refill", () => {
   const m = setup();
   m.render({ loading: true });
   assert.equal(m.calls.length, 0);
   m.render();
   assert.equal(m.calls.length, 1);
-  assert.equal(m.calls[0].force, true);
+  assert.equal(m.calls[0].force, false);
   assert.equal(m.calls[0].reconcile, true);
   m.render({ loading: true }); m.render(); m.render({ count: 5 });
   assert.equal(m.calls.length, 1, "a genuinely short response must not cause a request loop");

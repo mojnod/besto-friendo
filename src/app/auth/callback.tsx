@@ -9,11 +9,22 @@ import { completeSignIn } from "../../data/session";
  * approving), this finishes the sign-in from the link, then goes back or home.
  */
 export default function AuthCallback() {
-  const url = Linking.useURL();
+  const url = Linking.useLinkingURL();
   const [returnBack] = useState(() => router.canGoBack());
+  const [settled, setSettled] = useState(false);
+
   useEffect(() => {
-    if (url) void completeSignIn(url).catch(() => undefined);
-    if (returnBack) router.back();
+    let active = true;
+    const finish = async () => {
+      if (url) await completeSignIn(url, { fromCallback: true }).catch(() => undefined);
+    };
+    void finish().finally(() => {
+      if (!active) return;
+      if (returnBack) router.back();
+      else setSettled(true);
+    });
+    return () => { active = false; };
   }, [url, returnBack]);
-  return returnBack ? null : <Redirect href="/" />;
+
+  return returnBack || !settled ? null : <Redirect href="/" />;
 }

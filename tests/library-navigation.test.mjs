@@ -11,7 +11,7 @@ test("Library shares the tab navigator and animated bar, with the same navigatio
   let reselected = 0;
   let visibilityReads = 0;
   const chrome = { navigationProgress: { value: 0 }, navigationHidden: false, scrollToTop: () => { reselected++; } };
-  const shared = loadModule("src/components/main-tab-bar.tsx", { "../design/chrome-blur": chromeBlurMock });
+  const shared = loadModule("src/components/main-tab-bar.tsx", { "../design/chrome-blur": chromeBlurMock, react: { ...reactMock, memo: fn => fn } });
   const Tabs = Object.assign(() => null, { Screen: "TabScreen" });
   const modules = {
     "react": reactMock, "react/jsx-runtime": jsxRuntime,
@@ -73,10 +73,7 @@ test("Library shares the tab navigator and animated bar, with the same navigatio
 test("Library and older Log links retain their requested library status", () => {
   const router = { useLocalSearchParams: () => ({ status: "planned" }), Redirect: "Redirect" };
   const modules = { "expo-router": router, "react/jsx-runtime": jsxRuntime, "../../components/library-grid": { LibraryGrid: "LibraryGrid" }, "../../design/chrome-blur": chromeBlurMock };
-  // The page sits in the navbar's blur target; the grid inside it is what carries the status.
-  const target = loadModule("src/app/(tabs)/library.tsx", modules).default();
-  assert.equal(target.type, "ChromeBlurTarget");
-  const library = target.props.children;
+  const library = loadModule("src/app/(tabs)/library.tsx", modules).default();
   assert.equal(library.type, "LibraryGrid");
   assert.equal(library.props.initialStatus, "planned");
   const legacy = loadModule("src/app/(tabs)/log.tsx", modules).default();

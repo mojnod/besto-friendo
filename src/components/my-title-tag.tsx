@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLibraryData } from "../data/app-data";
@@ -49,11 +50,11 @@ export function MyTitleLine({ mine }: { mine: MyTitle | undefined }) {
 }
 
 /** For a poster with no gradient of its own: your column at the bottom right, on a gradient just for it. */
-export function MyTitleOverlay({ animeId, scoreSize = 15 }: { animeId: number; scoreSize?: number }) {
+export const MyTitleOverlay = memo(function MyTitleOverlay({ animeId, scoreSize = 15 }: { animeId: number; scoreSize?: number }) {
   const mine = usePosterTitle(useMyTitle(animeId));
   if (!mine || (mine.score == null && !mine.status)) return null;
   return <LinearGradient pointerEvents="none" colors={["#07090B00", "#07090BC0", "#07090BF0"]} locations={[0, 0.5, 1]}
     style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 7, paddingTop: 22, paddingBottom: 6, alignItems: "flex-end" }}>
     <PosterTitleColumn mine={mine} scoreSize={scoreSize} />
   </LinearGradient>;
-}
+});

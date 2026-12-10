@@ -11,6 +11,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const PREFIX = "besto:local:v1:";
 const memory = new Map<string, unknown>();
 let writes = Promise.resolve();
+const updates = new Map<string, Promise<unknown>>();
 
 const keyFor = (name: string, userId: string | null) => `${PREFIX}${name}:${userId ?? "guest"}`;
 
@@ -40,13 +41,20 @@ export function writeLocal<T>(name: string, userId: string | null, value: T): Pr
 }
 
 export async function updateLocal<T>(name: string, userId: string | null, fallback: T, change: (current: T) => T): Promise<T> {
-  const next = change(await readLocal(name, userId, fallback));
-  await writeLocal(name, userId, next);
-  return next;
+  const key = keyFor(name, userId);
+  const update = (updates.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    const next = change(await readLocal(name, userId, fallback));
+    await writeLocal(name, userId, next);
+    return next;
+  });
+  updates.set(key, update);
+  try { return await update; }
+  finally { if (updates.get(key) === update) updates.delete(key); }
 }
 
 /** Everything this file keeps, for every member (sign-out with "erase data on this phone"). */
 export async function eraseLocal(): Promise<void> {
+  await Promise.allSettled(updates.values());
   memory.clear();
   await writes;
   const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(PREFIX));

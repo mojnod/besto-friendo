@@ -1,10 +1,18 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
 import { useUI } from "../design/ui";
 import { FadeImage } from "./fade-image";
 
 /** Shapes of pictures already loaded, by link, so a picture keeps its height when it is drawn again. */
 const RATIOS = new Map<string, number>();
+
+function rememberRatio(url: string, ratio: number) {
+  if (!RATIOS.has(url) && RATIOS.size >= 500) {
+    const oldest = RATIOS.keys().next().value;
+    if (oldest !== undefined) RATIOS.delete(oldest);
+  }
+  RATIOS.set(url, ratio);
+}
 
 /**
  * Text written on AniList, shown the way AniList shows it. AniList posts, replies, messages, reviews and profile
@@ -138,7 +146,7 @@ function media(text: string, out: AniListPart[]) {
     const target = linked ? match[3] : match[7];
     const width = Number.isFinite(size) && !sizeText.endsWith("%") ? size : null;
     if (kind === "img" && /^https?:\/\//i.test(target)) out.push({ kind: "image", url: target, width, ...(linked ? { link: match[4] } : {}) });
-    else if (kind === "youtube") out.push({ kind: "video", url: /^https?:/i.test(target) ? target : `https://youtu.be/${target}`, label: "YouTube video" });
+    else if (kind === "youtube") out.push({ kind: "video", url: /^https?:\/\//i.test(target) ? target : `https://youtu.be/${target}`, label: "YouTube video" });
     else if (kind === "webm" && /^https?:\/\//i.test(target)) out.push({ kind: "video", url: target, label: "Video" });
     at = match.index + match[0].length;
   }
@@ -215,7 +223,7 @@ function Picture({ url, width, link, inRow = false }: { url: string; width: numb
   const shown = Math.min(width ?? (inRow ? Math.floor(max / 2) - 4 : max), max);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
   const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" autoplay priority="low"
-    onLoad={(event) => { const { width: w, height: h } = event.source; if (w && h) { RATIOS.set(url, w / h); setRatio(w / h); } }}
+    onLoad={(event) => { const { width: w, height: h } = event.source; if (w && h) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={{ width: shown, height: shown / ratio, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
   if (!link) return image;
   return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { void Linking.openURL(link).catch(() => undefined); }} style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
@@ -274,6 +282,7 @@ function AniListParts({ parts, style, center = false }: { parts: AniListPart[]; 
 }
 
 /** Shows AniList markup: text with links, pictures and GIFs, and tap-to-show spoilers. */
-export function AniListText({ source, style }: { source: string; style?: StyleProp<TextStyle> }) {
-  return <AniListParts parts={parseAniListText(source)} style={style} />;
-}
+export const AniListText = memo(function AniListText({ source, style }: { source: string; style?: StyleProp<TextStyle> }) {
+  const parts = useMemo(() => parseAniListText(source), [source]);
+  return <AniListParts parts={parts} style={style} />;
+});

@@ -39,7 +39,11 @@ for (const action of ["watchlist", "watched", "remove"]) {
   test(`${action} resolution requests replacement picks and keeps the remaining order`, async () => {
     const m = queueHarness(); m.render(); let q = await m.settle();
     m.fetch(async () => [pick(3), pick(4), pick(2), pick(1)]);
-    q.resolve(1); q = await m.settle();
+    const before = m.calls.length;
+    q.resolve(1); q = m.render();
+    assert.deepEqual(ids(q), [2, 3]);
+    assert.equal(m.calls.length, before, "removing the card does not start a refill before the save");
+    q.commit(2); q = await m.settle();
     assert.deepEqual(ids(q), [2, 3, 4]);
     assert.equal(m.calls.at(-1).force, true);
     assert.equal(q.loading, false);
@@ -49,7 +53,7 @@ for (const action of ["watchlist", "watched", "remove"]) {
 test("undo restores the original position even when a refill is pending", async () => {
   const m = queueHarness(); m.render(); let q = await m.settle();
   const next = deferred(); m.fetch(() => next.promise);
-  q.resolve(2); q = m.render(); assert.deepEqual(ids(q), [1, 3]);
+  q.resolve(2); q.commit(2); q = m.render(); assert.deepEqual(ids(q), [1, 3]);
   q.restore(pick(2)); q = m.render(); assert.deepEqual(ids(q), [1, 2, 3]);
   next.resolve([pick(3), pick(4), pick(2)]); q = await m.settle();
   assert.deepEqual(ids(q), [1, 2, 3, 4]);
@@ -58,8 +62,8 @@ test("undo restores the original position even when a refill is pending", async 
 test("a slower refill cannot overwrite newer actions or resurrect their picks", async () => {
   const m = queueHarness(); m.render(); let q = await m.settle();
   const first = deferred(), second = deferred();
-  m.fetch(() => first.promise); q.resolve(1);
-  m.fetch(() => second.promise); q = m.render(); q.resolve(2);
+  m.fetch(() => first.promise); q.resolve(1); q.commit(2);
+  m.fetch(() => second.promise); q = m.render(); q.resolve(2); q.commit(1);
   second.resolve([pick(2), pick(5), pick(3), pick(1)]); q = await m.settle();
   assert.deepEqual(ids(q), [3, 5]);
   first.resolve([pick(1), pick(2), pick(4)]); q = await m.settle();
@@ -68,7 +72,7 @@ test("a slower refill cannot overwrite newer actions or resurrect their picks", 
 
 test("a refill failure keeps current picks and exposes a retry", async () => {
   const m = queueHarness(); m.render(); let q = await m.settle();
-  m.fetch(async () => { throw new Error("offline"); }); q.resolve(1); q = await m.settle();
+  m.fetch(async () => { throw new Error("offline"); }); q.resolve(1); q.commit(2); q = await m.settle();
   assert.deepEqual(ids(q), [2, 3]); assert.match(q.error, /Try again/);
   m.fetch(async () => [pick(1), pick(4)]); await q.refresh({ force: true }); q = m.render();
   assert.deepEqual(ids(q), [2, 3, 4]); assert.equal(q.error, "");
@@ -76,7 +80,7 @@ test("a refill failure keeps current picks and exposes a retry", async () => {
 
 test("emptying For You refills it without a reload, including while Quick Log is open", async () => {
   const m = queueHarness([pick(1)]); m.render(); let q = await m.settle();
-  const next = deferred(); m.fetch(() => next.promise); q.resolve(1);
+  const next = deferred(); m.fetch(() => next.promise); q.resolve(1); q.commit(0);
   m.focus(false); next.resolve([pick(2)]); q = await m.settle();
   assert.deepEqual(ids(q), [2]);
   m.fetch(async () => [pick(1), pick(3)]); m.focus(true); q = await m.settle();
@@ -144,12 +148,30 @@ test("the selected format and genre survive every mark-and-refill action", async
   let q = await m.settle();
   for (let id=1; id<=8; id++) {
     m.fetch(async () => Array.from({length:8}, (_,i) => pick(id+i+1)));
-    q.resolve(id); q=await m.settle();
+    q.resolve(id); q.commit(7); q=await m.settle();
     assert.equal(q.items.length,8);
     assert.equal(m.calls.at(-1).filters.format,"Shows");
     assert.equal(m.calls.at(-1).filters.genre,"Drama");
     assert.deepEqual(ids(q),Array.from({length:8}, (_,i)=>id+i+1));
   }
+});
+
+test("successful actions use the local reserve and failed actions restore their pick without a refill", async () => {
+  const initial = Array.from({ length: 10 }, (_, index) => pick(index + 1));
+  const m = queueHarness(initial);
+  m.render();
+  let q = await m.settle();
+  const before = m.calls.length;
+  q.resolve(1); q.commit(9);
+  q = await m.settle();
+  assert.equal(m.calls.length, before);
+  assert.deepEqual(ids(q), [2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  q.resolve(3); q = m.render();
+  assert.equal(q.pendingCount, 1);
+  q.restore(pick(3), true); q = await m.settle();
+  assert.equal(q.pendingCount, 0);
+  assert.equal(m.calls.length, before);
+  assert.deepEqual(ids(q), [2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 test("changing filters invalidates an older response and requests the new matching pool", async () => {

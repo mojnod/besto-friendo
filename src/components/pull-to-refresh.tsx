@@ -7,7 +7,6 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useScrollChromeActions } from "../design/scroll-chrome";
 import { useUI } from "../design/ui";
 import { useEventCallback } from "../design/use-event-callback";
-import { forgetAniListResponses } from "../data/anilist/client";
 
 /** How far the page has to come down for a release to refresh, and where it rests while the refresh runs. */
 export const PULL_TRIGGER = 72;
@@ -46,8 +45,7 @@ export function PullToRefresh({ refreshing, onRefresh, indicatorTop = 0, enabled
   const pulling = useSharedValue(false);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
-  // A pull means "show me what is new": skip the answers the AniList client is keeping.
-  const refresh = useEventCallback(() => { forgetAniListResponses(); onRefresh(); });
+  const refresh = useEventCallback(() => onRefresh());
 
   useEffect(() => {
     busy.value = refreshing;

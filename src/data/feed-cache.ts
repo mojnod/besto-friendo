@@ -34,7 +34,8 @@ const feeds = createKeyedCache<FeedPage>({
 });
 
 const key = (viewerId: string | null, tab: FeedTab, filter: FeedKey) => `${viewerId ?? "guest"}:${tab}:${filter}`;
-const invalidationListeners = new Set<() => void>();
+type FeedInvalidation = "own-list";
+const invalidationListeners = new Set<(reason?: FeedInvalidation) => void>();
 
 export async function readCachedFeed(viewerId: string | null, tab: FeedTab, filter: FeedKey): Promise<FeedSnapshot | null> {
   const entry = await feeds.read(key(viewerId, tab, filter));
@@ -50,12 +51,12 @@ export function feedFresh(snapshot: FeedSnapshot, now?: number): boolean {
 }
 
 /** Something the member did changed what the feeds show: copies from before now are out of date. */
-export function invalidateFeeds(now?: number) {
+export function invalidateFeeds(now?: number, reason?: FeedInvalidation) {
   feeds.invalidateAll(now);
-  for (const listener of [...invalidationListeners]) listener();
+  for (const listener of [...invalidationListeners]) listener(reason);
 }
 
-export function subscribeFeedsInvalidated(listener: () => void): () => void {
+export function subscribeFeedsInvalidated(listener: (reason?: FeedInvalidation) => void): () => void {
   invalidationListeners.add(listener);
   return () => { invalidationListeners.delete(listener); };
 }

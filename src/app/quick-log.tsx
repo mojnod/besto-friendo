@@ -11,10 +11,11 @@ import { CoverImage } from "../components/cover-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLibraryData, useCatalogData, useNoticeActions } from "../data/app-data";
 import { type Anime } from "../data/anime";
-import { emptyQuickLogEntry, getCachedQuickLogEntry, getCachedQuickLogLibrary, isQuickLogPickerEligible, loadQuickLogEntry, loadQuickLogLibrary, quickLogPickerPriority, quickLogSession, saveQuickLogEntry, type QuickLogEntry, type QuickLogStatus, loadQuickLogWatch, loadQuickLogWatchSessions, saveQuickLogPastWatchDates, saveQuickLogWatchDates, startQuickLogRewatch, cancelQuickLogRewatch, quickLogDateError, type QuickLogWatch, type QuickLogWatchSession } from "../data/quick-log";
+import { emptyQuickLogEntry, getCachedQuickLogEntry, getCachedQuickLogLibrary, isQuickLogPickerEligible, libraryIsFresh, loadQuickLogEditor, loadQuickLogLibrary, quickLogPickerPriority, quickLogSession, saveQuickLogEntry, type QuickLogEntry, type QuickLogStatus, loadQuickLogWatchSessions, saveQuickLogPastWatchDates, startQuickLogRewatch, cancelQuickLogRewatch, quickLogDateChanges, quickLogDateError, type QuickLogWatch, type QuickLogWatchSession } from "../data/quick-log";
 import { getCachedAnimePreview } from "../data/anime-detail";
+import { cachedMedia } from "../data/anilist/media-cache";
 import { loadAnimeDetail } from "../data/title-page-cache";
-import { loadMyNote, saveMyNote, NOTE_MAX_LENGTH } from "../data/reviews";
+import { NOTE_MAX_LENGTH } from "../data/reviews";
 import { Icon, Poster, useUI } from "../design/ui";
 import { Reveal, ProgressBar, useReducedMotion } from "../design/motion";
 import { RatingScale } from "../components/rating-scale";
@@ -61,7 +62,7 @@ export default function QuickLog() {
   const pickerMode = false;
   const requestedId = Number(idParam);
   const validRequestedId = Number.isInteger(requestedId) && requestedId > 0;
-  const initialAnime = library.find((anime) => anime.id === requestedId) ?? catalog.find((anime) => anime.id === requestedId) ?? getCachedAnimePreview(requestedId);
+  const initialAnime = library.find((anime) => anime.id === requestedId) ?? getCachedAnimePreview(requestedId) ?? cachedMedia(requestedId) ?? catalog.find((anime) => anime.id === requestedId) ?? null;
   const opensAsPicker = !validRequestedId || Boolean(pickerMode);
   const initialSelectionFound = useRef(Boolean(initialAnime));
   const [selectionResolved, setSelectionResolved] = useState(Boolean(initialAnime) || !validRequestedId || Boolean(pickerMode));
@@ -143,26 +144,6 @@ export default function QuickLog() {
     quickLogSession().then(async (id) => {
       if (!active) return;
       setUserId(id);
-      if (id) {
-        const cached = getCachedQuickLogLibrary(id);
-        if (cached && active) {
-          setSavedLibrary(cached); setSavedIds(cached.map((item) => item.id));
-          const cachedAnime = cached.find((item) => item.id === requestedId);
-          if (cachedAnime && !initialSelectionFound.current) {
-            initialSelectionFound.current = true;
-            setSelected(cachedAnime); setDraft(previewEntry(cachedAnime)); setOriginal(null); setEpisodeInput(String(cachedAnime.watched)); setLoading(true); setSelectionResolved(true);
-          }
-        }
-        const titles = await loadQuickLogLibrary(id);
-        if (active) {
-          setSavedLibrary(titles); setSavedIds(titles.map((item) => item.id));
-          const requested = titles.find((item) => item.id === requestedId);
-          if (requested && !initialSelectionFound.current) {
-            initialSelectionFound.current = true;
-            setSelected(requested); setDraft(previewEntry(requested)); setOriginal(null); setEpisodeInput(String(requested.watched)); setLoading(true); setSelectionResolved(true);
-          }
-        }
-      }
       if (!id && active) setLoading(false);
       if (active && validRequestedId && !initialSelectionFound.current) {
         await requestedTitle.catch(() => null);
@@ -176,9 +157,24 @@ export default function QuickLog() {
     });
     return () => { active = false; };
   }, [requestedId, validRequestedId, initialAnime]);
+  const needsPickerLibrary = Boolean(userId && selectionResolved && !selected);
+  useEffect(() => {
+    if (!userId || !needsPickerLibrary) return;
+    let active = true;
+    const show = (titles: Anime[]) => { if (active) { setSavedLibrary(titles); setSavedIds(titles.map((item) => item.id)); } };
+    const cached = getCachedQuickLogLibrary(userId);
+    if (cached) show(cached);
+    if (!libraryIsFresh(userId)) {
+      void loadQuickLogLibrary(userId, { priority: cached ? "background" : "foreground" }).then(show, () => {
+        if (active && !cached) setError("Could not load your library.");
+      });
+    }
+    return () => { active = false; };
+  }, [userId, needsPickerLibrary]);
   useEffect(() => {
     if (!selected || !userId) return;
     let active = true;
+    const controller = new AbortController();
     const cached = getCachedQuickLogEntry(userId, selected.id);
     if (cached) {
       const displayed = cached.status === "completed" && selected.episodes > 0 ? { ...cached, episodes: selected.episodes } : cached;
@@ -186,15 +182,15 @@ export default function QuickLog() {
         if (active) { setOriginal(cached); setDraft(displayed); setStatusCleared(false); setEpisodeInput(String(displayed.episodes)); }
       });
     }
-    Promise.all([loadQuickLogEntry(userId, selected.id), loadMyNote(selected.id), loadQuickLogWatch(userId, selected.id), loadQuickLogWatchSessions(userId, selected.id)]).then(([entry, savedReview, watch, sessions]) => {
+    void loadQuickLogEditor(userId, selected.id, { signal: controller.signal }).then(({ entry, note, watch, sessions }) => {
       if (active) {
         const displayed = entry.status === "completed" && selected.episodes > 0 ? { ...entry, episodes: selected.episodes } : entry;
-        setOriginalWatch(watch); setStartDate(watch.startDate); setEndDate(watch.endDate); setOriginal(entry); setDraft(displayed); setEpisodeInput(String(displayed.episodes)); setReview(savedReview); setOriginalReview(savedReview);
+        setOriginalWatch(watch); setStartDate(watch.startDate); setEndDate(watch.endDate); setOriginal(entry); setDraft(displayed); setEpisodeInput(String(displayed.episodes)); setReview(note); setOriginalReview(note);
         setWatchSessions(sessions); setSelectedWatchId(null); setPastDateDrafts({}); setStatusCleared(false);
       }
     }).catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load this title."); })
       .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [selected, userId]);
   // The list below is only on screen while no title is chosen. Opened on a title, building it
   // (merging the catalog, then filtering and sorting about 3,300 shows, again each time the
@@ -360,6 +356,8 @@ export default function QuickLog() {
     }
     if (!userId) { setError("Sign in to save your rating, progress, and review."); return; }
     if (selected.episodes > 0 && draft.episodes > selected.episodes) { setError(`This series has ${selected.episodes} ${unit}s.`); return; }
+    const note = review.trim();
+    if (note.length > NOTE_MAX_LENGTH) { setError(`Notes can be up to ${NOTE_MAX_LENGTH.toLocaleString()} characters.`); return; }
     setSaving(true); setError(null);
     let changesAcknowledged = false;
     const startEdited = startDate !== originalWatch.startDate;
@@ -367,40 +365,35 @@ export default function QuickLog() {
     try {
       const status = draft.status ?? (statusCleared ? null : currentDatesChanged && endDate ? "completed" : currentDatesChanged && startDate ? "watching" : null);
       const next = { ...draft, status, episodes: status === "completed" && selected.episodes > 0 ? selected.episodes : draft.episodes, following: selectedAiring && (status === "plan" || status === "watching") };
-      const stored = await saveQuickLogEntry(userId, selected.id, original, next, selectedAiring, selected.episodes);
+      const fields = { ...quickLogDateChanges(originalWatch, startDate, endDate), ...(review !== originalReview ? { notes: note || null } : {}) };
+      const stored = await saveQuickLogEntry(userId, selected.id, original, next, selectedAiring, selected.episodes, { fields });
       const librarySaved = original.score !== stored.score || original.status !== stored.status || original.favorite !== stored.favorite || original.episodes !== stored.episodes;
-      changesAcknowledged = librarySaved || original.following !== stored.following;
-      if (currentDatesChanged) {
-        await saveQuickLogWatchDates(userId, selected.id, originalWatch, startDate, endDate, stored, librarySaved);
-        changesAcknowledged = true;
-      }
+      changesAcknowledged = librarySaved || original.following !== stored.following || currentDatesChanged || review !== originalReview;
       for (const watch of pastDateChanges) {
         const dates = pastDateDrafts[watch.id];
         const saved = await saveQuickLogPastWatchDates(userId, selected.id, watch, dates.startDate, dates.endDate);
         changesAcknowledged = true;
         setWatchSessions((current) => current.map((item) => item.id === saved.id ? saved : item));
       }
-      if (review !== originalReview) await saveMyNote(selected.id, review);
-      updateQuickLog(selected.id, { status: previewStatus(next.status), watched: next.episodes, favorite: next.favorite, following: next.following, score: next.score });
+      const saved = { status: previewStatus(stored.status), watched: stored.episodes, favorite: stored.favorite, following: stored.following, score: stored.score };
+      updateQuickLog(selected.id, saved);
       setSavedLibrary((current) => current.some((item) => item.id === selected.id)
-        ? current.map((item) => item.id === selected.id ? { ...item, status: previewStatus(next.status), watched: next.episodes, score: next.score, favorite: next.favorite, following: next.following } : item)
-        : [...current, { ...selected, status: previewStatus(next.status), watched: next.episodes, score: next.score, favorite: next.favorite, following: next.following }]);
+        ? current.map((item) => item.id === selected.id ? { ...item, ...saved } : item)
+        : [...current, { ...selected, ...saved }]);
       setOriginal(stored); setDraft(stored);
-      setOriginalReview(review.trim()); setReview(review.trim());
+      setOriginalReview(note); setReview(note);
       if (!savedIds.includes(selected.id) && (draft.status !== null || draft.favorite || draft.episodes > 0 || draft.score !== null)) setSavedIds([selected.id, ...savedIds]);
       setSaveConfirmed(true);
       showNotice("Saved to your library");
       Keyboard.dismiss();
-      const logged = { malId: selected.id, title: selected.title, episode: stored.episodes, cover: selected.cover };
-      const before = original.episodes;
       const scoreBefore = original.score;
       dismissDrawer(() => { navigation.goBack(); noteRatingSaved(scoreBefore, stored.score); });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Quick Log could not be saved.";
       setError(changesAcknowledged ? `Some changes were saved, but the rest of your log could not be saved. ${message}` : message);
       try {
-        const [latest, watch, sessions] = await Promise.all([loadQuickLogEntry(userId, selected.id), loadQuickLogWatch(userId, selected.id), loadQuickLogWatchSessions(userId, selected.id)]);
-        setOriginal(latest); setOriginalWatch(watch); setWatchSessions(sessions);
+        const { entry, watch, sessions, note } = await loadQuickLogEditor(userId, selected.id, { cacheMs: 0 });
+        setOriginal(entry); setOriginalWatch(watch); setWatchSessions(sessions); setOriginalReview(note);
         if (!startEdited) setStartDate(watch.startDate); if (!endEdited) setEndDate(watch.endDate);
         if (selectedWatchId && !sessions.some((item) => item.id === selectedWatchId && item.sequence < watch.sequence)) setSelectedWatchId(null);
       } catch { /* Keep the draft and save error for retry. */ }
@@ -430,7 +423,7 @@ export default function QuickLog() {
       setError(cause instanceof Error ? cause.message : "Could not start a rewatch.");
       // An acknowledgement may have been lost. Reload before allowing another attempt.
       try {
-        const [entry, watch, sessions] = await Promise.all([loadQuickLogEntry(userId, selected.id), loadQuickLogWatch(userId, selected.id), loadQuickLogWatchSessions(userId, selected.id)]);
+        const { entry, watch, sessions } = await loadQuickLogEditor(userId, selected.id, { cacheMs: 0 });
         setOriginal(entry); setDraft(entry); setEpisodeInput(String(entry.episodes));
         setOriginalWatch(watch); setStartDate(watch.startDate); setEndDate(watch.endDate);
         setWatchSessions(sessions); setSelectedWatchId(null); setPastDateDrafts({});
@@ -463,7 +456,7 @@ export default function QuickLog() {
       setError(cause instanceof Error ? cause.message : "Could not cancel the rewatch.");
       // Reload after an uncertain acknowledgement; never offer to cancel a different watch on retry.
       try {
-        const [entry, watch, sessions] = await Promise.all([loadQuickLogEntry(userId, selected.id), loadQuickLogWatch(userId, selected.id), loadQuickLogWatchSessions(userId, selected.id)]);
+        const { entry, watch, sessions } = await loadQuickLogEditor(userId, selected.id, { cacheMs: 0 });
         if (!sessions.some((item) => item.id === current.id)) {
           setOriginal(entry); setDraft(entry); setEpisodeInput(String(entry.episodes));
           setOriginalWatch(watch); setStartDate(watch.startDate); setEndDate(watch.endDate);

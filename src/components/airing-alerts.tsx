@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { askForNotifications, readAiringAlertPreferences, rescheduleAiringAlerts } from "../data/airing-alerts";
-import { followedShows, quickLogSession, subscribeQuickLogChanges, subscribeShowFollows } from "../data/quick-log";
+import { followedShows, quickLogSession, subscribeFollowChanges, subscribeShowFollows } from "../data/quick-log";
 
 /**
  * Keeps the phone's scheduled new-episode alerts in step with the shows the member follows (data/airing-alerts),
@@ -26,7 +26,7 @@ export function AiringAlerts() {
       }, 1500);
     };
     refresh();
-    const stopChanges = subscribeQuickLogChanges(refresh);
+    const stopChanges = subscribeFollowChanges(refresh);
     // The first show followed is when to ask: that is what the permission is for.
     const stopFollows = subscribeShowFollows(() => { void askForNotifications().then((granted) => { if (granted) refresh(); }); });
     const appState = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });

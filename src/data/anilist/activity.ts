@@ -1,5 +1,6 @@
 import { type Anime } from "../anime";
-import { gql, mutate } from "./client";
+import { createKeyedCache } from "../keyed-cache";
+import { gql, mutate, onAniListForget, type GqlOptions } from "./client";
 import { MEDIA_CARD, type MediaRow } from "./media";
 import { rememberMedia } from "./media-cache";
 
@@ -133,7 +134,7 @@ function toPage(data: ActivityPage, page: number): FeedPage {
  * people replied to, so the feed is not a wall of "watched episode 7". AniList counts your own activity as part of
  * Following, so pass `viewerId` to leave it out: Following is for the people you follow, and You already shows yours.
  */
-export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, viewerId?: string | null): Promise<FeedPage> {
+export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, viewerId?: string | null, priority?: GqlOptions["priority"]): Promise<FeedPage> {
   const variables = {
     page, perPage: PAGE_SIZE,
     isFollowing: scope === "following" ? true : undefined,
@@ -148,7 +149,7 @@ export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", pa
       }
     }`,
     variables,
-    { signal },
+    { signal, priority, cacheTags: ["activity"] },
   );
   return toPage(data, page);
 }
@@ -162,7 +163,7 @@ export async function fetchUserFeed(userId: string, filter: FeedFilter = "all", 
       }
     }`,
     { userId: Number(userId), page, perPage: PAGE_SIZE, ...typeFilter(filter) },
-    { signal },
+    { signal, cacheTags: ["activity"] },
   );
   return toPage(data, page);
 }
@@ -176,7 +177,7 @@ export async function fetchProfileMessages(userId: string, page = 1, signal?: Ab
       }
     }`,
     { userId: Number(userId), page, perPage: PAGE_SIZE },
-    { signal },
+    { signal, cacheTags: ["activity"] },
   );
   return toPage(data, page);
 }
@@ -188,7 +189,7 @@ export async function fetchFollowingMediaActivity(mediaId: number, signal?: Abor
       activities(mediaId: $mediaId, isFollowing: true, sort: [ID_DESC]) { ${ACTIVITY} }
     } }`,
     { mediaId },
-    { signal },
+    { signal, cacheTags: ["activity"] },
   );
   return toPage(data, 1).posts.filter((post): post is ListPost => post.kind === "list");
 }
@@ -196,7 +197,7 @@ export async function fetchFollowingMediaActivity(mediaId: number, signal?: Abor
 /** One activity with its first replies; null when it was deleted or is private. */
 export async function fetchPost(id: string, signal?: AbortSignal): Promise<FeedPost | null> {
   try {
-    const data = await gql<{ Activity: ActivityRow }>(`query ($id: Int) { Activity(id: $id) { ${ACTIVITY} } }`, { id: Number(id) }, { signal });
+    const data = await gql<{ Activity: ActivityRow }>(`query ($id: Int) { Activity(id: $id) { ${ACTIVITY} } }`, { id: Number(id) }, { signal, cacheTags: ["activity"] });
     return mapActivity(data.Activity);
   } catch (cause) {
     if (cause instanceof Error && /not found/i.test(cause.message)) return null;
@@ -211,7 +212,7 @@ export async function fetchReplies(activityId: string, page = 1, signal?: AbortS
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; activityReplies: ReplyRow[] } }>(
     `query ($activityId: Int, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } activityReplies(activityId: $activityId) { ${REPLY} } } }`,
     { activityId: Number(activityId), page },
-    { signal },
+    { signal, cacheTags: ["activity"] },
   );
   return { replies: data.Page.activityReplies.flatMap((row) => mapReply(row) ?? []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }
@@ -231,6 +232,7 @@ export async function saveTextPost(text: string, id?: string): Promise<TextPost>
   const data = await mutate<{ SaveTextActivity: ActivityRow }>(
     `mutation ($id: Int, $text: String) { SaveTextActivity(id: $id, text: $text) { ${ACTIVITY} } }`,
     { id: id ? Number(id) : undefined, text: checkText(text) },
+    { invalidate: ["activity"] },
   );
   const post = mapActivity(data.SaveTextActivity);
   if (!post || post.kind !== "text") throw new Error("AniList did not return the post.");
@@ -242,6 +244,7 @@ export async function sendMessage(recipientId: string, text: string, isPrivate =
   const data = await mutate<{ SaveMessageActivity: ActivityRow }>(
     `mutation ($id: Int, $recipientId: Int, $message: String, $private: Boolean) { SaveMessageActivity(id: $id, recipientId: $recipientId, message: $message, private: $private) { ${ACTIVITY} } }`,
     { id: id ? Number(id) : undefined, recipientId: Number(recipientId), message: checkText(text), private: isPrivate },
+    { invalidate: ["activity"] },
   );
   const post = mapActivity(data.SaveMessageActivity);
   if (!post || post.kind !== "message") throw new Error("AniList did not return the message.");
@@ -249,13 +252,14 @@ export async function sendMessage(recipientId: string, text: string, isPrivate =
 }
 
 export async function deletePost(id: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteActivity(id: $id) { deleted } }`, { id: Number(id) });
+  await mutate(`mutation ($id: Int) { DeleteActivity(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
 }
 
 export async function saveReply(activityId: string, text: string, id?: string): Promise<FeedReply> {
   const data = await mutate<{ SaveActivityReply: ReplyRow }>(
     `mutation ($id: Int, $activityId: Int, $text: String) { SaveActivityReply(id: $id, activityId: $activityId, text: $text) { ${REPLY} } }`,
     { id: id ? Number(id) : undefined, activityId: Number(activityId), text: checkText(text) },
+    { invalidate: ["activity"] },
   );
   const reply = mapReply(data.SaveActivityReply);
   if (!reply) throw new Error("AniList did not return the reply.");
@@ -263,7 +267,7 @@ export async function saveReply(activityId: string, text: string, id?: string): 
 }
 
 export async function deleteReply(id: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteActivityReply(id: $id) { deleted } }`, { id: Number(id) });
+  await mutate(`mutation ($id: Int) { DeleteActivityReply(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
 }
 
 /** Likes or unlikes a post or reply; returns AniList's count and state after the change. */
@@ -273,6 +277,7 @@ export async function toggleLike(id: string, type: LikeTarget): Promise<{ likeCo
       ... on TextActivity { likeCount isLiked } ... on ListActivity { likeCount isLiked } ... on MessageActivity { likeCount isLiked } ... on ActivityReply { likeCount isLiked } ... on Thread { likeCount isLiked } ... on ThreadComment { likeCount isLiked }
     } }`,
     { id: Number(id), type },
+    { invalidate: ["activity"] },
   );
   return { likeCount: data.ToggleLikeV2?.likeCount ?? 0, liked: Boolean(data.ToggleLikeV2?.isLiked) };
 }
@@ -283,48 +288,79 @@ export async function fetchLikes(id: string, type: LikeTarget, page = 1, signal?
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; likes: UserRow[] } }>(
     `query ($id: Int, $type: LikeableType, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } likes(likeableId: $id, type: $type) { ${USER} } } }`,
     { id: Number(id), type, page },
-    { signal },
+    { signal, cacheTags: ["activity"] },
   );
   return { users: data.Page.likes.flatMap((row) => row ? [mapUser(row)] : []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }
 
 // --- follows ------------------------------------------------------------------------------------------------------
 
+const followingIdsCache = typeof createKeyedCache === "function"
+  ? createKeyedCache<number[]>({ name: "following-ids", version: 1, ttlMs: 30 * 60_000, maxEntries: 4, persist: true })
+  : null;
+
+/** Clears cached following ID lists in memory on sign-out. */
+export function forgetFollowingIds() {
+  followingIdsCache?.forget?.();
+}
+
+if (typeof onAniListForget === "function") onAniListForget(forgetFollowingIds);
+
 /** Follows or unfollows a member. AniList only offers a toggle, so the current state is read first. */
 export async function setFollowing(userId: string, follow: boolean): Promise<boolean> {
-  const current = await gql<{ User: { isFollowing?: boolean | null } | null }>(`query ($id: Int) { User(id: $id) { isFollowing } }`, { id: Number(userId) }, { auth: true });
+  const current = await gql<{ User: { isFollowing?: boolean | null } | null }>(`query ($id: Int) { User(id: $id) { isFollowing } }`, { id: Number(userId) }, { auth: true, cacheTags: ["profile"] });
   if (Boolean(current.User?.isFollowing) === follow) return follow;
-  const data = await mutate<{ ToggleFollow: { isFollowing?: boolean | null } | null }>(`mutation ($userId: Int) { ToggleFollow(userId: $userId) { isFollowing } }`, { userId: Number(userId) });
-  return Boolean(data.ToggleFollow?.isFollowing);
+  const data = await mutate<{ ToggleFollow: { isFollowing?: boolean | null } | null }>(`mutation ($userId: Int) { ToggleFollow(userId: $userId) { isFollowing } }`, { userId: Number(userId) }, { invalidate: ["profile", "activity"] });
+  const following = Boolean(data.ToggleFollow?.isFollowing);
+  const targetId = Number(userId);
+  if (Number.isInteger(targetId) && targetId > 0) {
+    for (const key of followingIdsCache?.keys?.() ?? []) {
+      followingIdsCache?.patch?.(key, (ids) => following
+        ? (ids.includes(targetId) ? ids : [...ids, targetId])
+        : ids.filter((id) => id !== targetId));
+    }
+  }
+  followingIdsCache?.invalidateAll?.();
+  return following;
 }
 
 /** Answers a follow request (AniList members with a private profile approve followers). */
 export async function respondToFollowRequest(userId: string, accept: boolean): Promise<void> {
-  if (accept) await mutate(`mutation ($userId: Int) { ApproveFollowRequest(userId: $userId) { id } }`, { userId: Number(userId) });
-  else await mutate(`mutation ($userId: Int) { DeclineFollowRequest(userId: $userId) { id } }`, { userId: Number(userId) });
+  if (accept) await mutate(`mutation ($userId: Int) { ApproveFollowRequest(userId: $userId) { id } }`, { userId: Number(userId) }, { invalidate: ["profile", "activity"] });
+  else await mutate(`mutation ($userId: Int) { DeclineFollowRequest(userId: $userId) { id } }`, { userId: Number(userId) }, { invalidate: ["profile", "activity"] });
 }
 
-async function people(field: "followers" | "following", userId: string, page: number, signal?: AbortSignal): Promise<UserPage> {
+async function people(field: "followers" | "following", userId: string, page: number, signal?: AbortSignal, priority?: GqlOptions["priority"]): Promise<UserPage> {
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean } } & Record<string, UserRow[]> }>(
     `query ($userId: Int!, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } ${field}(userId: $userId, sort: [USERNAME]) { ${USER} } } }`,
     { userId: Number(userId), page },
-    { signal },
+    { signal, priority, cacheTags: ["profile"] },
   );
   return { users: (data.Page[field] ?? []).flatMap((row) => row ? [mapUser(row)] : []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }
 
 export const fetchFollowers = (userId: string, page = 1, signal?: AbortSignal) => people("followers", userId, page, signal);
-export const fetchFollowing = (userId: string, page = 1, signal?: AbortSignal) => people("following", userId, page, signal);
+export const fetchFollowing = (userId: string, page = 1, signal?: AbortSignal, priority?: GqlOptions["priority"]) => people("following", userId, page, signal, priority);
 
-/** Every id the member follows (up to 1,000), for marking people and filtering feeds. */
-export async function fetchFollowingIds(userId: string, signal?: AbortSignal): Promise<string[]> {
-  const ids: string[] = [];
+async function loadFollowingIds(userId: string, signal?: AbortSignal, priority?: GqlOptions["priority"]): Promise<number[]> {
+  const ids: number[] = [];
   for (let page = 1; page <= 20; page++) {
-    const result = await fetchFollowing(userId, page, signal);
-    ids.push(...result.users.map((user) => user.id));
+    const result = await fetchFollowing(userId, page, signal, priority);
+    for (const user of result.users) {
+      const id = Number(user.id);
+      if (Number.isInteger(id) && id > 0) ids.push(id);
+    }
     if (!result.hasMore) break;
   }
   return ids;
+}
+
+/** Every id the member follows (up to 1,000), for marking people and filtering feeds. */
+export async function fetchFollowingIds(userId: string, signal?: AbortSignal, priority?: GqlOptions["priority"]): Promise<string[]> {
+  const ids = followingIdsCache?.get
+    ? await followingIdsCache.get(userId, () => loadFollowingIds(userId, undefined, priority), signal)
+    : await loadFollowingIds(userId, signal, priority);
+  return ids.map(String);
 }
 
 /** Members by name, for Search and Find People. */
@@ -332,7 +368,7 @@ export async function searchUsers(search: string, page = 1, signal?: AbortSignal
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; users: UserRow[] } }>(
     `query ($search: String, $page: Int) { Page(page: $page, perPage: 25) { pageInfo { hasNextPage } users(search: $search, sort: [SEARCH_MATCH]) { ${USER} } } }`,
     { search: search.trim(), page },
-    { signal },
+    { signal, auth: false, cacheTags: [] },
   );
   return { users: data.Page.users.flatMap((row) => row ? [mapUser(row)] : []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }

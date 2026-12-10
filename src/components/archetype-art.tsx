@@ -26,7 +26,7 @@ const ART: Record<ArchetypeId, number> = {
 const ASPECT: Record<ArchetypeId, number> = {
   mastermind: 446 / 648, lorekeeper: 605 / 648, philosopher: 464 / 648, empath: 427 / 648,
   romantic: 429 / 648, "comfort-seeker": 346 / 648, hypebeast: 483 / 648, dreamer: 521 / 648,
-  "chaos-enjoyer": 423 / 648, connoisseur: 407 / 648, "thrill-seeker": 424 / 648, eccentric: 420 / 648,
+  "chaos-enjoyer": 434 / 648, connoisseur: 407 / 648, "thrill-seeker": 410 / 648, eccentric: 420 / 648,
 };
 
 /**
@@ -41,8 +41,8 @@ export const ARCHETYPE_TINT: Record<ArchetypeId, string> = {
 };
 
 /** One archetype's character, `height` tall and as wide as its own proportions. `onReady` fires once it has drawn. */
-export function ArchetypeArt({ id, height, onReady, mirror = false, style }: { id: ArchetypeId; height: number; onReady?: () => void; mirror?: boolean; style?: StyleProp<ImageStyle> }) {
-  return <Image source={ART[id]} contentFit="contain" transition={0} onLoad={onReady} onError={onReady}
+export function ArchetypeArt({ id, height, onReady, onDisplay, onError, mirror = false, style }: { id: ArchetypeId; height: number; onReady?: () => void; onDisplay?: () => void; onError?: () => void; mirror?: boolean; style?: StyleProp<ImageStyle> }) {
+  return <Image source={ART[id]} contentFit="contain" transition={0} onLoad={onReady} onDisplay={onDisplay} onError={onError ?? onReady}
     accessibilityIgnoresInvertColors accessible={false}
     style={[{ height, width: Math.round(height * ASPECT[id]) }, mirror ? { transform: [{ scaleX: -1 }] } : null, style]} />;
 }

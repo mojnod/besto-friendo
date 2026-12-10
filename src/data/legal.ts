@@ -5,7 +5,7 @@
 export type LegalPage = "terms" | "privacy";
 
 /** Where the developer can be reached: Contact, bug reports and copyright notices all go here. */
-export const SUPPORT_EMAIL: string | null = "donjom.dev@gmail.com";
+export const SUPPORT_EMAIL: string | null = "support@bestofriendo.com";
 /** Copyright notices go to the same inbox. */
 export const COPYRIGHT_EMAIL = SUPPORT_EMAIL;
 

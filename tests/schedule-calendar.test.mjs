@@ -6,7 +6,7 @@ import ts from "typescript";
 
 const compile = (path) => ts.transpileModule(fs.readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const schedule = {}, calendar = {};
-vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: (name) => name === "./covers" ? { pickCover: () => null } : {} });
+vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: (name) => name === "./covers" ? { pickCover: () => null } : { createKeyedCache: () => ({}) } });
 vm.runInNewContext(compile("src/data/schedule-calendar.ts"), { exports: calendar, Date, require: () => schedule });
 const { scheduleCalendarDays, scheduleCalendarRows, scheduleCalendarMetrics } = calendar;
 const plain = (value) => JSON.parse(JSON.stringify(value));

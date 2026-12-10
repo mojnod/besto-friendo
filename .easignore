@@ -42,6 +42,7 @@ keys/
 !certs/certificate.pem
 
 # local env files
+.env
 .env*.local
 
 # typescript
@@ -52,6 +53,12 @@ example
 # generated native folders
 /ios
 /android
+
+# Gradle output of the local Expo modules
+modules/*/android/build/
+.codex-attachments/
+store-listing/
+website/
 
 # Local conversations, screenshots, release logs and temporary checkouts
 .codex-remote-attachments/

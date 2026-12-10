@@ -56,10 +56,10 @@ export async function findEpisodeThread(mediaId: number, episode: number, signal
     matches.sort((a, b) => (b.replyCount ?? 0) - (a.replyCount ?? 0));
     return matches[0] ? mapThread(matches[0]) : null;
   };
-  const recent = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION }, { signal, auth: false, cacheMs: THREADS_CACHE_MS });
+  const recent = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION }, { signal, auth: false, cacheMs: THREADS_CACHE_MS, cacheTags: [] });
   const found = pick(recent.Page.threads);
   if (found || recent.Page.threads.length < 50) return found;
-  const searched = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION, search: `Episode ${episode}` }, { signal, auth: false, cacheMs: THREADS_CACHE_MS });
+  const searched = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION, search: `Episode ${episode}` }, { signal, auth: false, cacheMs: THREADS_CACHE_MS, cacheTags: [] });
   return pick(searched.Page.threads);
 }
 
@@ -87,7 +87,7 @@ export async function fetchThreadComments(threadId: string, page = 1, signal?: A
       threadComments(threadId: $threadId, sort: [ID]) { id comment createdAt likeCount isLiked user { ${USER} } childComments }
     } }`,
     { threadId: Number(threadId), page },
-    { signal, cacheMs: COMMENTS_CACHE_MS },
+    { signal, cacheMs: COMMENTS_CACHE_MS, cacheTags: ["activity"] },
   );
   return { comments: data.Page.threadComments.filter(Boolean).map(mapComment), hasMore: data.Page.pageInfo.hasNextPage, page };
 }
@@ -100,13 +100,14 @@ export async function saveThreadComment(threadId: string, text: string, parentId
   const data = await mutate<{ SaveThreadComment: CommentJson | null }>(
     `mutation ($threadId: Int, $parentId: Int, $comment: String) { SaveThreadComment(threadId: $threadId, parentCommentId: $parentId, comment: $comment) { id comment createdAt likeCount isLiked user { ${USER} } } }`,
     { threadId: Number(threadId), parentId: parentId ? Number(parentId) : undefined, comment: value },
+    { invalidate: ["activity"] },
   );
   if (!data.SaveThreadComment) throw new Error("AniList did not return the comment.");
   return mapComment(data.SaveThreadComment);
 }
 
 export async function deleteThreadComment(id: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteThreadComment(id: $id) { deleted } }`, { id: Number(id) });
+  await mutate(`mutation ($id: Int) { DeleteThreadComment(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
 }
 
 // --- The forum in Socials -----------------------------------------------------------------------------------------
@@ -178,7 +179,7 @@ export async function fetchForumFeed(scope: ForumScope, options: { userId?: stri
       // Your own threads read newest first; everything else by its latest reply, as AniList's forum does.
       sort: scope === "user" ? ["ID_DESC"] : ["REPLIED_AT_DESC"],
     },
-    { signal: options.signal, auth: scope === "subscribed" ? true : undefined, cacheMs: FORUM_CACHE_MS },
+    { signal: options.signal, auth: scope === "subscribed" ? true : undefined, cacheMs: FORUM_CACHE_MS, cacheTags: ["activity"] },
   );
   return { posts: data.Page.threads.flatMap((row) => row?.id ? [mapThreadPost(row)] : []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }
@@ -190,7 +191,7 @@ export const peekThread = (id: string) => heldThreads.get(id) ?? null;
 
 /** One thread by id, for its own page. Null when AniList has no such thread. */
 export async function fetchThread(id: string, signal?: AbortSignal): Promise<ThreadPost | null> {
-  const data = await gql<{ Thread: FeedThreadRow }>(`query ($id: Int) { Thread(id: $id) { ${FEED_THREAD} } }`, { id: Number(id) }, { signal, cacheMs: FORUM_CACHE_MS });
+  const data = await gql<{ Thread: FeedThreadRow }>(`query ($id: Int) { Thread(id: $id) { ${FEED_THREAD} } }`, { id: Number(id) }, { signal, cacheMs: FORUM_CACHE_MS, cacheTags: ["activity"] });
   return data.Thread?.id ? mapThreadPost(data.Thread) : null;
 }
 

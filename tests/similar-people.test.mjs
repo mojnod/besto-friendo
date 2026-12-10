@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const compile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const globals = { Math, Map, Set, Date, Number, Object, Array, JSON, String, Promise };
+const globals = { Math, Map, Set, Date, Number, Object, Array, JSON, String, Promise, AbortController, setTimeout, clearTimeout };
 const taxonomy = {};
 vm.runInNewContext(compile("src/data/besto-type/taxonomy.ts"), { exports: taxonomy });
 const engine = {};
@@ -124,7 +124,10 @@ test("a scan checks the candidates, keeps the good matches and saves what it che
   assert.ok(scan.people[0].percent >= scan.people.at(-1).percent);
   assert.deepEqual([...scan.checked].sort(), ["1", "2", "3", "4", "50"]);
   assert.equal(scan.at, 5_000);
-  assert.equal(run.writes.length, 1);
+  assert.equal(run.writes.length, 2, "saves an incremental checkpoint every 4 candidates plus the final scan");
+  assert.equal(run.writes[0].checked.length, 4);
+  assert.equal(run.writes[0].at, 0);
+  assert.equal(run.writes[1].at, 5_000);
   assert.deepEqual([...progress], [0, 1, 2, 3, 4, 5]);
 });
 
@@ -149,4 +152,83 @@ test("a scan stopped part-way keeps its finds but is not saved as fresh", async 
   assert.equal(scan.at, 0);
   assert.equal(similar.similarScanFresh(scan, 1_000), false);
   assert.equal(similar.similarScanFresh({ people: [], checked: [], at: 1_000 }, 1_000 + similar.SIMILAR_FRESH_MS - 1), true);
+});
+
+test("incremental checkpoints persist checked candidates before a later abort", async () => {
+  const mine = library(30, (index) => index % 2 ? 9 : 5);
+  const controller = new AbortController();
+  const fans = [[user(1), user(2), user(3), user(4), user(5), user(6)]];
+  const lists = Object.fromEntries([1, 2, 3, 4, 5, 6].map((id) => [id, library(30, (index) => index % 2 ? 9 : 5)]));
+  const run = deps({ lists, saved: { people: [], checked: [], at: 0 }, fans });
+  run.deps.tasteList = async (id) => {
+    run.read.push(id);
+    if (id === "5") controller.abort();
+    return lists[id];
+  };
+  const scan = await similar.scanSimilarPeople({ userId: "me", myTitles: mine, myType: null, deps: run.deps, signal: controller.signal });
+  assert.equal(run.writes.length, 2);
+  assert.deepEqual([...run.writes[0].checked].sort(), ["1", "2", "3", "4"]);
+  assert.equal(run.writes[0].at, 0);
+  assert.deepEqual([...scan.checked].sort(), ["1", "2", "3", "4", "5"]);
+  assert.equal(scan.at, 0);
+});
+
+test("useSimilarPeople loads saved matches without auto-scanning and scans only when refresh is called", async () => {
+  const hooks = [];
+  let cursor = 0, pending = [], scanCalls = 0;
+  let savedScan = { people: [{ userId: "9", username: "user9", avatarUrl: null, percent: 88, shared: 22, typeName: null }], checked: ["9"], at: 1 };
+  const myLib = library(15, () => 8);
+  const changed = (before, deps) => !before || deps.some((dep, index) => dep !== before.deps[index]);
+  const react = {
+    useState(initial) { const i = cursor++; if (!(i in hooks)) hooks[i] = { value: typeof initial === "function" ? initial() : initial }; return [hooks[i].value, (next) => { hooks[i].value = typeof next === "function" ? next(hooks[i].value) : next; }]; },
+    useCallback(fn, deps) { const i = cursor++; if (changed(hooks[i], deps)) hooks[i] = { deps, fn }; return hooks[i].fn; },
+    useMemo(fn, deps) { const i = cursor++; if (changed(hooks[i], deps)) hooks[i] = { deps, value: fn() }; return hooks[i].value; },
+    useEffect(fn, deps) { const i = cursor++; if (changed(hooks[i], deps)) pending.push(() => { hooks[i]?.cleanup?.(); hooks[i] = { deps, cleanup: fn() }; }); },
+  };
+  const hookModule = {};
+  vm.runInNewContext(compile("src/data/use-similar-people.ts"), {
+    exports: hookModule,
+    ...globals,
+    require: (name) => ({
+      react,
+      "./auth": { auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }) } },
+      "./app-data": { useLibraryData: () => ({ library: myLib }) },
+      "./besto-type": { loadBestoProfile: async () => null },
+      "./quick-log": { getCachedQuickLogLibrary: () => myLib, loadQuickLogLibrary: async () => myLib, readCachedQuickLogLibrary: async () => myLib },
+      "./similar-people": {
+        ...similar,
+        readSimilarScan: async () => savedScan,
+        scanSimilarPeople: async ({ onProgress }) => {
+          scanCalls++;
+          const next = { people: [{ userId: "10", username: "user10", avatarUrl: null, percent: 92, shared: 25, typeName: null }], checked: ["9", "10"], at: Date.now() };
+          savedScan = next;
+          onProgress?.({ people: next.people, checked: 1, total: 1 });
+          return next;
+        },
+      },
+    })[name] ?? {},
+  });
+  const render = () => { cursor = 0; pending = []; const state = hookModule.useSimilarPeople(true); pending.forEach((effect) => effect()); return state; };
+  const settle = async () => {
+    let state;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      state = render();
+    }
+    return state;
+  };
+  render();
+  let state = await settle();
+  assert.equal(scanCalls, 0, "merely opening the Users tab does not trigger a scan");
+  assert.equal(state.known, true);
+  assert.equal(state.scanning, false);
+  assert.equal(state.needsScan, true);
+  assert.deepEqual(state.people.map((person) => person.userId), ["9"]);
+
+  await state.refresh();
+  state = await settle();
+  assert.equal(scanCalls, 1);
+  assert.equal(state.scanning, false);
+  assert.equal(state.needsScan, false);
+  assert.deepEqual(state.people.map((person) => person.userId), ["10"]);
 });

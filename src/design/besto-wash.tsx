@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
@@ -34,12 +34,13 @@ const SWEEP_DRIFT = [{ dx: -0.05, dy: 0.03, scale: 0.03 }, { dx: 0.05, dy: -0.02
  * stays still when the phone or the app turns animations off, or with `still` (for anything captured as an image).
  * Fills its parent: give the parent `overflow: "hidden"` and a radius, and put this first so content draws over it.
  */
-export function BestoWash({ first, second, shape = "wide", mirror = false, strength = 1, still = false }: {
-  first: string; second?: string; shape?: WashShape; mirror?: boolean; strength?: number; still?: boolean;
+export function BestoWash({ first, second, shape = "wide", mirror = false, strength = 1, still = false, onReady, onError }: {
+  first: string; second?: string; shape?: WashShape; mirror?: boolean; strength?: number; still?: boolean; onReady?: () => void; onError?: () => void;
 }) {
   const reduced = useReducedMotion();
   const moving = !still && !reduced;
   const [width, setWidth] = useState(0);
+  const displayed = useRef(new Set<number>());
   const drift = useSharedValue(0.5);
   // Only while the screen is focused: a wash on a screen underneath the stack should cost nothing.
   useFocusEffect(useCallback(() => {
@@ -53,6 +54,8 @@ export function BestoWash({ first, second, shape = "wide", mirror = false, stren
     style={[StyleSheet.absoluteFill, { overflow: "hidden" }, mirror && { transform: [{ scaleX: -1 }] }]}>
     {SWEEP[shape].map((source, index) => <DriftLayer key={index} drift={drift} width={width} motion={SWEEP_DRIFT[index]} style={StyleSheet.absoluteFill}>
         <Image source={source} contentFit={shape === "wide" ? "cover" : "fill"} contentPosition="right center" tintColor={tints[index]} transition={0}
+          onDisplay={onReady ? () => { displayed.current.add(index); if (displayed.current.size === SWEEP[shape].length) onReady(); } : undefined}
+          onError={onError}
           style={{ width: "100%", height: "100%", opacity: (shape === "wide" ? [0.5, 0.5, 0.22] : [0.62, 0.66, 0.3])[index] * strength }} />
       </DriftLayer>)}
   </View>;

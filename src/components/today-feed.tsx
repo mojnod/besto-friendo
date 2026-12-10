@@ -15,7 +15,7 @@ import { scheduleCalendarDays } from "../data/schedule-calendar";
 import { ScheduleCalendarPreview } from "./schedule-calendar";
 import { ReviewPreview } from "./review-preview";
 import { usePosterQuickAction } from "./poster-quick-actions";
-import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
+import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, nextQuickLogProgress, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { ContinueTrackingCard, ContinueTrackingHero, ContinueTrackingList, FollowShowsCard } from "./continue-tracking-card";
 import { raised, Icon, Section, useUI, type IconName } from "../design/ui";
 import { RecommendationRail } from "../components/recommendation-rail";
@@ -43,6 +43,11 @@ function openAnime(id: number) {
   router.push({ pathname: "/anime/[id]", params: { id: String(id) } });
 }
 const emptyTrending: Trending = { anime: [], manga: [], reviews: [] };
+const keepIfSameLibrary = (next: Anime[]) => (current: Anime[]) => {
+  if (current === next) return current;
+  if (current.length === 0 || next.length === 0) return current.length === next.length ? current : next;
+  return keepIfSameJson(next)(current);
+};
 
 const starterLinks = [
   { label: "Browse anime", icon: "search-outline", href: "/search" },
@@ -156,10 +161,12 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   const [calendarFailed, setCalendarFailed] = useState(false);
   const [libraryFailed, setLibraryFailed] = useState(false);
   const [trackerError, setTrackerError] = useState("");
-  const [progressingIds, setProgressingIds] = useState<Set<number>>(() => new Set());
-  const progressingRef = useRef(new Set<number>());
+  const [pendingProgress, setPendingProgress] = useState<ReadonlyMap<number, number>>(() => new Map());
+  const progressingRef = useRef(new Map<number, number>());
   const [now, setNow] = useState(0);
   const [preferences, setPreferences] = useState(defaultHomePreferences);
+  const seasonalEnabledRef = useRef(preferences.enabled.seasonal);
+  const calendarInFlight = useRef(false);
   const [trending, setTrending] = useState<Trending>(() => getCachedTrending() ?? emptyTrending);
   const calendarEntries = useMemo(() => !calendar ? [] : calendarFollowing ? calendar.entries.filter((entry) => calendar.followed.has(entry.id)) : calendar.entries, [calendar, calendarFollowing]);
   const calendarDays = useMemo(() => calendar ? scheduleCalendarDays(calendarEntries, calendar.at) : [], [calendar, calendarEntries]);
@@ -183,7 +190,19 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       });
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [trackedIds, refreshToken, now]);
+  }, [trackedIds, refreshToken]);
+
+  useEffect(() => {
+    seasonalEnabledRef.current = preferences.enabled.seasonal;
+    if (!preferences.enabled.seasonal || calendarLoaded.current || calendarInFlight.current) return;
+    let active = true;
+    calendarInFlight.current = true;
+    void fetchWeeklySchedule("background", false).then((result) => {
+      if (active) { calendarLoaded.current = true; setCalendar({ ...result, at: Date.now() }); setCalendarFailed(false); }
+    }).catch(() => { if (active) setCalendarFailed(true); })
+      .finally(() => { calendarInFlight.current = false; if (active) setCalendarLoading(false); });
+    return () => { active = false; };
+  }, [preferences.enabled.seasonal]);
 
   // After following or unfollowing in the airing list, refresh the row.
   function reloadAiring() {
@@ -203,23 +222,23 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
 
   async function logTrackerEpisode(anime: Anime) {
     if (progressingRef.current.has(anime.id)) return;
-    progressingRef.current.add(anime.id);
-    setProgressingIds(new Set(progressingRef.current));
+    progressingRef.current.set(anime.id, nextQuickLogProgress(anime));
+    setPendingProgress(new Map(progressingRef.current));
     setTrackerError("");
     try {
       if (!signedIn) throw new Error("Sign in to update your episode progress.");
       const result = await logNextQuickLogEpisode(anime);
       if (!result) return;
-      const { previous, entry } = result;
+      const { entry } = result;
       const status = entry.status === "completed" ? "completed" : "watching";
       setSavedLibrary((current) => current.map((item) => item.id === anime.id ? { ...item, status, watched: entry.episodes } : item));
-      updateQuickLog(anime.id, { status, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: previous.score });
+      updateQuickLog(anime.id, { status, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: entry.score });
       showNotice(`Episode ${entry.episodes} logged`);
     } catch (cause) {
       setTrackerError(cause instanceof Error ? cause.message : "Episode progress could not be saved.");
     } finally {
       progressingRef.current.delete(anime.id);
-      setProgressingIds(new Set(progressingRef.current));
+      setPendingProgress(new Map(progressingRef.current));
     }
   }
 
@@ -253,12 +272,13 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
     // they changed. Coming back to Home redrew it twice for nothing.
     queueMicrotask(() => { if (active) setNow((current) => Date.now() - current >= 60_000 ? Date.now() : current); });
     // Home Settings changes must apply on return even when the content cache is still fresh.
-    void loadHomePreferences().then((value) => { if (active) setPreferences((current) => JSON.stringify(current) === JSON.stringify(value) ? current : value); });
-    if (Date.now() - homeRefreshedAt.current < HOME_FRESH_MS && homeRefreshedToken.current === refreshToken && (!preferences.enabled.seasonal || calendarLoaded.current)) {
+    void loadHomePreferences().then((value) => { if (active) { seasonalEnabledRef.current = value.enabled.seasonal; setPreferences((current) => JSON.stringify(current) === JSON.stringify(value) ? current : value); } });
+    if (Date.now() - homeRefreshedAt.current < HOME_FRESH_MS && homeRefreshedToken.current === refreshToken && (!seasonalEnabledRef.current || calendarLoaded.current)) {
       const clock = setInterval(() => setNow(Date.now()), 60000);
       return () => { active = false; clearInterval(clock); };
     }
     const refreshTasks: Promise<unknown>[] = [];
+    const pulled = refreshToken > 0 && refreshToken !== homeRefreshedToken.current;
     setAroundLoading(true);
     let aroundPending = 2;
     const finishAroundLoading = () => {
@@ -266,22 +286,21 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       if (active && aroundPending === 0) setAroundLoading(false);
     };
     const timer = setInterval(() => setNow(Date.now()), 60000);
-    refreshTasks.push(fetchTrending().then((items) => { if (active) setTrending(keepIfSameJson(items)); }).catch(() => undefined).finally(finishAroundLoading));
+    const showTrending = (items: Trending) => { if (active) setTrending(keepIfSameJson(items)); };
+    refreshTasks.push(fetchTrending(pulled, showTrending).then(showTrending).catch(() => undefined).finally(finishAroundLoading));
     // Show the last schedule this device saw right away; the refresh replaces it.
     let airingFresh = false;
     refreshTasks.push(readCachedFollowedAiring().then((cached) => {
       if (active && !airingFresh && cached) { setStories(keepIfSameJson(cached)); setAiringLoading(false); }
     }).catch(() => undefined));
-    refreshTasks.push(fetchFollowedAiring().then((items) => {
-      airingFresh = true;
-      if (active) { setStories(keepIfSameJson(items)); setAiringFailed(false); }
-    }).catch(() => { if (active) setAiringFailed(true); })
-      .finally(() => { if (active) setAiringLoading(false); }));
-    if (preferences.enabled.seasonal) refreshTasks.push(fetchWeeklySchedule().then((result) => {
-      if (active) { calendarLoaded.current = true; setCalendar({ ...result, at: Date.now() }); setCalendarFailed(false); }
-    }).catch(() => { if (active) setCalendarFailed(true); })
-      .finally(() => { if (active) setCalendarLoading(false); }));
-    refreshTasks.push(quickLogSession().then(async (id) => {
+    if (seasonalEnabledRef.current && !calendarInFlight.current) {
+      calendarInFlight.current = true;
+      refreshTasks.push(fetchWeeklySchedule("background", pulled).then((result) => {
+        if (active) { calendarLoaded.current = true; setCalendar({ ...result, at: Date.now() }); setCalendarFailed(false); }
+      }).catch(() => { if (active) setCalendarFailed(true); })
+        .finally(() => { calendarInFlight.current = false; if (active) setCalendarLoading(false); }));
+    }
+    const homeLibrary = quickLogSession().then(async (id) => {
       const seenKey = id ? `besto:airing-seen:${id}` : null;
       const rawSeen = seenKey ? await AsyncStorage.getItem(seenKey).catch(() => null) : null;
       let seen = new Set<string>();
@@ -294,18 +313,25 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       }
       if (!id) return { id, titles: [] as Anime[], failed: false };
       const cached = await readCachedQuickLogLibrary(id);
-      if (active && cached) { setSignedIn(true); setSavedLibrary(keepIfSameJson(cached)); setLibraryLoading(false); }
-      try { return { id, titles: await loadQuickLogLibrary(id), failed: false }; }
+      if (active && cached) { setSignedIn(true); setSavedLibrary(keepIfSameLibrary(cached)); setLibraryLoading(false); }
+      if (!pulled && cached && libraryIsFresh(id)) return { id, titles: cached, failed: false };
+      try { return { id, titles: await loadQuickLogLibrary(id, { priority: cached ? "background" : "foreground", force: pulled }), failed: false }; }
       catch { return { id, titles: cached ?? [] as Anime[], failed: true }; }
     }).then(({ id, titles, failed }) => {
-      if (active) { setSignedIn(Boolean(id)); setSavedLibrary(keepIfSameJson(titles)); setLibraryFailed(failed); }
+      if (active) { setSignedIn(Boolean(id)); setSavedLibrary(keepIfSameLibrary(titles)); setLibraryFailed(failed); }
     }).catch(() => {
       if (active) { setSignedIn(false); setLibraryFailed(true); }
-    }).finally(() => { if (active) setLibraryLoading(false); finishAroundLoading(); }));
+    }).finally(() => { if (active) setLibraryLoading(false); finishAroundLoading(); });
+    refreshTasks.push(homeLibrary);
+    refreshTasks.push(homeLibrary.then(() => fetchFollowedAiring()).then((items) => {
+      airingFresh = true;
+      if (active) { setStories(keepIfSameJson(items)); setAiringFailed(false); }
+    }).catch(() => { if (active) setAiringFailed(true); })
+      .finally(() => { if (active) setAiringLoading(false); }));
     if (refreshToken > 0) void Promise.all(refreshTasks).then(() => { if (active) onRefreshComplete?.(); });
     void Promise.allSettled(refreshTasks).then(() => { if (active) { homeRefreshedAt.current = Date.now(); homeRefreshedToken.current = refreshToken; } });
     return () => { active = false; clearInterval(timer); };
-  }, [preferences.enabled.seasonal, refreshToken, onRefreshComplete]));
+  }, [refreshToken, onRefreshComplete]));
 
 
   // Muted members apply at render, so muting someone hides their cards at once.
@@ -315,7 +341,8 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   // What one tracker entry needs, for the lead card and the rows alike.
   const trackingProps = (anime: Anime) => {
     const info = airedInfo.get(anime.id);
-    return { anime, busy: progressingIds.has(anime.id), early: notYetAired(anime.watched, info),
+    const pending = pendingProgress.get(anime.id);
+    return { anime: pending === undefined ? anime : { ...anime, watched: pending }, busy: pending !== undefined, early: pending === undefined && notYetAired(anime.watched, info),
       nextIn: info?.nextAt ? countdownFromNow(info.nextAt) : undefined, waiting: Math.max(0, (info?.aired ?? 0) - anime.watched),
       onOpen: () => { if (openPosterQuickAction) openPosterQuickAction(anime); else router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } }); },
       onLongPress: () => router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }), onLog: () => addTrackerEpisode(anime) };

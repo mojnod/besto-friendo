@@ -127,7 +127,7 @@ def page(*, title, description, path, og_image, body, jsonld):
       <span>Besto Friendo is an independent app, not affiliated with AniList.</span>
       <nav aria-label="Footer">
         <a href="/privacy">Privacy</a>
-        <a data-link="github" href="#">GitHub</a>
+        <a href="https://github.com/mojnod/besto-friendo">GitHub</a>
         <a href="mailto:support@bestofriendo.com">support@bestofriendo.com</a>
       </nav>
     </div>
@@ -144,14 +144,16 @@ def crumbs(*items):
         {"@type": "ListItem", "position": i + 1, "name": name, "item": f"https://bestofriendo.com{path}"} for i, (name, path) in enumerate(items)]}
 
 
-CTA = """      <section class="arch-cta">
+def render_cta(show_index_link=True):
+    actions = """
+          <div class="actions">
+            <a class="button ghost" href="/archetypes/">See all twelve archetypes</a>
+          </div>""" if show_index_link else ""
+    return f"""      <section class="arch-cta">
         <div class="wrap">
           <h2>Find out which one you are</h2>
           <p class="section-lede">Besto Friendo reads your Besto Type from your AniList: what you watch and read, and how you rate it. You get a main type, a second one beside it and a taste chart across twelve themes, all worked out on your phone.</p>
-          <div class="actions">
-            <a class="button primary" data-link="play" href="#">Get it on Google Play</a>
-            <a class="button ghost" href="/archetypes/">See all twelve archetypes</a>
-          </div>
+          <p>Besto Friendo for Android is in closed beta. Google Play access is by invitation.</p>{actions}
         </div>
       </section>"""
 
@@ -253,7 +255,7 @@ def build():
       </div>
     </section>
 
-{CTA}"""
+{render_cta(True)}"""
         jsonld = {"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "@id": f"https://bestofriendo.com{path}", "url": f"https://bestofriendo.com{path}", "name": title,
              "description": description, "isPartOf": {"@id": "https://bestofriendo.com/#website"},
@@ -288,7 +290,7 @@ def build():
       </div>
     </section>
 
-{CTA}"""
+{render_cta(False)}"""
     jsonld = {"@context": "https://schema.org", "@graph": [
         {"@type": "CollectionPage", "@id": "https://bestofriendo.com/archetypes/", "url": "https://bestofriendo.com/archetypes/",
          "name": "The twelve Besto Type archetypes", "isPartOf": {"@id": "https://bestofriendo.com/#website"},

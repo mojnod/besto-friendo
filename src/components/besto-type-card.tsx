@@ -17,17 +17,25 @@ import { radarPoint, typeRadarSource, RADAR_VIEWBOX } from "../design/type-radar
 export const familyColor = (archetype: Archetype) => FAMILY_BY_ID[archetype.family].color;
 
 /** The 12-axis taste radar, with the axis names around it. A second shape (`compare`) is drawn dashed. */
-export function TypeRadar({ axes, color, size = 240, compare, labels = true }: { axes: AxisVector; color: string; size?: number; compare?: { axes: AxisVector; color: string }; labels?: boolean }) {
+export function TypeRadar({ axes, color, size = 240, compare, labels = true, overArtwork = false, onReady, onError }: { axes: AxisVector; color: string; size?: number; compare?: { axes: AxisVector; color: string }; labels?: boolean; overArtwork?: boolean; onReady?: () => void; onError?: () => void }) {
   const { c } = useUI();
-  const source = useMemo(() => typeRadarSource(axes, color, withAlpha(c.muted, 0.35), compare), [axes, color, c.muted, compare]);
+  const grid = overArtwork ? "rgba(235, 239, 251, 0.48)" : withAlpha(c.muted, 0.35);
+  const source = useMemo(() => typeRadarSource(axes, color, grid, compare), [axes, color, grid, compare]);
   const scale = size / RADAR_VIEWBOX;
+  const labelFont = overArtwork ? size * 0.053 : 10;
+  const labelWidth = overArtwork ? size * 0.46 : 76;
   const ranked = AXES.map((axis) => `${AXIS_LABELS[axis]} ${Math.round(axes[axis])}`).join(", ");
   return <View accessible accessibilityRole="image" accessibilityLabel={`Taste radar: ${ranked}`} style={{ width: size, height: size, alignSelf: "center" }}>
-    <Image source={{ uri: source }} contentFit="contain" transition={0} style={{ width: size, height: size }} />
+    <Image source={{ uri: source }} contentFit="contain" transition={0} onDisplay={onReady} onError={onError} style={{ width: size, height: size }} />
     {labels && AXES.map((axis, index) => {
-      const point = radarPoint(index, 122);
-      const strong = axes[axis] >= 60;
-      return <Text key={axis} numberOfLines={1} style={{ position: "absolute", width: 76, left: point.x * scale - 38, top: point.y * scale - 8, textAlign: "center", fontSize: 10, fontWeight: strong ? "800" : "600", color: strong ? familyColor(ARCHETYPE_BY_AXIS[axis]) : c.muted }}>{AXIS_LABELS[axis]}</Text>;
+      const point = radarPoint(index, 100, overArtwork ? 99 : undefined);
+      const score = axes[axis];
+      const strong = score >= 60;
+      const muted = overArtwork ? withAlpha("#D1D2DA", 0.6 + score / 200) : c.muted;
+      return <Text key={axis} numberOfLines={1} allowFontScaling={!overArtwork} style={[
+        { position: "absolute", width: labelWidth, left: point.x * scale - labelWidth / 2, top: point.y * scale - labelFont * 0.8, textAlign: "center", fontSize: labelFont, fontWeight: strong ? "800" : "600", color: strong ? familyColor(ARCHETYPE_BY_AXIS[axis]) : muted },
+        overArtwork && { textShadowColor: "#05050A", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: labelFont * 0.35 },
+      ]}>{AXIS_LABELS[axis]}</Text>;
     })}
   </View>;
 }

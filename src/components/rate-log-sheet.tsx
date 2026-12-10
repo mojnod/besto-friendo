@@ -89,28 +89,21 @@ export function RateLogSheet({ visible, anime, entry, score, signedIn, loading =
     }
     sheetExit(scrimOpacity, drawerOffset, height, (finished) => { if (finished) { mountedRef.current = false; setMounted(false); } });
   }, [visible, reducedMotion, height, scrimOpacity, drawerOffset]);
-  // An unrated title gets a predicted score. The request is given 1.5 s: past that, the slider shows and stays,
-  // rather than the prediction moving the thumb under a finger.
+  // A prediction arrives independently of the rating controls.
   const unreleased = Boolean(anime.unreleased);
   const wantsPrediction = visible && signedIn && !loading && !unreleased && entry?.score == null;
   const [prediction, setPrediction] = useState<{ id: number; value: ScorePrediction | null } | null>(null);
   useEffect(() => {
     if (!wantsPrediction) return;
-    let active = true;
-    const settle = (value: ScorePrediction | null) => { if (active) setPrediction((current) => current?.id === anime.id ? current : { id: anime.id, value }); };
-    const timer = setTimeout(() => settle(null), 1500);
-    loadScorePrediction(anime.id).then(settle, () => settle(null)).finally(() => clearTimeout(timer));
-    return () => { active = false; clearTimeout(timer); };
-  }, [wantsPrediction, anime.id]);
+    const controller = new AbortController();
+    void loadScorePrediction(anime, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setPrediction({ id: anime.id, value });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [wantsPrediction, anime]);
   const predictionHeld = prediction?.id === anime.id ? prediction : null;
-  const predictionPending = wantsPrediction && !predictionHeld;
   const shownPrediction = wantsPrediction ? predictionHeld?.value ?? null : null;
-  // A title they have watched opens on the slider set to the prediction: right, it is one tap on Rate; off, one drag.
-  // For a title they have not started (no status, or planned) the slider is left alone and the prediction is a hint.
-  const seen = Boolean(entry && ((entry.status != null && entry.status !== "plan") || entry.episodes > 0));
-  const presetFor = shownPrediction && seen ? anime.id : null;
-  useEffect(() => { if (presetFor != null && shownPrediction) onScoreChange(shownPrediction.score); }, [presetFor]); // eslint-disable-line react-hooks/exhaustive-deps -- once per title, not on every drag
-  const keptPrediction = Boolean(shownPrediction && seen && score === shownPrediction.score);
+  const keptPrediction = Boolean(shownPrediction && score === shownPrediction.score);
   const manga = anime.kind === "manga";
   const watch = quickWatchStep(entry?.status, anime.kind);
   const planned = entry?.status === "plan";
@@ -157,13 +150,13 @@ ${anilistUrl(anime.kind ?? "anime", anime.id)}` });
             {statusActions.map((option) => <SheetPressable key={"hint" in option ? "watch-status" : option.label} accessibilityRole="button" accessibilityHint={"hint" in option ? option.hint : undefined} accessibilityState={{ selected: option.active, disabled: saving || loading }} disabled={saving || loading} onPress={option.action} style={({ pressed }) => ({ flex: 1, minHeight: 72, alignItems: "center", justifyContent: "center", gap: 4, opacity: saving || loading ? 0.5 : pressed ? 0.68 : 1 })}><Pop trigger={option.active}><Icon name={option.icon} size={23} color={option.active ? c.accent : c.muted} /></Pop><Text style={[s.small, { fontSize: 12, color: option.active ? c.accent : c.text }]}>{option.label}</Text></SheetPressable>)}
           </View>
           <View style={{ paddingHorizontal: 22, paddingTop: 13, paddingBottom: 10, gap: 3, borderBottomWidth: 1, borderColor: c.border }}>
-            {unreleased ? <View style={{ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, minHeight: 32, borderRadius: 8, backgroundColor: c.accentSoft }}><Icon name="time-outline" size={17} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>Upcoming</Text></View><Text accessibilityRole="alert" style={[s.small, { flex: 1 }]}>{UNRELEASED_MESSAGE}</Text></View> : loading || predictionPending ? <View accessibilityRole="progressbar" accessibilityLabel={loading ? "Loading your saved rating" : "Loading your predicted score"} style={{ minHeight: 133, alignItems: "center", justifyContent: "center", gap: 10 }}><LoadingSpinner /></View> : <>
-              {shownPrediction && <View accessible accessibilityLabel={`${seen ? "Set to our prediction" : "We think you'd rate it"} ${shownPrediction.score.toFixed(2)}, based on ${shownPrediction.basis} shows you rated like it`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 34, marginBottom: 4, paddingHorizontal: 12, borderRadius: 17, alignSelf: "center", backgroundColor: c.accentSoft }}>
-                <Icon name="sparkles-outline" size={14} color={c.accent} /><Text style={[s.small, { color: c.text }]}>{seen ? "Our prediction " : "We think you’d rate it "}<Text style={{ color: c.accent, fontWeight: "800" }}>{shownPrediction.score.toFixed(2)}</Text>{seen ? " · drag if it’s off" : ""}</Text>
-              </View>}
+            {unreleased ? <View style={{ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, minHeight: 32, borderRadius: 8, backgroundColor: c.accentSoft }}><Icon name="time-outline" size={17} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>Upcoming</Text></View><Text accessibilityRole="alert" style={[s.small, { flex: 1 }]}>{UNRELEASED_MESSAGE}</Text></View> : loading ? <View accessibilityRole="progressbar" accessibilityLabel="Loading your saved rating" style={{ minHeight: 133, alignItems: "center", justifyContent: "center", gap: 10 }}><LoadingSpinner /></View> : <>
               <View style={{ minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}><Icon name="star" color={c.accent} size={19} /><Text style={{ color: c.accent, fontSize: 21, fontWeight: "800" }}>{score.toFixed(2)}</Text></View>
               <RatingScale value={score} onChange={onScoreChange} />
               <SheetPressable accessibilityRole="button" accessibilityState={{ disabled: saving || Boolean(signedIn && entry?.score === score) }} disabled={saving || Boolean(signedIn && entry?.score === score)} onPress={() => onSaveRating(keptPrediction ? { score, ratingSource: "predicted" } : undefined)} style={({ pressed }) => ({ minHeight: 48, justifyContent: "center", alignItems: "center", borderRadius: 10, opacity: saving ? 0.5 : pressed ? 0.65 : 1 })}><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{!signedIn ? "Sign in to rate" : entry?.score == null ? "Rate" : "Update rating"}</Text></SheetPressable>
+              {shownPrediction && <SheetPressable accessibilityRole="button" accessibilityLabel={`Use predicted rating ${shownPrediction.score.toFixed(2)}, based on ${shownPrediction.basis} similar titles`} disabled={saving} onPress={() => onScoreChange(shownPrediction.score)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 17, alignSelf: "center", backgroundColor: c.accentSoft }}>
+                <Icon name="sparkles-outline" size={14} color={c.accent} /><Text style={[s.small, { color: c.text }]}>Use predicted rating <Text style={{ color: c.accent, fontWeight: "800" }}>{shownPrediction.score.toFixed(2)}</Text></Text>
+              </SheetPressable>}
             </>}
           </View>
           {actions.map((action) => <SheetPressable key={action.label} accessibilityRole="button" disabled={saving} onPress={action.action} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 24, opacity: saving ? 0.5 : pressed ? 0.65 : 1 })}><Icon name={action.icon} color={c.muted} size={19} /><Text style={[s.cardTitle, { fontSize: 14 }]}>{action.label}</Text></SheetPressable>)}

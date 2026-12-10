@@ -10,7 +10,7 @@ import { usePagePreference } from "../data/use-page-preference";
 import type { Anime } from "../data/anime";
 import { kindOf, wordsFor } from "../data/media-words";
 import { KindSwitch } from "./kind-switch";
-import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
+import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, nextQuickLogProgress, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { loadCollapsedSections, loadLibraryColumns, saveCollapsedSections } from "../data/library-preferences";
 import { DEFAULT_LIBRARY_COLUMNS } from "../data/library-layout";
 import { FilterButton, FilterMenu, POSTER_GRID_GAP } from "./app-ui";
@@ -99,7 +99,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   const [confirmedIds, setConfirmedIds] = useState<Set<number>>(() => new Set());
   const confirmationTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   useEffect(() => () => { confirmationTimers.current.forEach(clearTimeout); }, []);
-  const [progressingIds, setProgressingIds] = useState<Set<number>>(() => new Set());
+  const [pendingProgress, setPendingProgress] = useState<ReadonlyMap<number, number>>(() => new Map());
   // The schedule behind the tracker's plus buttons: what has aired of each show being watched.
   const [airedInfo, setAiredInfo] = useState<ReadonlyMap<number, AiredInfo>>(() => new Map());
   // Only anime air on a schedule; manga chapters are logged without one.
@@ -110,7 +110,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
     void loadAiredInfo(trackedIds.split(",").map(Number)).then((info) => { if (active) setAiredInfo(info); }).catch(() => undefined);
     return () => { active = false; };
   }, [trackedIds]));
-  const progressingRef = useRef(new Set<number>());
+  const progressingRef = useRef(new Map<number, number>());
   // Select mode: tap titles to pick them, then change them all at once from the bar at the bottom.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
@@ -134,8 +134,9 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   // A rating or progress saved from a menu on this screen, or anywhere else, shows here at once.
   useEffect(() => subscribeQuickLogChanges((userId) => {
     if (userId !== getActiveQuickLogUserId()) return;
-    if (libraryIsFresh(userId)) { const next = getCachedQuickLogLibrary(userId); if (next) setSaved(next); }
-    else void loadQuickLogLibrary(userId).then(setSaved, () => undefined);
+    const next = getCachedQuickLogLibrary(userId);
+    if (next) setSaved(next);
+    else void loadQuickLogLibrary(userId, { priority: "background" }).then(setSaved, () => undefined);
   }), []);
   const everything = useMemo(() => signedIn === null ? [] : signedIn ? saved : library, [signedIn, saved, library]);
   const kindCounts = useMemo(() => signedIn === null ? undefined : { anime: everything.filter((anime) => kindOf(anime) === "anime").length, manga: everything.filter((anime) => kindOf(anime) === "manga").length }, [signedIn, everything]);
@@ -184,8 +185,8 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   }
   const logTrackerEpisode = useCallback(async (anime: Anime) => {
     if (progressingRef.current.has(anime.id)) return;
-    progressingRef.current.add(anime.id);
-    setProgressingIds(new Set(progressingRef.current));
+    progressingRef.current.set(anime.id, nextQuickLogProgress(anime));
+    setPendingProgress(new Map(progressingRef.current));
     setError("");
     try {
       if (anime.unreleased) throw new Error("This title has not aired yet. You can add it to planned.");
@@ -194,10 +195,10 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       }
       const result = await logNextQuickLogEpisode(anime);
       if (!result) return;
-      const { previous, entry } = result;
+      const { entry } = result;
       const nextStatus = entry.status === "completed" ? "completed" : "watching";
       setSaved((current) => current.map((item) => item.id === anime.id ? { ...item, status: nextStatus, watched: entry.episodes } : item));
-      updateQuickLog(anime.id, { status: nextStatus, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: previous.score });
+      updateQuickLog(anime.id, { status: nextStatus, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: entry.score });
       setConfirmedIds((current) => new Set(current).add(anime.id));
       const oldTimer = confirmationTimers.current.get(anime.id);
       if (oldTimer) clearTimeout(oldTimer);
@@ -210,7 +211,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       setError(cause instanceof Error ? cause.message : "Your progress could not be saved.");
     } finally {
       progressingRef.current.delete(anime.id);
-      setProgressingIds(new Set(progressingRef.current));
+      setPendingProgress(new Map(progressingRef.current));
     }
   }, [signedIn, showNotice, updateQuickLog]);
   // Past the latest aired episode of a show still airing: asked first. "Log anyway" is for a schedule that is late.
@@ -222,10 +223,12 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       { text: "Log anyway", onPress: () => void logTrackerEpisode(anime) },
     ]);
   }, [airedInfo, logTrackerEpisode]);
-  const renderLibraryRow = useCallback(({ item }: { item: LibraryRow }) => item.tracker
-    ? <TrackerCell kind={kind} anime={item.anime[0]} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(item.anime[0].id) : undefined} onAdd={addTrackerEpisode} pending={progressingIds.has(item.anime[0].id)} confirmed={confirmedIds.has(item.anime[0].id)} early={notYetAired(item.anime[0].watched, airedInfo.get(item.anime[0].id))} />
-    : <View style={{ flexDirection: "row", gap: POSTER_GRID_GAP, marginBottom: 10 }}>{item.anime.map((anime) => <PosterCell key={anime.id} anime={anime} width={posterWidth} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} />)}</View>,
-  [kind, showRatings, pressHint, tapAnime, holdAnime, selecting, selected, addTrackerEpisode, progressingIds, confirmedIds, posterWidth, airedInfo]);
+  const renderLibraryRow = useCallback(({ item }: { item: LibraryRow }) => {
+    if (!item.tracker) return <View style={{ flexDirection: "row", gap: POSTER_GRID_GAP, marginBottom: 10 }}>{item.anime.map((anime) => <PosterCell key={anime.id} anime={anime} width={posterWidth} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} />)}</View>;
+    const anime = item.anime[0];
+    const progress = pendingProgress.get(anime.id);
+    return <TrackerCell kind={kind} anime={progress === undefined ? anime : { ...anime, watched: progress }} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} onAdd={addTrackerEpisode} pending={progress !== undefined} confirmed={confirmedIds.has(anime.id)} early={progress === undefined && notYetAired(anime.watched, airedInfo.get(anime.id))} />;
+  }, [kind, showRatings, pressHint, tapAnime, holdAnime, selecting, selected, addTrackerEpisode, pendingProgress, confirmedIds, posterWidth, airedInfo]);
   return <View style={{ flex: 1, backgroundColor: c.background }}>
     <Reanimated.View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={[{ position: "absolute", top: insets.top, left: 0, right: 0, zIndex: 20, elevation: 20, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 }, headerSlide]}>
       <ChromeBackdrop style={{ top: -insets.top }} />
@@ -274,7 +277,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       renderSectionFooter={({ section }) => <View style={{ height: section.data.length ? 12 : 2 }} />}
       ListEmptyComponent={signedIn === null ? (filter === "Watching" ? <LibraryTrackerSkeleton label={kind === "manga" ? "Loading manga you’re reading" : "Loading shows you’re watching"} active={focused} /> : <PosterGridSkeleton label="Loading your library" columns={columns} posterWidth={posterWidth} aspectRatio={0.72} section active={focused} />) : !error ? <Text style={s.body}>{query ? `No matching ${words.noun}.` : `No ${words.noun} in this section yet.`}</Text> : null}
     />
-    <LibraryFastScroll key={JSON.stringify([kind, filter, sort, columns, searchTerm, [...collapsed]])} count={items.length} contentHeight={contentHeight} viewportHeight={listHeight} onSeek={seekLibrary} />
+    <LibraryFastScroll key={JSON.stringify([kind, filter, sort, columns, [...collapsed]])} count={items.length} contentHeight={contentHeight} viewportHeight={listHeight} onSeek={seekLibrary} />
     </ChromeBlurTarget>
     {!selecting && <><ScrollFloating><Pressable accessibilityRole="button" accessibilityLabel={`Add ${words.noun} to your library`} accessibilityHint="Opens search" onPress={() => router.push({ pathname: "/search", params: { focus: "1", mode: "library" } })}
       style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), elevation: 6, shadowColor: "#000000", shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, opacity: pressed ? 0.8 : 1 })}>
@@ -383,7 +386,7 @@ const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, 
     <View style={{ justifyContent: "center" }}>
       {selected == null && kind === "anime" && anime.watched > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Episode ${anime.watched} discussion for ${anime.title}`} onPress={() => router.push({ pathname: "/episode-chat", params: { animeId: String(anime.id), episode: String(anime.watched) } })}
         style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : 1 })}><Icon name="chatbubble-outline" size={19} color={c.muted} /></Pressable>}
-      {selected == null && <Pressable accessibilityRole="button" accessibilityLabel={confirmed ? `${words.Unit} ${anime.watched} logged for ${anime.title}` : early ? `Episode ${anime.watched + 1} of ${anime.title} is not out yet` : `Log ${words.unit} ${anime.watched + 1} of ${anime.title}`} accessibilityState={{ disabled: pending || confirmed, busy: pending }} disabled={pending || confirmed} onPress={() => void onAdd(anime)} style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed || pending ? 0.65 : early ? 0.4 : 1 })}><Icon name={pending ? "hourglass-outline" : confirmed ? "checkmark-circle" : early ? "add-circle-outline" : "add-circle"} size={20} color={c.accent} /></Pressable>}
+      {selected == null && <Pressable accessibilityRole="button" accessibilityLabel={pending ? `Saving ${words.unit} ${anime.watched} for ${anime.title}` : confirmed ? `${words.Unit} ${anime.watched} logged for ${anime.title}` : early ? `Episode ${anime.watched + 1} of ${anime.title} is not out yet` : `Log ${words.unit} ${anime.watched + 1} of ${anime.title}`} accessibilityState={{ disabled: pending || confirmed, busy: pending }} disabled={pending || confirmed} onPress={() => void onAdd(anime)} style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed || pending ? 0.65 : early ? 0.4 : 1 })}><Icon name={pending ? "hourglass-outline" : confirmed ? "checkmark-circle" : early ? "add-circle-outline" : "add-circle"} size={20} color={c.accent} /></Pressable>}
     </View>
   </View>;
 });

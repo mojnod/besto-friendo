@@ -41,7 +41,7 @@ export function ContinueTrackingHero({ anime, busy = false, early = false, nextI
   const { words, unit, next, note } = trackingNote(anime, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
   const art = anime.banner ?? anime.cover;
-  const status = [`${unit} ${anime.watched}${anime.episodes ? ` of ${anime.episodes}` : ""}`, note].filter(Boolean).join(" · ");
+  const status = [`${unit} ${anime.watched}${anime.episodes ? ` of ${anime.episodes}` : ""}`, busy ? null : note].filter(Boolean).join(" · ");
   return <Pressable accessibilityRole="button" accessibilityLabel={`Up next: ${anime.title}, ${status}`} accessibilityHint="Opens rating, list, and other actions. Long press to quick log" delayLongPress={350} onLongPress={onLongPress} onPress={onOpen}
     style={({ pressed }) => ({ height: 190, borderRadius: 20, overflow: "hidden", backgroundColor: c.surface, justifyContent: "flex-end", padding: 16, opacity: pressed ? 0.85 : 1 })}>
     {!!art && <FadeImage source={{ uri: art }} contentFit="cover" blurRadius={anime.banner ? 0 : 20} accessible={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />}
@@ -53,10 +53,10 @@ export function ContinueTrackingHero({ anime, busy = false, early = false, nextI
       <View accessible={false} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: share != null ? "rgba(255,255,255,0.16)" : "transparent", overflow: "hidden" }}>
         {share != null && <View style={{ width: `${share * 100}%`, height: 4, borderRadius: 2, backgroundColor: c.accentFill ?? c.accent }} />}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onLog} hitSlop={8}
+      <Pressable accessibilityRole="button" accessibilityLabel={busy ? `Saving ${words.unit} ${anime.watched} of ${anime.title}` : early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onLog} hitSlop={8}
         style={({ pressed }) => ({ height: 36, paddingHorizontal: 16, borderRadius: 18, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: early ? "rgba(255,255,255,0.14)" : "#FFFFFF", opacity: pressed ? 0.7 : 1 })}>
         <Icon name={busy ? "hourglass-outline" : early ? "time-outline" : "add"} size={16} color={early ? "#FFFFFF" : "#0B0B0D"} />
-        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{early && nextIn ? nextIn : `Log ${unit} ${next}`}</Text>
+        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{busy ? "Saving…" : early && nextIn ? nextIn : `Log ${unit} ${next}`}</Text>
       </Pressable>
     </View>
   </Pressable>;

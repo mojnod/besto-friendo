@@ -1,20 +1,20 @@
 import { loadSession } from "./session";
 import { type Anime, type MediaKind } from "./anime";
 import { readDeviceCache, removeDeviceCache } from "./device-cache";
-import { readLibraryFile, removeLibraryFiles, saveLibraryFile } from "./library-file";
+import { readLibrarySnapshot, removeLibraryFiles, saveLibraryFile } from "./library-file";
 import { markRecommendationsStale } from "./recommendation-cache";
 import { notePersonaProgress } from "./persona-progress";
 import { titleIsUnreleased, UNRELEASED_MESSAGE } from "./release";
 import { invalidateFeeds } from "./feed-cache";
-import { forgetScorePredictions } from "./score-prediction";
 import {
-  aniListStatus, appStatus, deleteEntry, entryScore, fetchFavouriteIds, fetchListCollection, fetchOwnEntry, saveEntry,
+  aniListStatus, appStatus, deleteEntry, entryScore, fetchFavouriteIds, fetchLibraryBundle, fetchListCollection, fetchOwnEntry, saveEntry,
   setFavourite, type AniListStatus, type EntryChanges, type ListEntryRow,
 } from "./anilist/library";
 import { fuzzyToIso, isoToFuzzy, mediaToAnime } from "./anilist/media";
 import { cachedMedia, rememberMedia } from "./anilist/media-cache";
-import { gql } from "./anilist/client";
+import { gql, type GqlOptions } from "./anilist/client";
 import { readLocal, updateLocal } from "./local-store";
+import { createKeyedCache } from "./keyed-cache";
 
 /**
  * The member's library: their AniList anime and manga lists. Every save is a write to their AniList account; this
@@ -83,11 +83,16 @@ export async function cycleQuickWatchStatus(userId: string, anime: Anime, previo
 // --- what is held ---------------------------------------------------------------------------------------------------
 
 /** AniList's own side of an entry, needed to save it again correctly. */
-type EntryMeta = { listEntryId: number | null; aniStatus: AniListStatus | null; repeat: number; startedAt: string | null; completedAt: string | null; updatedAt: number | null };
+type EntryMeta = { listEntryId: number | null; aniStatus: AniListStatus | null; repeat: number; startedAt: string | null; completedAt: string | null; updatedAt: number | null; note: string; customLists?: string[] };
+type SavedEntry = { entry: QuickLogEntry; meta: EntryMeta };
+const ENTRY_FRESH_MS = 5 * 60_000;
+const savedEntries = createKeyedCache<SavedEntry>({ name: "recent-library-entry", version: 1, ttlMs: ENTRY_FRESH_MS, maxEntries: 80, persist: true, sealed: true });
 
 const entryCache = new Map<string, QuickLogEntry>();
 const metaCache = new Map<string, EntryMeta>();
+const entryCheckedAt = new Map<string, number>();
 const libraryCache = new Map<string, Anime[]>();
+const libraryRestores = new Map<string, Promise<Anime[] | null>>();
 const libraryLoads = new Map<string, Promise<Anime[]>>();
 const libraryRevisions = new Map<string, number>();
 let activeQuickLogUserId: string | null = null;
@@ -96,8 +101,20 @@ const libraryCacheKey = (userId: string) => `library:${userId}`;
 function entryCacheKey(userId: string, mediaId: number) { return `${userId}:${mediaId}`; }
 const memoryOnlyLibraries = new Set<string>();
 
+function collectEntryMetas(userId: string): Record<string, EntryMeta> | undefined {
+  const prefix = `${userId}:`;
+  const metas: Record<string, EntryMeta> = {};
+  let count = 0;
+  for (const [key, meta] of metaCache) {
+    if (!key.startsWith(prefix)) continue;
+    metas[key.slice(prefix.length)] = meta;
+    count++;
+  }
+  return count > 0 ? metas : undefined;
+}
+
 function persistLibrary(userId: string, library: Anime[]) {
-  if (!memoryOnlyLibraries.has(userId)) saveLibraryFile(userId, library, () => removeDeviceCache(libraryCacheKey(userId)));
+  if (!memoryOnlyLibraries.has(userId)) saveLibraryFile(userId, library, () => removeDeviceCache(libraryCacheKey(userId)), libraryLoadedAt.get(userId), collectEntryMetas(userId));
 }
 
 function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, justWatched = false) {
@@ -132,6 +149,11 @@ function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, ju
 export function getCachedQuickLogEntry(userId: string, mediaId: number): QuickLogEntry | null {
   return entryCache.get(entryCacheKey(userId, mediaId)) ?? null;
 }
+export function getFreshQuickLogEntry(userId: string, mediaId: number): QuickLogEntry | null {
+  const key = entryCacheKey(userId, mediaId);
+  const at = entryCheckedAt.get(key);
+  return at !== undefined && Date.now() - at < ENTRY_FRESH_MS ? entryCache.get(key) ?? null : null;
+}
 export function getCachedQuickLogEntryForActiveUser(mediaId: number): QuickLogEntry | null {
   return activeQuickLogUserId ? getCachedQuickLogEntry(activeQuickLogUserId, mediaId) : null;
 }
@@ -145,22 +167,79 @@ export function quickLogEntryDates(userId: string, mediaId: number): { startedAt
 export function isQuickLogRewatching(userId: string, mediaId: number): boolean {
   return metaCache.get(entryCacheKey(userId, mediaId))?.aniStatus === "REPEATING";
 }
+/** Cached custom-list memberships for one entry from hydrated metaCache, or null when not yet known. */
+export function getCachedCustomLists(userId: string, mediaId: number): { enabled: string[]; onList: boolean } | null {
+  const meta = metaCache.get(entryCacheKey(userId, mediaId));
+  if (!meta || meta.customLists === undefined) return null;
+  return { enabled: [...meta.customLists], onList: meta.listEntryId != null || meta.aniStatus != null };
+}
+/** Updates cached entry metadata (and persists if the library is cached) after saving custom lists. */
+export function noteCustomListsSaved(userId: string, mediaId: number, enabled: string[], listEntryId?: number | null) {
+  const key = entryCacheKey(userId, mediaId);
+  const prev = metaCache.get(key);
+  const nextMeta: EntryMeta = {
+    ...(prev ?? metaFrom(null)),
+    ...(listEntryId != null && (!prev || prev.listEntryId == null) ? { listEntryId } : {}),
+    ...(!prev?.aniStatus ? { aniStatus: "PLANNING" as AniListStatus } : {}),
+    customLists: [...enabled],
+  };
+  metaCache.set(key, nextMeta);
+  const entry = entryCache.get(key);
+  if (entry) saveEntrySnapshot(userId, mediaId, entry);
+  const library = libraryCache.get(userId);
+  if (library) persistLibrary(userId, library);
+}
 export function getCachedQuickLogLibrary(userId: string): Anime[] | null { return libraryCache.get(userId) ?? null; }
 
 /** The last library this device saw for the member (memory first, then storage), for painting before AniList answers. */
-export async function readCachedQuickLogLibrary(userId: string): Promise<Anime[] | null> {
+export function readCachedQuickLogLibrary(userId: string): Promise<Anime[] | null> {
   const memory = libraryCache.get(userId);
-  if (memory) return memory;
+  if (memory) return Promise.resolve(memory);
+  const pending = libraryRestores.get(userId);
+  if (pending) return pending;
+  const restore = restoreQuickLogLibrary(userId).finally(() => { if (libraryRestores.get(userId) === restore) libraryRestores.delete(userId); });
+  libraryRestores.set(userId, restore);
+  return restore;
+}
+
+function isValidEntryMeta(value: unknown): value is EntryMeta {
+  if (!value || typeof value !== "object") return false;
+  const meta = value as Partial<EntryMeta>;
+  return (meta.listEntryId === null || typeof meta.listEntryId === "number")
+    && (meta.aniStatus === null || typeof meta.aniStatus === "string")
+    && typeof meta.repeat === "number"
+    && (meta.startedAt === null || typeof meta.startedAt === "string")
+    && (meta.completedAt === null || typeof meta.completedAt === "string")
+    && (meta.updatedAt === null || typeof meta.updatedAt === "number")
+    && typeof meta.note === "string"
+    && (meta.customLists === undefined || (Array.isArray(meta.customLists) && meta.customLists.every((item) => typeof item === "string")));
+}
+
+async function restoreQuickLogLibrary(userId: string): Promise<Anime[] | null> {
   const generation = libraryGeneration;
-  const file = await readLibraryFile(userId);
+  const file = await readLibrarySnapshot(userId);
   if (generation !== libraryGeneration) return null;
-  const stored = (file ?? await readDeviceCache<Anime[]>(libraryCacheKey(userId))) as Anime[] | null;
+  const stored = (file?.rows ?? await readDeviceCache<Anime[]>(libraryCacheKey(userId))) as Anime[] | null;
   if (generation !== libraryGeneration || !Array.isArray(stored)) return null;
   if (!libraryCache.has(userId)) {
     const visible = stored.filter(hasLibraryContent);
     libraryCache.set(userId, visible);
+    if (file?.syncedAt) libraryLoadedAt.set(userId, file.syncedAt);
+    rememberMedia(visible);
+    const metas = file?.metas;
     for (const anime of visible) {
-      if (!entryCache.has(entryCacheKey(userId, anime.id))) entryCache.set(entryCacheKey(userId, anime.id), entryFromAnime(anime));
+      const key = entryCacheKey(userId, anime.id);
+      if (!entryCache.has(key)) entryCache.set(key, entryFromAnime(anime));
+      const savedMeta = metas?.[String(anime.id)];
+      if (isValidEntryMeta(savedMeta)) {
+        if (!metaCache.has(key)) {
+          metaCache.set(key, {
+            ...savedMeta,
+            ...(savedMeta.customLists ? { customLists: [...savedMeta.customLists] } : {}),
+          });
+        }
+        if (file?.syncedAt && !entryCheckedAt.has(key)) entryCheckedAt.set(key, file.syncedAt);
+      }
     }
   }
   return libraryCache.get(userId) ?? stored;
@@ -172,20 +251,23 @@ export function forgetQuickLogLibraries() {
   activeQuickLogUserId = null;
   removeLibraryFiles();
   libraryCache.clear();
+  libraryRestores.clear();
   libraryLoads.clear();
   libraryLoadedAt.clear();
   entryCache.clear();
   metaCache.clear();
+  entryCheckedAt.clear();
+  savedEntries.forget();
   libraryRevisions.clear();
   memoryOnlyLibraries.clear();
 }
 
 const libraryLoadedAt = new Map<string, number>();
-export const LIBRARY_FRESH_MS = 60_000;
+export const LIBRARY_FRESH_MS = 20 * 60_000;
 
 export function libraryIsFresh(userId: string, maxAgeMs = LIBRARY_FRESH_MS, now = Date.now()): boolean {
   const at = libraryLoadedAt.get(userId);
-  return at !== undefined && libraryCache.has(userId) && now - at < maxAgeMs;
+  return at !== undefined && at <= now && libraryCache.has(userId) && now - at < maxAgeMs;
 }
 
 type QuickLogChangeListener = (userId: string, mediaId: number) => void;
@@ -195,16 +277,20 @@ export function subscribeQuickLogChanges(listener: QuickLogChangeListener): () =
   return () => { changeListeners.delete(listener); };
 }
 const showFollowListeners = new Set<(mediaId: number) => void>();
+const followChangeListeners = new Set<() => void>();
 /** Hears when the member starts following a show's episodes (for asking notification permission). */
 export function subscribeShowFollows(listener: (mediaId: number) => void): () => void {
   showFollowListeners.add(listener);
   return () => { showFollowListeners.delete(listener); };
 }
+export function subscribeFollowChanges(listener: () => void): () => void {
+  followChangeListeners.add(listener);
+  return () => { followChangeListeners.delete(listener); };
+}
 
 function announceChange(userId: string, mediaId: number) {
   libraryRevisions.set(userId, (libraryRevisions.get(userId) ?? 0) + 1);
-  if (!libraryCache.get(userId)?.some((anime) => anime.id === mediaId)) libraryLoadedAt.delete(userId);
-  invalidateFeeds();
+  invalidateFeeds(undefined, "own-list");
   for (const listener of [...changeListeners]) listener(userId, mediaId);
 }
 
@@ -225,11 +311,19 @@ export async function followedShows(userId: string): Promise<number[]> {
 }
 async function setFollowing(userId: string, mediaId: number, following: boolean) {
   await updateLocal<number[]>(FOLLOWS, userId, [], (ids) => following ? [...new Set([...ids, mediaId])] : ids.filter((id) => id !== mediaId));
+  for (const listener of followChangeListeners) listener();
 }
 
 // --- one entry ----------------------------------------------------------------------------------------------------------
 
+function customListsFrom(raw: ListEntryRow["customLists"]): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  return Object.entries(raw).flatMap(([name, enabled]) => enabled ? [name] : []);
+}
+
 function metaFrom(row: ListEntryRow | null): EntryMeta {
+  const customLists = row ? customListsFrom(row.customLists) : undefined;
   return {
     listEntryId: row?.id ?? null,
     aniStatus: row?.status ?? null,
@@ -237,6 +331,8 @@ function metaFrom(row: ListEntryRow | null): EntryMeta {
     startedAt: row ? fuzzyToIso(row.startedAt) : null,
     completedAt: row ? fuzzyToIso(row.completedAt) : null,
     updatedAt: row?.updatedAt ?? null,
+    note: row?.notes ?? "",
+    ...(customLists !== undefined ? { customLists } : {}),
   };
 }
 
@@ -249,27 +345,58 @@ const OTHER_ENTRY = `query ($userId: Int, $mediaId: Int) { MediaList(userId: $us
   id status score(format: POINT_10_DECIMAL) progress repeat startedAt { year month day } completedAt { year month day } updatedAt
 } }`;
 
-export async function loadQuickLogEntry(userId: string, mediaId: number): Promise<QuickLogEntry> {
+type EntryReadOptions = Pick<GqlOptions, "signal" | "priority" | "cacheMs">;
+
+async function readQuickLogEntry(userId: string, mediaId: number, options: EntryReadOptions) {
+  const key = entryCacheKey(userId, mediaId);
+  if (options.signal?.aborted) throw new Error("The entry load was cancelled.");
+  const cached = options.cacheMs === 0 ? null : getFreshQuickLogEntry(userId, mediaId);
+  const cachedMeta = metaCache.get(key);
+  if (cached && cachedMeta) return { entry: cached, meta: cachedMeta };
+  const before = entryCache.get(key);
+  const generation = libraryGeneration;
   const follows = await followedShows(userId);
-  let row: ListEntryRow | null;
-  let favourite: boolean;
-  if (userId === activeQuickLogUserId || userId === (await loadSession())?.user.id) {
-    ({ entry: row, favourite } = await fetchOwnEntry(mediaId));
-  } else {
-    const data = await gql<{ MediaList: ListEntryRow | null }>(OTHER_ENTRY, { userId: Number(userId), mediaId }).catch(() => ({ MediaList: null }));
-    row = data.MediaList;
-    favourite = false;
-  }
-  const entry: QuickLogEntry = {
-    score: entryScore(row?.score),
-    status: appStatus(row?.status),
-    favorite: favourite,
-    episodes: row?.progress ?? 0,
-    following: follows.includes(mediaId),
+  const own = userId === activeQuickLogUserId || userId === (await loadSession())?.user.id;
+  const saved = own && options.cacheMs !== 0 ? await savedEntries.read(key).catch(() => null) : null;
+  if (generation !== libraryGeneration || options.signal?.aborted) throw new Error("The entry load was cancelled.");
+  const snapshot = saved && savedEntries.isFresh(saved) && saved.at >= (libraryLoadedAt.get(userId) ?? 0) ? saved : null;
+  const following = follows.includes(mediaId);
+  const result = snapshot
+    ? { entry: { ...snapshot.value.entry, following }, meta: snapshot.value.meta }
+    : await fetchQuickLogEntry(userId, mediaId, own, following, options);
+  // A read already on its way can arrive after a local save has supplied a newer entry.
+  if (generation !== libraryGeneration || options.signal?.aborted) throw new Error("The entry load was cancelled.");
+  const latest = entryCache.get(key);
+  const latestMeta = metaCache.get(key);
+  if (latest && latest !== before && latestMeta) return { entry: latest, meta: latestMeta };
+  metaCache.set(key, result.meta);
+  entryCheckedAt.set(key, snapshot?.at ?? Date.now());
+  rememberEntry(userId, mediaId, result.entry);
+  if (own && !snapshot) savedEntries.write(key, result);
+  return result;
+}
+
+async function fetchQuickLogEntry(userId: string, mediaId: number, own: boolean, following: boolean, options: EntryReadOptions): Promise<SavedEntry> {
+  const { entry: row, favourite } = own ? await fetchOwnEntry(mediaId, options) : {
+    entry: (await gql<{ MediaList: ListEntryRow | null }>(OTHER_ENTRY, { userId: Number(userId), mediaId }, { ...options, cacheTags: ["library"] }).catch(() => ({ MediaList: null }))).MediaList,
+    favourite: false,
   };
-  metaCache.set(entryCacheKey(userId, mediaId), metaFrom(row));
-  rememberEntry(userId, mediaId, entry);
-  return entry;
+  return {
+    entry: { score: entryScore(row?.score), status: appStatus(row?.status), favorite: favourite, episodes: row?.progress ?? 0, following },
+    meta: own && !row ? { ...metaFrom(null), customLists: [] } : metaFrom(row),
+  };
+}
+
+function saveEntrySnapshot(userId: string, mediaId: number, entry: QuickLogEntry) {
+  const key = entryCacheKey(userId, mediaId);
+  const meta = metaCache.get(key);
+  if (!meta) return;
+  entryCheckedAt.set(key, Date.now());
+  savedEntries.write(key, { entry, meta });
+}
+
+export async function loadQuickLogEntry(userId: string, mediaId: number, options: EntryReadOptions = {}): Promise<QuickLogEntry> {
+  return (await readQuickLogEntry(userId, mediaId, options)).entry;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -279,7 +406,10 @@ const today = () => new Date().toISOString().slice(0, 10);
  * completing a title fills in its full episode count, and a rating with no status is saved as Completed (AniList
  * has no list entry without a status). Screens must keep the returned entry.
  */
-export async function saveQuickLogEntry(userId: string, mediaId: number, previous: QuickLogEntry, next: QuickLogEntry, airing: boolean, totalEpisodes = 0, _options: { ratingSource?: "predicted" } = {}): Promise<QuickLogEntry> {
+export async function saveQuickLogEntry(userId: string, mediaId: number, previous: QuickLogEntry, next: QuickLogEntry, airing: boolean, totalEpisodes = 0, options: {
+  ratingSource?: "predicted";
+  fields?: Pick<EntryChanges, "startedAt" | "completedAt" | "notes">;
+} = {}): Promise<QuickLogEntry> {
   let saved: QuickLogEntry = next.status === "completed" && totalEpisodes > 0 ? { ...next, episodes: totalEpisodes } : next;
   if (!Number.isInteger(saved.episodes) || saved.episodes < 0) throw new Error("Enter a whole number of 0 or more.");
   const startsProgress = (saved.score != null && saved.score !== previous.score)
@@ -288,20 +418,36 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   if (startsProgress && await titleIsUnreleased(mediaId)) throw new Error(UNRELEASED_MESSAGE);
 
   const key = entryCacheKey(userId, mediaId);
-  const meta = metaCache.get(key) ?? metaFrom(null);
+  const generation = libraryGeneration;
   const listChanged = previous.score !== saved.score || previous.status !== saved.status || previous.episodes !== saved.episodes;
+  const hasFields = Boolean(options.fields && Object.values(options.fields).some((value) => value !== undefined));
+  if (!metaCache.has(key) && (listChanged || hasFields) && userId.trim() !== "" && Number.isInteger(Number(userId))) {
+    const { entry: remote } = await fetchOwnEntry(mediaId, { cacheMs: 0 });
+    if (generation !== libraryGeneration) throw new Error("Your session changed. Sign in again.");
+    metaCache.set(key, metaFrom(remote));
+  }
+  const meta = metaCache.get(key) ?? metaFrom(null);
   const kind = cachedMedia(mediaId)?.kind ?? libraryCache.get(userId)?.find((anime) => anime.id === mediaId)?.kind ?? "anime";
+  const changes: EntryChanges = {};
+  entryCheckedAt.delete(key);
+  savedEntries.invalidate(key);
 
   if (listChanged) {
     const leavesList = saved.score == null && saved.status == null && saved.episodes === 0;
     if (leavesList) {
-      if (meta.listEntryId) await deleteEntry(meta.listEntryId);
-      metaCache.set(key, metaFrom(null));
+      if (options.fields?.notes || options.fields?.startedAt || options.fields?.completedAt) {
+        Object.assign(changes, { status: "PLANNING", score: null, progress: 0 });
+      } else {
+        if (meta.listEntryId) await deleteEntry(meta.listEntryId);
+        metaCache.set(key, { ...metaFrom(null), customLists: [] });
+      }
     } else {
       // A rating or progress with no status: AniList needs one.
       if (saved.status == null) saved = { ...saved, status: saved.episodes > 0 && !(totalEpisodes > 0 && saved.episodes >= totalEpisodes) ? "watching" : "completed" };
       const status = aniListStatus(saved.status, meta.aniStatus);
-      const changes: EntryChanges = { status, score: saved.score, progress: saved.episodes };
+      if (!meta.listEntryId || status !== meta.aniStatus) changes.status = status;
+      if (saved.score !== previous.score) changes.score = saved.score;
+      if (saved.episodes !== previous.episodes) changes.progress = saved.episodes;
       if (status === "CURRENT" && !meta.startedAt) changes.startedAt = isoToFuzzy(today());
       if (status === "COMPLETED" && meta.aniStatus !== "COMPLETED") {
         if (!meta.completedAt || meta.aniStatus === "REPEATING") changes.completedAt = isoToFuzzy(today());
@@ -309,17 +455,26 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
         // Finishing a rewatch counts it.
         if (meta.aniStatus === "REPEATING") changes.repeat = meta.repeat + 1;
       }
-      const row = await saveEntry(mediaId, changes);
-      metaCache.set(key, metaFrom(row));
-      saved = { ...saved, score: entryScore(row.score), status: appStatus(row.status), episodes: row.progress ?? saved.episodes };
     }
+  }
+  const extra = options.fields;
+  if (!metaCache.get(key)?.listEntryId && !changes.status && (extra?.notes || extra?.startedAt || extra?.completedAt)) {
+    changes.status = "PLANNING";
+  }
+  if (metaCache.get(key)?.listEntryId || changes.status || extra?.notes || extra?.startedAt || extra?.completedAt) Object.assign(changes, extra);
+  if (Object.keys(changes).length) {
+    const row = await saveEntry(mediaId, changes);
+    metaCache.set(key, metaFrom(row));
+    saved = { ...saved, score: entryScore(row.score), status: appStatus(row.status), episodes: row.progress ?? saved.episodes };
   }
   if (previous.favorite !== saved.favorite) {
     const favourite = await setFavourite(kind, mediaId, saved.favorite).catch((cause: unknown) => {
-      throw new Error(`${listChanged ? "Your list was saved, but " : ""}the favourite could not be changed: ${cause instanceof Error ? cause.message : String(cause)}`);
+      entryCheckedAt.delete(key);
+      throw new Error(`${listChanged || Object.keys(changes).length ? "Your list was saved, but " : ""}the favourite could not be changed: ${cause instanceof Error ? cause.message : String(cause)}`);
     });
     saved = { ...saved, favorite: favourite };
   }
+  if (generation !== libraryGeneration) throw new Error("Your session changed. Sign in again.");
   // Following a show's episodes is for airing alerts on this phone.
   const shouldFollow = airing && kind === "anime" && (saved.status === "plan" || saved.status === "watching");
   if (previous.following !== shouldFollow) {
@@ -328,24 +483,37 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   }
   const stored = { ...saved, following: shouldFollow };
   rememberEntry(userId, mediaId, stored, stored.episodes > previous.episodes);
+  saveEntrySnapshot(userId, mediaId, stored);
   announceChange(userId, mediaId);
-  if (previous.score !== stored.score) forgetScorePredictions(userId);
-  if (previous.score !== stored.score || previous.status !== stored.status) await markRecommendationsStale(userId);
+  if (previous.score !== stored.score || previous.status !== stored.status) void markRecommendationsStale(userId);
   if (previous.score !== stored.score) void notePersonaProgress(userId, previous.score == null && stored.score != null);
   return stored;
 }
 
 /** Log the next episode (or chapter) with the same capped progress and completion rules in every tracker. */
+export function nextQuickLogProgress(anime: Pick<Anime, "episodes" | "watched">) {
+  return anime.episodes > 0 ? Math.min(anime.watched + 1, anime.episodes) : anime.watched + 1;
+}
+
+const progressWrites = new Map<string, Promise<unknown>>();
 export async function logNextQuickLogEpisode(anime: Anime) {
   const userId = await quickLogSession();
   if (!userId) throw new Error("Your session expired. Sign in with AniList again to update progress.");
-  const previous = await loadQuickLogEntry(userId, anime.id);
-  const episodes = anime.episodes > 0 ? Math.min(previous.episodes + 1, anime.episodes) : previous.episodes + 1;
-  const status: QuickLogStatus = anime.episodes > 0 && episodes >= anime.episodes ? "completed" : "watching";
-  const next = { ...previous, status, episodes };
-  if (next.episodes === previous.episodes && next.status === previous.status) return null;
-  const entry = await saveQuickLogEntry(userId, anime.id, previous, next, Boolean(anime.airing), anime.episodes);
-  return { previous, entry };
+  const key = entryCacheKey(userId, anime.id);
+  const generation = libraryGeneration;
+  const write = (progressWrites.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    if (generation !== libraryGeneration) throw new Error("Your session changed. Sign in again.");
+    const previous = getFreshQuickLogEntry(userId, anime.id) ?? await loadQuickLogEntry(userId, anime.id);
+    const episodes = nextQuickLogProgress({ episodes: anime.episodes, watched: previous.episodes });
+    const status: QuickLogStatus = anime.episodes > 0 && episodes >= anime.episodes ? "completed" : "watching";
+    const next = { ...previous, status, episodes };
+    if (next.episodes === previous.episodes && next.status === previous.status) return null;
+    const entry = await saveQuickLogEntry(userId, anime.id, previous, next, Boolean(anime.airing), anime.episodes);
+    return { previous, entry };
+  });
+  progressWrites.set(key, write);
+  try { return await write; }
+  finally { if (progressWrites.get(key) === write) progressWrites.delete(key); }
 }
 
 // --- watch dates and rewatches ---------------------------------------------------------------------------------------------
@@ -388,12 +556,21 @@ export async function loadQuickLogWatch(userId: string, mediaId: number): Promis
 }
 
 export async function loadQuickLogWatchSessions(userId: string, mediaId: number): Promise<QuickLogWatchSession[]> {
-  const current = await loadQuickLogWatch(userId, mediaId);
+  return quickLogWatchSessions(userId, mediaId, await loadQuickLogWatch(userId, mediaId));
+}
+
+async function quickLogWatchSessions(userId: string, mediaId: number, current: QuickLogWatch): Promise<QuickLogWatchSession[]> {
   const past = (await pastWatches(userId, mediaId)).filter((watch) => watch.sequence < current.sequence);
   return [
     ...past.map((watch) => ({ id: `past-${watch.sequence}`, sequence: watch.sequence, startDate: watch.startDate, endDate: watch.endDate, startedAt: watch.startDate || null, completedAt: watch.endDate || null, updatedAt: null })),
     { ...current, id: "current" },
   ];
+}
+
+export async function loadQuickLogEditor(userId: string, mediaId: number, options: EntryReadOptions = {}) {
+  const { entry, meta } = await readQuickLogEntry(userId, mediaId, options);
+  const watch = watchFromMeta(meta);
+  return { entry, note: meta.note, watch, sessions: await quickLogWatchSessions(userId, mediaId, watch) };
 }
 
 export async function saveQuickLogPastWatchDates(userId: string, mediaId: number, previous: QuickLogWatchSession, startDate: string, endDate: string): Promise<QuickLogWatchSession> {
@@ -415,15 +592,20 @@ export function quickLogDateError(startDate: string, endDate: string): string | 
   return startDate && endDate && endDate < startDate ? "End date must be on or after the start date." : null;
 }
 
+export function quickLogDateChanges(previous: QuickLogWatch, startDate: string, endDate: string): Pick<EntryChanges, "startedAt" | "completedAt"> {
+  const changes: Pick<EntryChanges, "startedAt" | "completedAt"> = {};
+  if (startDate !== previous.startDate) changes.startedAt = isoToFuzzy(startDate);
+  if (endDate !== previous.endDate) changes.completedAt = isoToFuzzy(endDate);
+  return changes;
+}
+
 export async function saveQuickLogWatchDates(userId: string, mediaId: number, previous: QuickLogWatch, startDate: string, endDate: string, _entry: QuickLogEntry, _librarySaved: boolean) {
   const validation = quickLogDateError(startDate, endDate);
   if (validation) throw new Error(validation);
-  const changes: EntryChanges = {};
-  if (startDate !== previous.startDate) changes.startedAt = isoToFuzzy(startDate);
-  if (endDate !== previous.endDate) changes.completedAt = isoToFuzzy(endDate);
+  const changes = quickLogDateChanges(previous, startDate, endDate);
   if (!Object.keys(changes).length) return;
   const row = await saveEntry(mediaId, changes);
-  metaCache.set(entryCacheKey(userId, mediaId), metaFrom(row));
+  updateEntryFromSavedRow(userId, mediaId, row);
   announceChange(userId, mediaId);
 }
 
@@ -434,9 +616,7 @@ async function beginQuickLogRewatch(userId: string, mediaId: number): Promise<vo
   const past = await pastWatches(userId, mediaId);
   await setPastWatches(userId, mediaId, [...past.filter((watch) => watch.sequence !== finished.sequence), { sequence: finished.sequence, startDate: finished.startDate, endDate: finished.endDate }]);
   const row = await saveEntry(mediaId, { status: "REPEATING", progress: 0, startedAt: isoToFuzzy(today()), completedAt: null });
-  metaCache.set(entryCacheKey(userId, mediaId), metaFrom(row));
-  const cached = getCachedQuickLogEntry(userId, mediaId);
-  if (cached) rememberEntry(userId, mediaId, { ...cached, status: "watching", episodes: 0 });
+  updateEntryFromSavedRow(userId, mediaId, row);
   announceChange(userId, mediaId);
   await markRecommendationsStale(userId);
 }
@@ -461,12 +641,20 @@ export async function cancelQuickLogRewatch(userId: string, mediaId: number, pre
     startedAt: isoToFuzzy(restored?.startDate), completedAt: isoToFuzzy(restored?.endDate),
   });
   await setPastWatches(userId, mediaId, past.filter((watch) => watch.sequence < previous.sequence - 1));
-  metaCache.set(entryCacheKey(userId, mediaId), metaFrom(row));
-  libraryLoadedAt.delete(userId);
+  updateEntryFromSavedRow(userId, mediaId, row);
   announceChange(userId, mediaId);
   await markRecommendationsStale(userId);
   const [entry, watch, remaining] = await Promise.all([loadQuickLogEntry(userId, mediaId), loadQuickLogWatch(userId, mediaId), loadQuickLogWatchSessions(userId, mediaId)]);
   return { entry, watch, sessions: remaining };
+}
+
+function updateEntryFromSavedRow(userId: string, mediaId: number, row: ListEntryRow) {
+  metaCache.set(entryCacheKey(userId, mediaId), metaFrom(row));
+  const cached = getCachedQuickLogEntry(userId, mediaId);
+  if (!cached) return;
+  const entry = { ...cached, status: appStatus(row.status), score: entryScore(row.score), episodes: row.progress ?? cached.episodes };
+  rememberEntry(userId, mediaId, entry);
+  saveEntrySnapshot(userId, mediaId, entry);
 }
 
 // --- the whole library ---------------------------------------------------------------------------------------------------
@@ -475,37 +663,62 @@ export async function cancelQuickLogRewatch(userId: string, mediaId: number, pre
  * The member's whole library (anime then manga, most recently updated first), fresh from AniList. Callers that ask
  * while a load is already running share it.
  */
-export function loadQuickLogLibrary(userId: string, options: { persist?: boolean } = {}): Promise<Anime[]> {
+export async function loadQuickLogLibrary(userId: string, options: { persist?: boolean; priority?: GqlOptions["priority"]; force?: boolean } = {}): Promise<Anime[]> {
   if (options.persist === false && getActiveQuickLogUserId() !== userId) memoryOnlyLibraries.add(userId);
+  const generation = libraryGeneration;
+  if (!options.force) {
+    const saved = getCachedQuickLogLibrary(userId) ?? (options.persist === false ? null : await readCachedQuickLogLibrary(userId));
+    if (saved && libraryIsFresh(userId)) return saved;
+  }
+  if (generation !== libraryGeneration) return [];
   const running = libraryLoads.get(userId);
   if (running) return running;
-  const generation = libraryGeneration;
-  const load = fetchLibrary(userId, generation)
+  const load = fetchLibrary(userId, generation, options.priority, options.force)
     .finally(() => { if (libraryLoads.get(userId) === load) libraryLoads.delete(userId); });
   libraryLoads.set(userId, load);
   return load;
 }
 
-async function fetchLibrary(userId: string, generation: number): Promise<Anime[]> {
+async function fetchLibrary(userId: string, generation: number, priority: GqlOptions["priority"], force?: boolean, retries = 0): Promise<Anime[]> {
   const memberId = Number(userId);
   if (!Number.isInteger(memberId)) return [];
-  const [anime, manga, favouriteAnime, favouriteManga, follows] = await Promise.all([
-    fetchListCollection(memberId, "anime"),
-    fetchListCollection(memberId, "manga"),
-    fetchFavouriteIds(memberId, "anime").catch(() => [] as number[]),
-    fetchFavouriteIds(memberId, "manga").catch(() => [] as number[]),
-    followedShows(userId),
-  ]);
+  const revision = libraryRevisions.get(userId);
+  const { anime, manga, favouriteAnime, favouriteManga } = typeof fetchLibraryBundle === "function"
+    ? await fetchLibraryBundle(memberId, undefined, priority, force)
+    : await Promise.all([
+        fetchListCollection(memberId, "anime", undefined, priority, force),
+        fetchListCollection(memberId, "manga", undefined, priority, force),
+        fetchFavouriteIds(memberId, "anime", undefined, priority, force).catch(() => null),
+        fetchFavouriteIds(memberId, "manga", undefined, priority, force).catch(() => null),
+      ]).then(([a, m, fa, fm]) => ({ anime: a, manga: m, favouriteAnime: fa, favouriteManga: fm }));
+  const follows = await followedShows(userId);
   if (generation !== libraryGeneration) return [];
-  const favourites = new Set([...favouriteAnime, ...favouriteManga]);
+  const favourites = new Set([...(favouriteAnime ?? []), ...(favouriteManga ?? [])]);
   rememberMedia([...anime, ...manga].map((entry) => entry.media));
   const rows = [...anime, ...manga].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const listed = new Set(rows.map((row) => row.mediaId));
+  const unlisted = [...favourites].filter((id) => !listed.has(id));
+  const extra = unlisted.length ? await import("./anilist/media-cache").then(({ getMedia }) => getMedia(unlisted)).catch(() => null) : null;
+  if (generation !== libraryGeneration) return [];
+  if (revision !== libraryRevisions.get(userId)) {
+    if (force && retries < 1) return fetchLibrary(userId, generation, priority, true, retries + 1);
+    return libraryCache.get(userId) ?? fetchLibrary(userId, generation, priority, force, retries + 1);
+  }
+  const prefix = `${userId}:`;
+  for (const key of metaCache.keys()) {
+    if (key.startsWith(prefix)) metaCache.delete(key);
+  }
   const library: Anime[] = rows.map((row) => {
     const title = mediaToAnime(row.media);
     const status = appStatus(row.status);
-    const entry: QuickLogEntry = { score: entryScore(row.score), status, favorite: favourites.has(row.mediaId), episodes: row.progress ?? 0, following: follows.includes(row.mediaId) };
-    entryCache.set(entryCacheKey(userId, row.mediaId), entry);
-    metaCache.set(entryCacheKey(userId, row.mediaId), metaFrom(row));
+    const key = entryCacheKey(userId, row.mediaId);
+    const knownFavourites = title.kind === "manga" ? favouriteManga : favouriteAnime;
+    const favorite = knownFavourites ? favourites.has(row.mediaId) : Boolean(entryCache.get(key)?.favorite);
+    const entry: QuickLogEntry = { score: entryScore(row.score), status, favorite, episodes: row.progress ?? 0, following: follows.includes(row.mediaId) };
+    entryCache.set(key, entry);
+    metaCache.set(key, metaFrom(row));
+    if (knownFavourites) entryCheckedAt.set(key, Date.now());
+    else entryCheckedAt.delete(key);
     return {
       ...title,
       score: entry.score,
@@ -519,19 +732,10 @@ async function fetchLibrary(userId: string, generation: number): Promise<Anime[]
     };
   });
   // Favourites that are not on a list still belong in the library.
-  const listed = new Set(library.map((anime) => anime.id));
-  const unlisted = [...favourites].filter((id) => !listed.has(id));
-  if (unlisted.length) {
-    const { getMedia } = await import("./anilist/media-cache");
-    const titles = await getMedia(unlisted).catch(() => new Map<number, Anime>());
-    for (const id of unlisted) {
-      const title = titles.get(id);
-      if (!title) continue;
-      entryCache.set(entryCacheKey(userId, id), { ...emptyQuickLogEntry, favorite: true });
-      library.push({ ...title, favorite: true, status: null, score: null, watched: 0 });
-    }
+  for (const [id, title] of extra ?? []) {
+    entryCache.set(entryCacheKey(userId, id), { ...emptyQuickLogEntry, favorite: true });
+    library.push({ ...title, favorite: true, status: null, score: null, watched: 0 });
   }
-  if (generation !== libraryGeneration) return [];
   libraryCache.set(userId, library);
   libraryLoadedAt.set(userId, Date.now());
   persistLibrary(userId, library);

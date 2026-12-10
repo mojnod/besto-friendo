@@ -3,6 +3,7 @@ import { MEDIA_TASTE, fuzzyToIso, type MediaRow } from "./anilist/media";
 import { rememberMedia } from "./anilist/media-cache";
 import type { Anime, MediaKind } from "./anime";
 import { currentAnimeSeason } from "./home-feed";
+import { createKeyedCache, type KeyedCache } from "./keyed-cache";
 
 /** A title in Home's Charts and Seasonal lists. */
 export type ChartAnime = Anime & {
@@ -28,22 +29,27 @@ export function toChartAnime(anime: Anime, row?: MediaRow): ChartAnime {
   };
 }
 
-const CHART_QUERY = `query ($type: MediaType, $sort: [MediaSort], $page: Int, $genre: String, $year: Int, $format: [MediaFormat]) {
-  Page(page: $page, perPage: 50) { pageInfo { hasNextPage }
-    media(type: $type, sort: $sort, isAdult: false, genre: $genre, seasonYear: $year, format_in: $format, status_not: NOT_YET_RELEASED) { ${MEDIA_TASTE} }
-  }
+const CHART_PAGE_FIELDS = `media(type: $type, sort: $sort, isAdult: false, genre: $genre, seasonYear: $year, format_in: $format, status_not: NOT_YET_RELEASED) { ${MEDIA_TASTE} }`;
+const CHART_QUERY = `query ($type: MediaType, $sort: [MediaSort], $genre: String, $year: Int, $format: [MediaFormat]) {
+  p1: Page(page: 1, perPage: 50) { ${CHART_PAGE_FIELDS} }
+  p2: Page(page: 2, perPage: 50) { ${CHART_PAGE_FIELDS} }
 }`;
 
 export type ChartQuery = { kind?: MediaKind; sort?: ChartSort; genre?: string | null; year?: number | null; formats?: string[] | null };
 
-const cache = new Map<string, { items: ChartAnime[]; at: number }>();
-const CHART_FRESH_MS = 15 * 60_000;
+const CHART_FRESH_MS = 2 * 60 * 60_000;
+let chartsCache: KeyedCache<ChartAnime[]> | null = null;
+function getChartsCache() {
+  return (chartsCache ??= createKeyedCache<ChartAnime[]>({
+    name: "explore-charts",
+    version: 1,
+    ttlMs: CHART_FRESH_MS,
+    maxEntries: 20,
+    persist: true,
+  }));
+}
 
-/** AniList's chart for a sort and filters: the top 100 titles. */
-export async function fetchChartAnime(query: ChartQuery = {}, force = false): Promise<ChartAnime[]> {
-  const key = JSON.stringify(query);
-  const held = cache.get(key);
-  if (!force && held && Date.now() - held.at < CHART_FRESH_MS) return held.items;
+async function downloadChartAnime(query: ChartQuery, force: boolean): Promise<ChartAnime[]> {
   const variables = {
     type: query.kind === "manga" ? "MANGA" : "ANIME",
     sort: [SORTS[query.sort ?? "Top rated"]],
@@ -51,12 +57,38 @@ export async function fetchChartAnime(query: ChartQuery = {}, force = false): Pr
     year: query.year || undefined,
     format: query.formats?.length ? query.formats : undefined,
   };
-  const pages = await Promise.all([1, 2].map((page) => gql<{ Page: { media: MediaRow[] } }>(CHART_QUERY, { ...variables, page })));
-  const rows = pages.flatMap((page) => page.Page.media);
+  const data = await gql<{ p1?: { media: MediaRow[] } | null; p2?: { media: MediaRow[] } | null }>(
+    CHART_QUERY,
+    variables,
+    { auth: false, cacheMs: force ? 0 : undefined, cacheTags: [] },
+  );
+  const rows = [...(data.p1?.media ?? []), ...(data.p2?.media ?? [])];
   const titles = rememberMedia(rows);
-  const items = titles.map((anime, index) => toChartAnime(anime, rows[index])).filter((anime) => anime.cover);
-  cache.set(key, { items, at: Date.now() });
-  return items;
+  return titles.map((anime, index) => toChartAnime(anime, rows[index])).filter((anime) => anime.cover);
+}
+
+/** AniList's chart for a sort and filters: the top 100 titles. */
+export async function fetchChartAnime(query: ChartQuery = {}, force = false): Promise<ChartAnime[]> {
+  const key = JSON.stringify([query.kind ?? "anime", query.sort ?? "Top rated", query.genre ?? null, query.year ?? null, query.formats?.length ? query.formats : null]);
+  const cache = getChartsCache();
+  const saved = await cache.read(key).catch(() => null);
+  if (!force && saved && cache.isFresh(saved)) {
+    rememberMedia(saved.value);
+    return saved.value;
+  }
+  try {
+    if (!force) return await cache.load(key, () => downloadChartAnime(query, false));
+    const startedAt = Date.now();
+    const items = await downloadChartAnime(query, true);
+    cache.write(key, items, startedAt);
+    return items;
+  } catch (cause) {
+    if (!force && saved) {
+      rememberMedia(saved.value);
+      return saved.value;
+    }
+    throw cause;
+  }
 }
 
 export function currentUpcomingSeasons(date = new Date(), upcomingCount = 4) {

@@ -1,4 +1,5 @@
 import type { MediaKind } from "../anime";
+import { createKeyedCache, type KeyedCache } from "../keyed-cache";
 import { gql } from "./client";
 import { dayKey, type ActivityPoints } from "../profile-stats";
 
@@ -65,25 +66,45 @@ const COMMON = `count meanScore standardDeviation
   tags(sort: COUNT_DESC, limit: 12) { tag { name } count meanScore }
   staff(sort: COUNT_DESC, limit: 10) { person: staff { id name { full } image { medium } } count meanScore }`;
 
-const ANIME = `query ($id: Int) { User(id: $id) {
+const BOTH_STATS = `query ($id: Int) { User(id: $id) {
   stats { activityHistory { date amount } }
-  statistics { anime {
-    ${COMMON} minutesWatched episodesWatched
-    genres(sort: COUNT_DESC, limit: 12) { genre count meanScore minutesWatched }
-    studios(sort: COUNT_DESC, limit: 10) { studio { name } count meanScore minutesWatched }
-    voiceActors(sort: COUNT_DESC, limit: 10) { person: voiceActor { id name { full } image { medium } } count meanScore }
-  } }
-} }`;
-
-const MANGA = `query ($id: Int) { User(id: $id) {
-  stats { activityHistory { date amount } }
-  statistics { manga {
-    ${COMMON} chaptersRead volumesRead
-    genres(sort: COUNT_DESC, limit: 12) { genre count meanScore chaptersRead }
-  } }
+  statistics {
+    anime {
+      ${COMMON} minutesWatched episodesWatched
+      genres(sort: COUNT_DESC, limit: 12) { genre count meanScore minutesWatched }
+      studios(sort: COUNT_DESC, limit: 10) { studio { name } count meanScore minutesWatched }
+      voiceActors(sort: COUNT_DESC, limit: 10) { person: voiceActor { id name { full } image { medium } } count meanScore }
+    }
+    manga {
+      ${COMMON} chaptersRead volumesRead
+      genres(sort: COUNT_DESC, limit: 12) { genre count meanScore chaptersRead }
+    }
+  }
 } }`;
 
 const STATS_CACHE_MS = 15 * 60_000;
+
+type ActivityHistoryRow = { date: number; amount: number } | null;
+type BothStatsPayload = {
+  animeRow: StatsRow | null;
+  mangaRow: StatsRow | null;
+  history: ActivityHistoryRow[];
+  anime?: UserMediaStats;
+  manga?: UserMediaStats;
+};
+
+let userStatsCache: KeyedCache<BothStatsPayload> | null = null;
+function getUserStatsCache() {
+  return (userStatsCache ??= createKeyedCache<BothStatsPayload>({
+    name: "user-stats",
+    version: 1,
+    ttlMs: STATS_CACHE_MS,
+    maxEntries: 12,
+    persist: true,
+  }));
+}
+const unconsumedSibling = new Map<string, Set<MediaKind>>();
+const forcedInFlight = new Map<string, Promise<BothStatsPayload | null>>();
 
 /** AniList keeps scores on a 100-point scale here whatever the member's own format; 0 means none. */
 const tenScale = (value: number | null | undefined) => value && value > 0 ? Math.round(value) / 10 : null;
@@ -122,21 +143,78 @@ export function mapUserStats(kind: MediaKind, row: StatsRow, history: ({ date: n
   };
 }
 
-/** The member's AniList statistics for anime or manga. Null when AniList has no such member. */
-export async function fetchUserStats(userId: string, kind: MediaKind, force = false): Promise<UserMediaStats | null> {
-  const data = await gql<{ User: { stats?: { activityHistory?: ({ date: number; amount: number } | null)[] | null } | null; statistics?: { anime?: StatsRow | null; manga?: StatsRow | null } | null } | null }>(
-    kind === "manga" ? MANGA : ANIME, { id: Number(userId) }, { cacheMs: force ? 0 : STATS_CACHE_MS },
+class NotFound extends Error {}
+
+async function downloadBothStats(userId: string, force: boolean): Promise<BothStatsPayload | null> {
+  const data = await gql<{ User: { stats?: { activityHistory?: ActivityHistoryRow[] | null } | null; statistics?: { anime?: StatsRow | null; manga?: StatsRow | null } | null } | null }>(
+    BOTH_STATS,
+    { id: Number(userId) },
+    { auth: false, cacheMs: force ? 0 : STATS_CACHE_MS, cacheTags: ["profile"] },
   );
-  const row = kind === "manga" ? data.User?.statistics?.manga : data.User?.statistics?.anime;
-  if (!data.User || !row) return null;
+  if (!data.User) return null;
+  const animeRow = data.User.statistics?.anime ?? null;
+  const mangaRow = data.User.statistics?.manga ?? null;
   const history = data.User.stats?.activityHistory ?? [];
+  return {
+    animeRow,
+    mangaRow,
+    history,
+    ...(animeRow?.count ? { anime: mapUserStats("anime", animeRow, history) } : {}),
+    ...(mangaRow?.count ? { manga: mapUserStats("manga", mangaRow, history) } : {}),
+  };
+}
+
+/** The member's AniList statistics for anime or manga. Fetches both in one query and caches them together. */
+export async function fetchUserStats(userId: string, kind: MediaKind, force = false): Promise<UserMediaStats | null> {
+  const cache = getUserStatsCache();
+  const saved = await cache.read(userId).catch(() => null);
+  let payload: BothStatsPayload | null = null;
+  if (saved && cache.isFresh(saved) && (!force || unconsumedSibling.get(userId)?.delete(kind))) {
+    payload = saved.value;
+  } else if (!force) {
+    try {
+      payload = await cache.load(userId, async () => {
+        const next = await downloadBothStats(userId, false);
+        if (!next) throw new NotFound();
+        return next;
+      });
+    } catch (cause) {
+      if (cause instanceof NotFound) return null;
+      if (saved) payload = saved.value;
+      else throw cause;
+    }
+  } else {
+    let running = forcedInFlight.get(userId);
+    if (!running) {
+      const startedAt = Date.now();
+      running = downloadBothStats(userId, true).then((next) => {
+        if (next) {
+          cache.write(userId, next, startedAt);
+          unconsumedSibling.set(userId, new Set([kind === "anime" ? "manga" : "anime"]));
+        }
+        return next;
+      }).finally(() => { if (forcedInFlight.get(userId) === running) forcedInFlight.delete(userId); });
+      forcedInFlight.set(userId, running);
+    } else {
+      // A second forced call joining the same in-flight BOTH_STATS request is already consuming the sibling kind.
+      unconsumedSibling.get(userId)?.delete(kind);
+    }
+    payload = await running;
+  }
+  if (!payload) return null;
+  const precomputed = kind === "manga" ? payload.manga : payload.anime;
+  if (precomputed) return precomputed;
+  const row = kind === "manga" ? payload.mangaRow : payload.animeRow;
+  if (!row) return null;
   // AniList works these out on its own schedule, so a list filled in recently reads as empty for a while. Then the
   // same figures come from the list itself; only the staff and voice actor rankings wait for AniList.
   if (!row.count) {
     const fromList = await statsFromList(userId, kind, force).catch(() => null);
-    if (fromList?.count) return mapUserStats(kind, fromList, history);
+    const resolved = mapUserStats(kind, fromList?.count ? fromList : row, payload.history);
+    if (fromList?.count) cache.patch(userId, (current) => ({ ...current, [kind]: resolved }));
+    return resolved;
   }
-  return mapUserStats(kind, row, history);
+  return mapUserStats(kind, row, payload.history);
 }
 
 type ListEntry = {

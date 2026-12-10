@@ -5,11 +5,11 @@ import { Gesture, GestureDetector, type GestureType } from "react-native-gesture
 import Reanimated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { CoverImage } from "../components/cover-image";
 import { MyTitleOverlay } from "../components/my-title-tag";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { matchesAnimeFormat, type Anime } from "../data/anime";
 import { useCatalogData } from "../data/app-data";
-import { fetchPublicAnimeCatalog, readCachedPublicAnimeCatalog, type HomeRecommendation } from "../data/home-feed";
+import { fetchPublicAnimeCatalog, type HomeRecommendation } from "../data/home-feed";
 import { SEARCH_RECOMMENDATION_TARGET, useRecommendationQueue, useRecommendationTopUp } from "../data/use-recommendation-queue";
 import { useSimilarPeople } from "../data/use-similar-people";
 import { searchPeople, searchTitles, type SearchPerson } from "../data/search";
@@ -18,7 +18,7 @@ import { DirectoryRowsSkeleton, PeopleSkeleton, PosterGridSkeleton } from "../co
 import { SwipeTabs } from "../components/swipe-tabs";
 import { usePosterQuickAction } from "../components/poster-quick-actions";
 import { RecommendationPopup } from "../components/recommendation-rail";
-import { Icon, InlineButton, useUI } from "../design/ui";
+import { Button, Icon, InlineButton, useUI } from "../design/ui";
 import { CHROME_HEADER_HEIGHT, CHROME_STACK_HEIGHT, ChromeFrame, ChromePageViewport, useChromeScroll, useChromeTopInset, useRegisterScrollToTop, useScrollChromeState } from "../design/scroll-chrome";
 import { MemberRow } from "../components/member-row";
 import { fetchChartAnime } from "../data/explore-boards";
@@ -43,7 +43,7 @@ const remoteTab = (tab: SearchTab) => tab === "Anime" || tab === "Manga" || tab 
 
 export default function Search() {
   const { c, s } = useUI();
-  const { catalog, catalogError } = useCatalogData();
+  const { catalog, catalogLoading, catalogError } = useCatalogData();
   const insets = useSafeAreaInsets();
   const behindStatusBar = useChromeTopInset();
   const { width: windowWidth } = useWindowDimensions();
@@ -74,14 +74,14 @@ export default function Search() {
   const [genre, setGenre] = useState("");
   const [format, setFormat] = useState("Shows");
   const [selectedStudio, setSelectedStudio] = useState("");
-  const similar = useSimilarPeople(scope === "Users");
-  const { items: recommendations, loading: recommendationsLoading, error: recommendationsError, refresh: refreshRecommendations, resolve: resolveRecommendation, restore: restoreRecommendation } = useRecommendationQueue({ format, genre });
+  const focused = useIsFocused();
+  const similar = useSimilarPeople(focused && scope === "Users" && !query.trim());
+  const { items: recommendations, loading: recommendationsLoading, error: recommendationsError, refresh: refreshRecommendations, resolve: resolveRecommendation, commit: commitRecommendation, restore: restoreRecommendation, pendingCount } = useRecommendationQueue({ format, genre });
   // A For You poster opens its recommendation card, with the same actions as on Home.
   const [openPick, setOpenPick] = useState<HomeRecommendation | null>(null);
   const openRecommendation = useCallback((anime: Anime) => setOpenPick(recommendations.find((item) => item.anime.id === anime.id) ?? null), [recommendations]);
-  const [searchCatalog, setSearchCatalog] = useState<Anime[]>([]);
-  const [searchCatalogLoading, setSearchCatalogLoading] = useState(true);
-  const [searchCatalogError, setSearchCatalogError] = useState(false);
+  const [refreshedCatalog, setRefreshedCatalog] = useState<Anime[] | null>(null);
+  const [refreshCatalogError, setRefreshCatalogError] = useState(false);
   const [people, setPeople] = useState<SearchPerson[]>([]);
   const [remoteTitles, setRemoteTitles] = useState<Anime[]>([]);
   const [socialKey, setSocialKey] = useState("");
@@ -97,11 +97,13 @@ export default function Search() {
   const searchGeneration = useRef(0);
   const catalogRequest = useRef<AbortController | null>(null);
   const socialPage = useRef(1);
+  const lastFetchedSearch = useRef<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [showTitles, setShowTitles] = useState(defaultSearchPreferences.showTitles);
   const [refreshing, setRefreshing] = useState(false);
   // Restart the AniList search for the same words after refresh or retry.
   const [refreshKey, setRefreshKey] = useState(0);
+  const requestedTitleRefresh = useRef<{ scope: SearchTab; term: string; key: number } | null>(null);
   const [popularSeed, setPopularSeed] = useState(() => Math.floor(Math.random() * 4294967296));
   useEffect(() => { void loadRecentSearches().then(setRecent); }, []);
   // Read on every visit: the titles switch lives in Settings, and may have changed since.
@@ -119,15 +121,17 @@ export default function Search() {
   const titleTerm = useDeferredValue(term);
   const activeSocialKey = `${scope}:${refreshKey}:${term}`;
   const visiblePeople = socialKey === activeSocialKey ? people : [];
-  const visibleRemoteTitles = socialKey === activeSocialKey ? remoteTitles : [];
+  const visibleRemoteTitles = useMemo(() => socialKey === activeSocialKey ? remoteTitles : [], [socialKey, activeSocialKey, remoteTitles]);
   const visibleSocialError = socialKey === activeSocialKey ? socialError : "";
   const visibleSocialPageError = socialKey === activeSocialKey ? socialPageError : "";
   const visibleSocialLoading = Boolean(term) && remoteTab(scope) && (socialKey !== activeSocialKey || socialLoading);
 
-  const fullCatalog = searchCatalog.length ? searchCatalog : catalog;
+  const fullCatalog = refreshedCatalog ?? catalog;
+  const searchCatalogLoading = !refreshedCatalog && catalogLoading;
   const catalogIndex = useMemo(() => indexSearchCatalog(fullCatalog), [fullCatalog]);
   const popularMix = useMemo(() => shufflePopularTitles(catalogIndex.popular, popularSeed), [catalogIndex, popularSeed]);
-  const catalogFailure = searchCatalogError || (!searchCatalog.length && catalogError) ? catalogFailureMessage(Boolean(searchCatalog.length)) : "";
+  const hasCatalogError = refreshCatalogError || (!refreshedCatalog && Boolean(catalogError));
+  const catalogFailure = hasCatalogError ? catalogFailureMessage(fullCatalog.length > 0) : "";
   const titleScope = scope === "Anime" || scope === "Studios";
   const genres = useMemo(() => [...new Set(fullCatalog.flatMap((anime) => anime.genres))].sort(), [fullCatalog]);
   const formatFiltered = useMemo(() => titleScope ? fullCatalog.filter((anime) => matchesAnimeFormat(anime.type, format)) : [], [fullCatalog, format, titleScope]);
@@ -137,14 +141,15 @@ export default function Search() {
     : visibleRemoteTitles.filter((anime) => matchesAnimeFormat(anime.type, format) && (!genre || anime.genres.includes(genre))), [visibleRemoteTitles, format, genre, scope]);
   // AniList's answer once it is in; until then (or offline) the matches from the catalog on the phone.
   const titleResults = scope === "Manga" || (socialKey === activeSocialKey && !socialLoading && !socialError) ? remoteFiltered : localTitleResults;
-  const recommendationsForView = useMemo(() => {
+  const recommendationPool = useMemo(() => {
     if (scope !== "Anime" && scope !== "Manga") return [];
     // The Manga tab shows the manga picks and has no format or genre filter; the Anime tab shows the rest.
     const picks = recommendations.map((item) => item.anime).filter((anime) => scope === "Manga" ? anime.kind === "manga"
       : anime.kind !== "manga" && matchesAnimeFormat(anime.type, format) && (!genre || anime.genres.includes(genre)));
-    return (titleTerm ? picks.filter((anime) => `${anime.title} ${anime.subtitle} ${anime.genres.join(" ")}`.toLowerCase().includes(titleTerm)) : picks).slice(0, SEARCH_RECOMMENDATION_TARGET);
+    return titleTerm ? picks.filter((anime) => `${anime.title} ${anime.subtitle} ${anime.genres.join(" ")}`.toLowerCase().includes(titleTerm)) : picks;
   }, [format, genre, recommendations, titleTerm, scope]);
-  useRecommendationTopUp({ enabled: (scope === "Anime" || scope === "Manga") && !term,
+  const recommendationsForView = useMemo(() => recommendationPool.slice(0, SEARCH_RECOMMENDATION_TARGET), [recommendationPool]);
+  useRecommendationTopUp({ enabled: focused && (scope === "Anime" || scope === "Manga") && !term && pendingCount === 0,
     count: recommendationsForView.length, loading: recommendationsLoading, error: recommendationsError,
     filterKey: JSON.stringify(scope === "Manga" ? ["Manga"] : [format, genre]), refresh: refreshRecommendations });
   const popularTitles = useMemo(() => {
@@ -174,21 +179,7 @@ export default function Search() {
   const visibleStudios = studios.slice(0, visibleCount);
   const visibleStudioTitles = studioTitles.slice(0, visibleCount);
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    catalogRequest.current = controller;
-    void (async () => {
-      const saved = await readCachedPublicAnimeCatalog().catch(() => null);
-      if (active && saved) { setSearchCatalog(saved); setSearchCatalogLoading(false); }
-      try {
-        const items = await fetchPublicAnimeCatalog(false, controller.signal);
-        if (active) { setSearchCatalog(items); setSearchCatalogError(false); }
-      } catch { if (active && !controller.signal.aborted) setSearchCatalogError(true); }
-      finally { if (active) setSearchCatalogLoading(false); }
-    })();
-    return () => { active = false; catalogRequest.current?.abort(); };
-  }, []);
+  useEffect(() => () => { catalogRequest.current?.abort(); }, []);
 
   useEffect(() => {
     searchGeneration.current += 1;
@@ -200,35 +191,63 @@ export default function Search() {
   }, [activeSocialKey, genre, format, selectedStudio, scope, refreshKey]);
 
   useEffect(() => {
-    if (!term || !remoteTab(scope)) return;
+    if (!term || !remoteTab(scope)) {
+      lastFetchedSearch.current = null;
+      return;
+    }
+    const searchCacheKey = `${activeSocialKey}:${refreshKey}`;
+    if (!focused || lastFetchedSearch.current === searchCacheKey) return;
     let active = true;
     const controller = new AbortController();
     // A pause in typing before asking AniList: its limit is 30 requests a minute.
     const timer = setTimeout(() => {
+      lastFetchedSearch.current = null;
       setSocialKey(activeSocialKey);
       setPeople([]); setRemoteTitles([]); setSocialError(""); setSocialPageError("");
       socialPage.current = 1;
       setSocialLoading(true); setSocialHasMore(false);
+      const refresh = requestedTitleRefresh.current;
+      const forceTitleSearch = Boolean(refresh && refresh.scope === scope && refresh.term === term && refresh.key === refreshKey);
       const request = scope === "Users"
         ? searchPeople(term, 1, controller.signal).then((result) => { if (active) setPeople(result.items); return result.hasMore; })
-        : searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", 1, controller.signal).then((result) => { if (active) setRemoteTitles(result.items); return result.hasMore; });
-      void request.then((hasMore) => { if (active) { setSocialHasMore(hasMore); setSocialError(""); } })
-        .catch(() => { if (active) setSocialError("AniList search is unavailable right now."); })
+        : searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", 1, controller.signal, forceTitleSearch).then((result) => {
+          if (active) setRemoteTitles(result.items);
+          if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
+          return result.hasMore;
+        });
+      void request.then((hasMore) => {
+        if (active) {
+          lastFetchedSearch.current = searchCacheKey;
+          setSocialHasMore(hasMore);
+          setSocialError("");
+        }
+      })
+        .catch(() => {
+          if (active) {
+            lastFetchedSearch.current = null;
+            setSocialError("AniList search is unavailable right now.");
+          }
+        })
         .finally(() => { if (active) setSocialLoading(false); });
     }, 350);
     return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [activeSocialKey, scope, term, refreshKey]);
+  }, [activeSocialKey, focused, scope, term, refreshKey]);
 
   useEffect(() => {
-    if (scope !== "Manga" || popularManga) return;
+    if (scope !== "Manga" || term || popularManga) return;
     let active = true;
     void fetchChartAnime({ kind: "manga", sort: "Popular" }).then((items) => { if (active) setPopularManga(items); }, () => { if (active) setPopularManga([]); });
     return () => { active = false; };
-  }, [scope, popularManga]);
+  }, [scope, term, popularManga]);
 
   /** Pull to refresh: the catalog, the member's picks, and whatever this tab shows before or after a search. */
   async function refreshSearch() {
     if (refreshing) return;
+    if (term && remoteTab(scope)) {
+      if (scope === "Anime" || scope === "Manga") requestedTitleRefresh.current = { scope, term, key: refreshKey + 1 };
+      setRefreshKey((value) => value + 1);
+      return;
+    }
     setRefreshing(true);
     catalogRequest.current?.abort();
     const controller = new AbortController();
@@ -236,7 +255,7 @@ export default function Search() {
     setRefreshKey((value) => value + 1);
     setPopularSeed((value) => (value + 1) >>> 0);
     await Promise.allSettled([
-      fetchPublicAnimeCatalog(true, controller.signal).then((items) => { setSearchCatalog(items); setSearchCatalogError(false); }).catch(() => { if (!controller.signal.aborted) setSearchCatalogError(true); }),
+      fetchPublicAnimeCatalog(true, controller.signal).then((items) => { setRefreshedCatalog(items.filter((anime) => !anime.unreleased && anime.cover)); setRefreshCatalogError(false); }).catch(() => { if (!controller.signal.aborted) setRefreshCatalogError(true); }),
       refreshRecommendations({ force: true, reconcile: true }),
       scope === "Manga" && !term ? fetchChartAnime({ kind: "manga", sort: "Popular" }, true).then(setPopularManga) : undefined,
     ]);
@@ -374,7 +393,22 @@ export default function Search() {
             if (!similar.people.length) add("similar:loading", () => <PeopleSkeleton label="Looking for people like you" rows={3} />);
             add("similar:progress", () => <Text style={[s.small, { fontSize: 12 }]}>{similar.total ? `Checking people… ${similar.checked} of ${similar.total}` : "Finding people to check…"}</Text>);
           } else if (!similar.known || similar.signedIn == null) add("similar:loading", () => <PeopleSkeleton label="Looking for people like you" rows={3} />);
-          else if (!similar.people.length) message("similar:empty", similar.failed ? "Could not check anyone just now. Pull to refresh to try again." : "No close matches yet. Pull to refresh to check more people.");
+          else {
+            if (!similar.people.length && (similar.failed || !similar.needsScan)) {
+              message("similar:empty", similar.failed ? "Could not check anyone just now. Pull to refresh to try again." : "No close matches yet. Pull to refresh to check more people.");
+            }
+            if (similar.needsScan) {
+              add("similar:scan", () => <View style={{ alignItems: "flex-start", marginTop: similar.people.length ? 8 : 0 }}>
+                <Button
+                  title={similar.people.length ? "Refresh matches" : "Find people like you"}
+                  secondary={similar.people.length > 0}
+                  compact={similar.people.length > 0}
+                  icon={similar.people.length ? "refresh" : "people-outline"}
+                  onPress={() => void similar.refresh()}
+                />
+              </View>);
+            }
+          }
         }
       }
     }
@@ -427,7 +461,7 @@ export default function Search() {
         {libraryMode ? <ChromePageViewport height={headerHeight} overlap={0}>{renderSearchPage("Anime", undefined, true)}</ChromePageViewport> : <SwipeTabs fullHideNavigation tabs={SEARCH_TABS} value={scope} onChange={(value) => { setScope(value); setSelectedStudio(""); }} renderPage={renderSearchPage} />}
       </ChromeFrame>
     </KeyboardAvoidingView>
-    <RecommendationPopup item={openPick} onClose={() => setOpenPick(null)} onResolved={resolveRecommendation} onRestored={restoreRecommendation} />
+    <RecommendationPopup item={openPick} onClose={() => setOpenPick(null)} onResolved={resolveRecommendation} onCommitted={() => commitRecommendation(recommendationPool.length - 1)} onRestored={restoreRecommendation} />
   </View>;
 }
 

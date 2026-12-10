@@ -4,6 +4,7 @@ document.querySelectorAll("[data-link]").forEach(function (link) {
     link.setAttribute("aria-disabled", "true");
     link.setAttribute("tabindex", "-1");
     link.title = "Coming soon";
+    link.addEventListener("click", function (e) { e.preventDefault(); });
   } else {
     link.rel = "noopener";
   }

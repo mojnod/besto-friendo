@@ -3,8 +3,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
-import { configureAniListAuth, gql } from "./anilist/client";
-import { openValue, sealValue } from "./secure-storage";
+import { configureAniListAuth, gql, type GqlOptions } from "./anilist/client";
+import * as notificationBadge from "./notification-badge";
+import { isSealed, openValue, sealValue } from "./secure-storage";
 
 /**
  * Signing in is signing in with AniList. Besto Friendo is registered as an AniList API client
@@ -54,16 +55,28 @@ export type Session = {
   expires_at: number;
   user: { id: string; email?: string | null; user_metadata: { name: string; avatar_url: string | null } };
   viewer: Viewer;
+  viewerSyncedAt?: number;
 };
+const VIEWER_FRESH_MS = 60 * 60_000;
 
 export type AuthEvent = "INITIAL_SESSION" | "SIGNED_IN" | "SIGNED_OUT" | "USER_UPDATED";
 type Listener = (event: AuthEvent, session: Session | null) => void;
 
+const PENDING_SIGN_IN_MS = 10 * 60_000;
+
 let current: Session | null = null;
 let loaded: Promise<Session | null> | null = null;
+let provisionalToken: string | null = null;
+let pendingSignInUntil = 0;
+let activeSignIn: { token: string; promise: Promise<boolean> } | null = null;
+let persistSerial = 0;
 const listeners = new Set<Listener>();
 
-configureAniListAuth(() => current && current.expires_at > Date.now() ? current.access_token : null, () => { void signOut(); });
+configureAniListAuth(() => provisionalToken ?? (current && current.expires_at > Date.now() ? current.access_token : null), () => { void signOut(); });
+
+export function hasPendingSignIn(): boolean {
+  return pendingSignInUntil > Date.now();
+}
 
 function emit(event: AuthEvent) {
   for (const listener of [...listeners]) {
@@ -73,7 +86,7 @@ function emit(event: AuthEvent) {
 
 const VIEWER_QUERY = `query {
   Viewer {
-    id name siteUrl bannerImage about(asHtml: false)
+    id name siteUrl bannerImage about(asHtml: false) unreadNotificationCount
     avatar { large medium }
     options { titleLanguage displayAdultContent profileColor }
     mediaListOptions { scoreFormat animeList { customLists } mangaList { customLists } }
@@ -82,6 +95,7 @@ const VIEWER_QUERY = `query {
 
 type ViewerRow = {
   id: number; name: string; siteUrl: string; bannerImage: string | null; about: string | null;
+  unreadNotificationCount?: number | null;
   avatar: { large: string | null; medium: string | null } | null;
   options: { titleLanguage: TitleLanguage | null; displayAdultContent: boolean | null; profileColor: string | null } | null;
   mediaListOptions: { scoreFormat: ScoreFormat | null; animeList: { customLists: string[] | null } | null; mangaList: { customLists: string[] | null } | null } | null;
@@ -110,13 +124,17 @@ function sessionFor(token: string, expiresAt: number, viewer: Viewer): Session {
     expires_at: expiresAt,
     user: { id: String(viewer.id), email: null, user_metadata: { name: viewer.name, avatar_url: viewer.avatar } },
     viewer,
+    viewerSyncedAt: Date.now(),
   };
 }
 
 async function persist(session: Session | null) {
+  const serial = ++persistSerial;
   if (!canUseClientStorage) return;
   if (!session) { await AsyncStorage.removeItem(SESSION_KEY); return; }
-  await AsyncStorage.setItem(SESSION_KEY, await sealValue(SESSION_KEY, JSON.stringify(session)));
+  const sealed = await sealValue(SESSION_KEY, JSON.stringify(session));
+  if (serial !== persistSerial) return;
+  await AsyncStorage.setItem(SESSION_KEY, sealed);
 }
 
 async function restore(): Promise<Session | null> {
@@ -129,6 +147,7 @@ async function restore(): Promise<Session | null> {
   try {
     const session = JSON.parse(text) as Session;
     if (!session?.access_token || !session.viewer?.id || session.expires_at <= Date.now()) return null;
+    if (!isSealed(raw)) void persist(session).catch(() => undefined);
     return session;
   } catch {
     return null;
@@ -140,7 +159,8 @@ export function loadSession(): Promise<Session | null> {
   loaded ??= restore().then((session) => {
     current = session;
     // Pick up name, avatar or score-format changes made on anilist.co, without holding up the launch.
-    if (session) void refreshViewer().catch(() => undefined);
+    const age = Date.now() - (session?.viewerSyncedAt ?? 0);
+    if (session && (age < 0 || age >= VIEWER_FRESH_MS)) void refreshViewer("background").catch(() => undefined);
     return session;
   }).catch((cause: unknown) => { loaded = null; throw cause; });
   return loaded;
@@ -149,16 +169,19 @@ export function loadSession(): Promise<Session | null> {
 /** The session already in memory, without waiting. Null before loadSession() finishes or when signed out. */
 export function currentSession(): Session | null { return current; }
 export function currentViewer(): Viewer | null { return current?.viewer ?? null; }
-export function currentUserId(): string | null { return current?.user.id ?? null; }
+export function currentUserId(): string | null { return current?.user?.id ?? null; }
 
-export async function refreshViewer(): Promise<Viewer | null> {
+export async function refreshViewer(priority?: GqlOptions["priority"]): Promise<Viewer | null> {
   if (!current) return null;
   const token = current.access_token;
-  const data = await gql<{ Viewer: ViewerRow | null }>(VIEWER_QUERY);
+  const data = await gql<{ Viewer: ViewerRow | null }>(VIEWER_QUERY, {}, { priority, cacheTags: ["profile"] });
   // Signed out (or into another account) while the request was out.
   if (!data.Viewer || !current || current.access_token !== token) return current?.viewer ?? null;
+  const unread = data.Viewer.unreadNotificationCount ?? 0;
   current = sessionFor(token, current.expires_at, viewerFromRow(data.Viewer));
   await persist(current);
+  if (!current || current.access_token !== token) return current?.viewer ?? null;
+  notificationBadge?.setUnreadNotificationCount?.(unread);
   emit("USER_UPDATED");
   return current.viewer;
 }
@@ -167,12 +190,13 @@ export async function refreshViewer(): Promise<Viewer | null> {
 export function readTokenFromRedirect(url: string): { token: string; expiresIn: number } | { error: string } | null {
   const hash = url.includes("#") ? url.slice(url.indexOf("#") + 1) : "";
   const query = url.includes("?") ? url.slice(url.indexOf("?") + 1).split("#")[0] : "";
-  const params = new URLSearchParams(hash || query);
-  const error = params.get("error_description") ?? params.get("error");
+  const hashParams = new URLSearchParams(hash);
+  const queryParams = new URLSearchParams(query);
+  const error = hashParams.get("error_description") || hashParams.get("error") || queryParams.get("error_description") || queryParams.get("error");
   if (error) return { error: error.replace(/\+/g, " ") };
-  const token = params.get("access_token");
+  const token = hashParams.get("access_token");
   if (!token) return null;
-  const expiresIn = Number(params.get("expires_in"));
+  const expiresIn = Number(hashParams.get("expires_in"));
   return { token, expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 365 * 24 * 3600 };
 }
 
@@ -190,33 +214,54 @@ const authBrowserOptions = Platform.OS === "android" ? { useProxyActivity: false
 /** Opens AniList's approval page. Resolves true once signed in, false when the member backed out. */
 export async function signInWithAniList(): Promise<boolean> {
   if (!isAuthConfigured) throw new Error("This build has no AniList client ID. Set EXPO_PUBLIC_ANILIST_CLIENT_ID (see README).");
+  pendingSignInUntil = Date.now() + PENDING_SIGN_IN_MS;
   const result = await WebBrowser.openAuthSessionAsync(authorizeUrl(), authRedirectUrl(), authBrowserOptions);
   if (result.type !== "success") return false;
   return completeSignIn(result.url);
 }
 
 /** Finishes a sign-in from the redirect URL. Also used by app/auth/callback when Android hands the link to the router. */
-export async function completeSignIn(url: string): Promise<boolean> {
+export async function completeSignIn(url: string, options?: { fromCallback?: boolean }): Promise<boolean> {
+  if (pendingSignInUntil <= Date.now() && (current !== null || options?.fromCallback)) return false;
   const parsed = readTokenFromRedirect(url);
   if (!parsed) return false;
   if ("error" in parsed) throw new Error(parsed.error === "access_denied" ? "AniList sign-in was cancelled." : parsed.error);
-  if (current?.access_token === parsed.token) return true;
-  const expiresAt = Date.now() + parsed.expiresIn * 1000;
-  const previous = current;
-  // The viewer query needs the token, so it is held provisionally while AniList confirms who it belongs to.
-  current = { access_token: parsed.token, expires_at: expiresAt } as Session;
-  try {
-    const data = await gql<{ Viewer: ViewerRow | null }>(VIEWER_QUERY);
-    if (!data.Viewer) throw new Error("AniList did not say which account signed in.");
-    current = sessionFor(parsed.token, expiresAt, viewerFromRow(data.Viewer));
-  } catch (cause) {
-    current = previous;
-    throw cause;
+  if (current?.access_token === parsed.token) {
+    pendingSignInUntil = 0;
+    return true;
   }
-  loaded = Promise.resolve(current);
-  await persist(current);
-  emit("SIGNED_IN");
-  return true;
+  if (activeSignIn?.token === parsed.token) return activeSignIn.promise;
+  const run = (async () => {
+    const expiresAt = Date.now() + parsed.expiresIn * 1000;
+    let viewer: ViewerRow | null;
+    provisionalToken = parsed.token;
+    try {
+      // The viewer query needs the token, so it is held provisionally while AniList confirms who it belongs to.
+      const data = await gql<{ Viewer: ViewerRow | null }>(VIEWER_QUERY);
+      if (provisionalToken !== parsed.token) return false;
+      viewer = data.Viewer;
+    } finally {
+      if (provisionalToken === parsed.token) provisionalToken = null;
+    }
+    if (!viewer) throw new Error("AniList did not say which account signed in.");
+    const unread = viewer.unreadNotificationCount ?? 0;
+    const nextSession = sessionFor(parsed.token, expiresAt, viewerFromRow(viewer));
+    current = nextSession;
+    loaded = Promise.resolve(nextSession);
+    await persist(nextSession);
+    if (current !== nextSession) return false;
+    notificationBadge?.setUnreadNotificationCount?.(unread);
+    pendingSignInUntil = 0;
+    emit("SIGNED_IN");
+    return true;
+  })();
+  const entry = { token: parsed.token, promise: run };
+  activeSignIn = entry;
+  try {
+    return await run;
+  } finally {
+    if (activeSignIn === entry) activeSignIn = null;
+  }
 }
 
 /**
@@ -224,6 +269,8 @@ export async function completeSignIn(url: string): Promise<boolean> {
  * revoke Besto Friendo's access at https://anilist.co/settings/apps.
  */
 export async function signOut(): Promise<void> {
+  pendingSignInUntil = 0;
+  provisionalToken = null;
   if (!current) return;
   current = null;
   loaded = Promise.resolve(null);

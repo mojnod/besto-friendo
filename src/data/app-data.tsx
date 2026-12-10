@@ -10,7 +10,7 @@ import {
 } from "react";
 import { type Anime } from "./anime";
 import { fetchPublicCatalog } from "./catalog-api";
-import { forgetQuickLogLibraries, getCachedQuickLogLibrary, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "./quick-log";
+import { forgetQuickLogLibraries, getCachedQuickLogEntry, getCachedQuickLogLibrary, isEmptyQuickLogEntry, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "./quick-log";
 
 import { forgetUnreadNotificationCount } from "./notification-badge";
 import { clearDeviceCache } from "./device-cache";
@@ -18,6 +18,10 @@ import { forgetUserProfiles } from "./anilist/users";
 import { forgetFeeds } from "./feed-cache";
 import { forgetProfileCaches, warmOwnProfile } from "./profile-cache";
 import { forgetTitleDetails } from "./title-page-cache";
+import { forgetTrending } from "./trending";
+import { forgetTitleSearches } from "./search";
+import { forgetAlertSchedules, rescheduleAiringAlerts } from "./airing-alerts";
+import { forgetWeeklySchedules } from "./airing-schedule";
 import { auth } from "./auth";
 import { forgetMediaCache } from "./anilist/media-cache";
 import { forgetAniListResponses } from "./anilist/client";
@@ -93,19 +97,20 @@ export function AppDataProvider({ children }: PropsWithChildren) {
       if (!active || serial !== request) return;
       if (cached) setLibrary(cached);
       try {
-        const rows = await loadQuickLogLibrary(userId);
+        const rows = await loadQuickLogLibrary(userId, { priority: cached ? "background" : "foreground" });
         if (active && serial === request) setLibrary(rows);
       } catch {
         if (active && serial === request && !cached) setLibrary([]);
       }
     };
-    const stopChanges = subscribeQuickLogChanges((userId, malId) => {
+    const stopChanges = subscribeQuickLogChanges((userId, mediaId) => {
       if (!active || userId !== memberId) return;
       const saved = getCachedQuickLogLibrary(userId);
       if (saved) setLibrary(saved);
-      if (!saved?.some((anime) => anime.id === malId)) {
+      const entry = getCachedQuickLogEntry(userId, mediaId);
+      if (!saved || (entry && !isEmptyQuickLogEntry(entry) && !saved.some((anime) => anime.id === mediaId))) {
         const serial = request;
-        void loadQuickLogLibrary(userId).then((rows) => {
+        void loadQuickLogLibrary(userId, { priority: "background" }).then((rows) => {
           if (active && serial === request) setLibrary(rows);
         }).catch(() => undefined);
       }
@@ -123,7 +128,9 @@ export function AppDataProvider({ children }: PropsWithChildren) {
       if (previous || event === "SIGNED_OUT") {
         dismissNotice();
         forgetQuickLogLibraries(); forgetUnreadNotificationCount();
-        forgetFeeds(); forgetProfileCaches(); forgetUserProfiles(); forgetMediaCache(); forgetAniListResponses(); void clearDeviceCache();
+        forgetFeeds(); forgetProfileCaches(); forgetUserProfiles(); forgetMediaCache(); forgetTrending();
+        forgetTitleSearches(); forgetAlertSchedules(); forgetWeeklySchedules(); forgetAniListResponses(); void clearDeviceCache();
+        void rescheduleAiringAlerts([], { enabled: false, minutesAfter: 0 }).catch(() => undefined);
         // The home screen widget showed the last account's shows; it redraws empty until the schedule loads again.
         void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget([], new Map(), false)).catch(() => undefined);
       }

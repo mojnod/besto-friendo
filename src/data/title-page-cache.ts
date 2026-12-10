@@ -2,23 +2,25 @@ import { fetchAnimeDetail, type AnimeDetailData } from "./anime-detail";
 import { createKeyedCache } from "./keyed-cache";
 import { subscribeQuickLogChanges } from "./quick-log";
 
-/** Title pages are held for ten minutes in memory; nothing here is written to the device. */
-export const TITLE_FRESH_MS = 10 * 60_000;
+/** Reuse recently opened title pages across app launches. */
+export const TITLE_FRESH_MS = 24 * 60 * 60_000;
 
-// Thirty titles is a long browsing session; the least recently opened go first.
-const details = createKeyedCache<AnimeDetailData>({ name: "title-detail", version: 3, ttlMs: TITLE_FRESH_MS, maxEntries: 30 });
+// Eighty titles covers a wide browsing session; the least recently opened go first.
+const details = createKeyedCache<AnimeDetailData>({ name: "title-detail", version: 4, ttlMs: TITLE_FRESH_MS, maxEntries: 80, persist: true });
 const key = (id: number) => String(id);
 
 class NotFound extends Error {}
 
+async function fetchDetails(id: number): Promise<AnimeDetailData> {
+  const detail = await fetchAnimeDetail(id);
+  if (!detail) throw new NotFound();
+  return detail;
+}
+
 /** The title's details, or null when there is no such title. */
 export async function loadAnimeDetail(id: number): Promise<AnimeDetailData | null> {
   try {
-    return await details.get(key(id), async () => {
-      const value = await fetchAnimeDetail(id);
-      if (!value) throw new NotFound();
-      return value;
-    });
+    return await details.get(key(id), () => fetchDetails(id));
   } catch (cause) {
     if (cause instanceof NotFound) return null;
     throw cause;
@@ -27,12 +29,14 @@ export async function loadAnimeDetail(id: number): Promise<AnimeDetailData | nul
 
 /** The held copy when it is fresh; otherwise fetched again and held. */
 export async function refreshAnimeDetail(id: number, onMetadata?: (detail: AnimeDetailData) => void): Promise<AnimeDetailData | null> {
-  const held = details.peek(key(id));
-  if (held && Date.now() - held.at < TITLE_FRESH_MS) return held.value;
-  const value = await fetchAnimeDetail(id, onMetadata);
-  if (value) details.write(key(id), value);
-  else details.invalidate(key(id));
-  return value;
+  let result: AnimeDetailData | null = null;
+  try {
+    await details.paint(key(id), () => fetchDetails(id), (value) => { result = value; onMetadata?.(value); });
+    return result;
+  } catch (cause) {
+    if (cause instanceof NotFound) return null;
+    throw cause;
+  }
 }
 
 /** What is held right now, for a screen's first paint. Never touches the network. */

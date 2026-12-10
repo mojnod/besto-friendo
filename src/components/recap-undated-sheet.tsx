@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TasteInsights } from "../data/taste-insights";
@@ -75,8 +75,15 @@ export function RecapUndatedSheet({ rows, userId, timeZone, visible, onClose, on
         <Text style={s.small}>These were marked finished without saying when you watched them, so the recap leaves them out rather than counting them on the day you added them.</Text>
         {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error }]}>{error}</Text>}
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, gap: 4 }}>
-        {remaining.length ? remaining.map((row) => <View key={row.mal_id} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 }}>
+      <FlatList
+        data={remaining}
+        keyExtractor={(row) => String(row.mal_id)}
+        extraData={busy}
+        initialNumToRender={10}
+        windowSize={5}
+        contentContainerStyle={{ paddingHorizontal: 20, gap: 4 }}
+        ListEmptyComponent={<Text style={[s.body, { paddingVertical: 16 }]}>All dated. Close this to see them in your recap.</Text>}
+        renderItem={({ item: row }) => <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 }}>
           <View style={{ width: 36, height: 51, borderRadius: 5, overflow: "hidden", backgroundColor: c.background }}>{row.cover_image && <CoverImage uri={row.cover_image} width={36} style={{ width: "100%", height: "100%" }} />}</View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text numberOfLines={2} style={[s.cardTitle, { fontSize: 14 }]}>{row.title}</Text>
@@ -92,8 +99,8 @@ export function RecapUndatedSheet({ rows, userId, timeZone, visible, onClose, on
               <Text style={{ color: c.accent, fontSize: 12, fontWeight: "800" }}>Dates</Text>
             </Pressable>
           </>}
-        </View>) : <Text style={[s.body, { paddingVertical: 16 }]}>All dated. Close this to see them in your recap.</Text>}
-      </ScrollView>
+        </View>}
+      />
     </View>
   </SheetModal>;
 }

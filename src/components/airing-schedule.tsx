@@ -44,9 +44,9 @@ export function AiringSchedule({ listRef, layout, header, pageSwipeGesture, cale
   const viewChanged = useRef(false);
   const request = useRef({ serial: 0 });
 
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     const serial = ++request.current.serial;
-    return fetchWeeklySchedule().then((result) => {
+    return fetchWeeklySchedule(undefined, force).then((result) => {
       if (serial === request.current.serial) { setState({ ...result, at: Date.now() }); setFailed(false); }
     }).catch(() => { if (serial === request.current.serial) setFailed(true); })
       .finally(() => { if (serial === request.current.serial) setRefreshing(false); });
@@ -67,7 +67,7 @@ export function AiringSchedule({ listRef, layout, header, pageSwipeGesture, cale
     void loadScheduleView().then((value) => { if (active && !viewChanged.current) setView(value); });
     return () => { active = false; };
   }, [calendarRequest]);
-  const refresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
+  const refresh = useCallback(() => { setRefreshing(true); void load(true); }, [load]);
   const entries = useMemo(() => !state ? [] : followingOnly ? state.entries.filter((entry) => state.followed.has(entry.id)) : state.entries, [state, followingOnly]);
   const days = useMemo(() => state ? groupByLocalDay(entries, state.at) : [], [state, entries]);
   const calendarDays = useMemo(() => state ? scheduleCalendarDays(entries, state.at) : [], [state, entries]);

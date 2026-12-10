@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
 import { CoverImage } from "./cover-image";
-import { Animated, LayoutAnimation, Modal, Pressable, Text, UIManager, View, useWindowDimensions } from "react-native";
+import { LayoutAnimation, Modal, Pressable, Text, UIManager, View, useWindowDimensions } from "react-native";
 import { applyRecommendationAction, fetchHomeRecommendations, readCachedHomeRecommendations, undoRecommendationAction, type HomeRecommendation } from "../data/home-feed";
 import { mergeKeepingOrder, paintSaved, receiveFresh } from "../data/recommendation-order";
 import { raised, Icon, useUI } from "../design/ui";
@@ -26,6 +26,7 @@ const labelFor = (action: (typeof actions)[number], anime: Anime) => anime.kind 
 const openTitle = (id: number) => router.push({ pathname: "/anime/[id]", params: { id: String(id) } });
 /** Watched is the moment to rate it, so it goes straight to Quick Log. */
 const openQuickLogToRate = (id: number) => router.push({ pathname: "/quick-log", params: { id: String(id) } });
+const actionError = (cause: unknown) => cause instanceof Error ? cause.message : "Could not save that change.";
 
 export { mergeKeepingOrder };
 
@@ -37,9 +38,10 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
   const [items, setItems] = useState<HomeRecommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [exitingId, setExitingId] = useState<number | null>(null);
-  const actionInFlight = useRef(false);
+  const pending = useRef(new Set<number>());
+  const actionNumber = useRef(0);
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => { focused.current = true; return () => { focused.current = false; actionNumber.current += 1; }; }, []));
   useEffect(() => { UIManager.setLayoutAnimationEnabledExperimental?.(true); }, []);
   const resolvedIds = useRef(new Set<number>());
   const requestSerial = useRef(0);
@@ -84,39 +86,38 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
   }, [refreshToken]));
 
   async function act(item: HomeRecommendation, action: Action) {
-    if (actionInFlight.current) return;
-    actionInFlight.current = true;
-    setBusyId(item.anime.id);
+    const id = item.anime.id;
+    if (pending.current.has(id)) return;
+    const serial = ++actionNumber.current;
+    pending.current.add(id);
     setError(null);
+    const remaining = items.length - 1;
+    if (remaining === 0) setLoading(true);
+    const position = Math.max(0, items.findIndex((entry) => entry.anime.id === id));
+    const restore = () => {
+      resolvedIds.current.delete(id);
+      setItems((current) => current.some((entry) => entry.anime.id === id) ? current
+        : [...current.slice(0, position), item, ...current.slice(position)]);
+    };
+    resolvedIds.current.add(id);
+    if (!reducedMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setItems((current) => current.filter((entry) => entry.anime.id !== id));
     try {
       const previous = await applyRecommendationAction(item, action);
-      resolvedIds.current.add(item.anime.id);
-      const position = items.findIndex((entry) => entry.anime.id === item.anime.id);
-      if (!reducedMotion) {
-        setExitingId(item.anime.id);
-        await new Promise<void>((resolve) => setTimeout(resolve, 220));
-      }
-      const remaining = items.filter((entry) => entry.anime.id !== item.anime.id);
-      if (!reducedMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setItems(remaining);
-      setExitingId(null);
-      setBusyId(null);
       showNotice(noticeFor(action, item.anime), async () => {
         await undoRecommendationAction(item, action, previous);
-        resolvedIds.current.delete(item.anime.id);
-        // Back where it was, rather than wherever a new ranking would put it.
-        setItems((current) => current.some((entry) => entry.anime.id === item.anime.id) ? current
-          : [...current.slice(0, Math.max(0, position)), item, ...current.slice(Math.max(0, position))]);
+        restore();
       });
       // The next cards are the ones that were already next. The saved list is marked stale by the
       // write, so the next visit ranks again; ask now only when the cards are about to run out.
-      if (remaining.length <= VISIBLE_PICKS) void refresh();
-      if (action === "watched") openQuickLogToRate(item.anime.id);
+      if (remaining <= VISIBLE_PICKS) void refresh();
+      if (action === "watched" && focused.current && serial === actionNumber.current) openQuickLogToRate(id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save that change.");
+      restore();
+      setError(actionError(cause));
+      if (remaining === 0) setLoading(false);
     } finally {
-      actionInFlight.current = false;
-      setBusyId(null);
+      pending.current.delete(id);
     }
   }
 
@@ -127,11 +128,8 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
   return <View style={{ gap: 11 }}>
     <View style={{ gap: 12 }}>
       {items.slice(0, VISIBLE_PICKS).map((item) => {
-        const busy = busyId === item.anime.id;
         const savedAnime = library.find((anime) => anime.id === item.anime.id);
-        return <RecommendationExit key={item.anime.id} exiting={exitingId === item.anime.id} reducedMotion={reducedMotion}>
-        <RecommendationCard item={item} busy={busy} disabled={busyId != null} savedAnime={savedAnime} onOpen={() => openTitle(item.anime.id)} onAction={(action) => void act(item, action)} />
-        </RecommendationExit>;
+        return <RecommendationCard key={item.anime.id} item={item} savedAnime={savedAnime} onOpen={() => openTitle(item.anime.id)} onAction={(action) => void act(item, action)} />;
       })}
     </View>
     {error && <Text accessibilityLiveRegion="polite" style={[s.small, { color: c.accent }]}>{error}</Text>}
@@ -139,7 +137,7 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
 }
 
 /** One pick: poster, match, reasons and the three actions. Shared by the Home rail and the Search popup. */
-export function RecommendationCard({ item, busy, disabled, savedAnime, onOpen, onAction }: { item: HomeRecommendation; busy: boolean; disabled: boolean; savedAnime?: Anime; onOpen: () => void; onAction: (action: Action) => void }) {
+export function RecommendationCard({ item, disabled = false, savedAnime, onOpen, onAction }: { item: HomeRecommendation; disabled?: boolean; savedAnime?: Anime; onOpen: () => void; onAction: (action: Action) => void }) {
   const { c, s } = useUI();
   return <View style={{ width: "100%", padding: 11, borderRadius: 16, ...raised(c), gap: 11 }}>
     <View style={{ flexDirection: "row", gap: 11, minHeight: 124 }}>
@@ -157,8 +155,8 @@ export function RecommendationCard({ item, busy, disabled, savedAnime, onOpen, o
       {actions.map((action) => {
         const active = action.key === "watchlist" ? savedAnime?.status === "planned" : action.key === "watched" ? savedAnime?.status === "completed" : false;
         const label = labelFor(action, item.anime);
-        return <Pressable key={action.key} accessibilityRole="button" accessibilityLabel={label + " " + item.anime.title} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={() => onAction(action.key)} style={({ pressed }) => ({ flex: 1, height: 39, borderRadius: 8, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 3, backgroundColor: active ? c.accentSoft : "transparent", opacity: busy || pressed ? 0.55 : 1 })}>
-          <Icon name={action.icon} size={15} color={active ? c.accent : c.muted} /><Text style={[s.small, { fontSize: 10, fontWeight: "700", color: active ? c.text : c.muted }]}>{busy ? "Saving" : label}</Text>
+        return <Pressable key={action.key} accessibilityRole="button" accessibilityLabel={label + " " + item.anime.title} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={() => onAction(action.key)} style={({ pressed }) => ({ flex: 1, height: 39, borderRadius: 8, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 3, backgroundColor: active ? c.accentSoft : "transparent", opacity: pressed ? 0.55 : 1 })}>
+          <Icon name={action.icon} size={15} color={active ? c.accent : c.muted} /><Text style={[s.small, { fontSize: 10, fontWeight: "700", color: active ? c.text : c.muted }]}>{label}</Text>
         </Pressable>;
       })}
     </View> : <Text style={[s.small, { fontSize: 11 }]}>Sign in and rate shows for picks made for you.</Text>}
@@ -170,62 +168,50 @@ export function RecommendationCard({ item, busy, disabled, savedAnime, onOpen, o
  * three actions as on Home. Tapping outside or Back closes it. The owner removes the pick from its
  * list on `onResolved` and puts it back on `onRestored` (Undo).
  */
-export function RecommendationPopup({ item, onClose, onResolved, onRestored }: { item: HomeRecommendation | null; onClose: () => void; onResolved: (id: number) => void; onRestored: (item: HomeRecommendation) => void }) {
-  const { c } = useUI();
+export function RecommendationPopup({ item, onClose, onResolved, onCommitted, onRestored }: { item: HomeRecommendation | null; onClose: () => void; onResolved: (id: number) => void; onCommitted: () => void; onRestored: (item: HomeRecommendation, failed?: boolean) => void }) {
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const { library } = useLibraryData();
   const { showNotice } = useNoticeActions();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(new Set<number>());
+  const actionNumber = useRef(0);
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => { focused.current = true; return () => { focused.current = false; actionNumber.current += 1; }; }, []));
   // Kept while the popup fades out, so the card does not vanish mid-animation.
   const [shown, setShown] = useState(item);
-  if (item && item !== shown) { setShown(item); setError(null); }
+  if (item && item !== shown) setShown(item);
   const leave = (then: () => void) => { onClose(); setTimeout(then, 140); };
   async function act(action: Action) {
-    if (!shown || busy) return;
-    const pick = shown;
-    setBusy(true);
-    setError(null);
+    if (!item || pending.current.has(item.anime.id)) return;
+    const pick = item;
+    const id = pick.anime.id;
+    const version = ++actionNumber.current;
+    pending.current.add(id);
+    onResolved(id);
+    onClose();
     try {
       const previous = await applyRecommendationAction(pick, action);
-      onResolved(pick.anime.id);
+      onCommitted();
       showNotice(noticeFor(action, pick.anime), async () => {
         await undoRecommendationAction(pick, action, previous);
         onRestored(pick);
       });
-      if (action === "watched") leave(() => openQuickLogToRate(pick.anime.id));
-      else onClose();
+      if (action === "watched" && focused.current && actionNumber.current === version) openQuickLogToRate(id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save that change.");
+      onRestored(pick, true);
+      showNotice(actionError(cause));
     } finally {
-      setBusy(false);
+      pending.current.delete(id);
     }
   }
   return <Modal visible={item !== null} transparent statusBarTranslucent animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose}>
     <Pressable accessibilityRole="button" accessibilityLabel="Close recommendation" onPress={onClose} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16, backgroundColor: "#000000A8" }}>
       {/* Taps on the card stay on the card instead of closing the popup. */}
       <Pressable accessible={false} style={{ width: Math.min(420, width - 32), gap: 10 }}>
-        {shown && <RecommendationCard item={shown} busy={busy} disabled={busy} savedAnime={library.find((anime) => anime.id === shown.anime.id)} onOpen={() => leave(() => openTitle(shown.anime.id))} onAction={(action) => void act(action)} />}
-        {error && <Text accessibilityLiveRegion="polite" style={{ color: c.accent, textAlign: "center" }}>{error}</Text>}
+        {shown && <RecommendationCard item={shown} disabled={!item} savedAnime={library.find((anime) => anime.id === shown.anime.id)} onOpen={() => leave(() => openTitle(shown.anime.id))} onAction={(action) => void act(action)} />}
       </Pressable>
     </Pressable>
   </Modal>;
-}
-
-function RecommendationExit({ children, exiting, reducedMotion }: PropsWithChildren<{ exiting: boolean; reducedMotion: boolean }>) {
-  const [progress] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    progress.stopAnimation();
-    if (!exiting || reducedMotion) {
-      progress.setValue(exiting ? 1 : 0);
-      return;
-    }
-    const animation = Animated.timing(progress, { toValue: 1, duration: 220, useNativeDriver: true, isInteraction: false });
-    animation.start();
-    return () => animation.stop();
-  }, [exiting, progress, reducedMotion]);
-  return <Animated.View style={{ opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -18] }) }] }}>{children}</Animated.View>;
 }
 
 function RecommendationPoster({ anime }: { anime: HomeRecommendation["anime"] }) {

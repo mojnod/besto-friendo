@@ -8,6 +8,7 @@ const source = ts.transpileModule(fs.readFileSync("src/data/airing-schedule.ts",
 const sandbox = {
   exports: {}, Map, Set, Date, Number, Math, Promise, String, Array, Object, Boolean,
   require: (name) => name === "./covers" ? { pickCover: (row) => row.cover_image_cdn || row.cover_image || null }
+    : name === "./keyed-cache" ? { createKeyedCache: () => ({}) }
     : name === "./anilist/media" ? { mediaToAnime: (media) => ({ id: media.id, title: media.title, episodes: media.episodes, popularity: media.popularity }) }
     : { db: null },
 };

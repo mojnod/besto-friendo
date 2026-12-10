@@ -1,6 +1,6 @@
 /** Serialize large row caches in bounded slices so persistence yields to input and navigation. */
 export const CACHE_JSON_BATCH_ROWS = 64;
-export async function encodeCacheRows(rows: readonly unknown[], version: number, current: () => boolean = () => true): Promise<string | null> {
+export async function encodeCacheRows(rows: readonly unknown[], version: number, current: () => boolean = () => true, meta?: Record<string, number>): Promise<string | null> {
   const chunks: string[] = [];
   for (let start = 0; start < rows.length; start += CACHE_JSON_BATCH_ROWS) {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -10,5 +10,6 @@ export async function encodeCacheRows(rows: readonly unknown[], version: number,
     chunks.push(batch.join(","));
   }
   if (!current()) return null;
-  return `{"v":${version},"count":${rows.length},"rows":[${chunks.join(",")}]}`;
+  const metadata = meta ? `,"meta":${JSON.stringify(meta)}` : "";
+  return `{"v":${version},"count":${rows.length}${metadata},"rows":[${chunks.join(",")}]}`;
 }

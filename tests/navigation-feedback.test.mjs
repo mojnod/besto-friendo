@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadModule, jsxRuntime, reactMock, chromeBlurMock } from "./helpers/chart-mocks.mjs";
+chromeBlurMock.setChromeBlurPaused = () => {};
 
 const nodes = tree => !tree || typeof tree !== "object" ? [] : Array.isArray(tree) ? tree.flatMap(nodes) : [tree, ...nodes(tree.props?.children)];
 

@@ -1,3 +1,4 @@
+import { createKeyedCache, type KeyedCache } from "../keyed-cache";
 import { gql } from "./client";
 import { preferredTitle, type MediaRow } from "./media";
 
@@ -25,8 +26,19 @@ type CharacterRow = {
 };
 
 const PAGE_SIZE = 50;
-/** The chart moves by a few favourites an hour; fifteen minutes matches the title charts. */
-const CHARACTERS_CACHE_MS = 15 * 60_000;
+/** The chart moves by a few favourites an hour; six hours matches a slow-moving leaderboard. */
+const CHARACTERS_CACHE_MS = 6 * 60 * 60_000;
+type TopCharactersPage = { characters: ChartCharacter[]; hasMore: boolean };
+let topCharactersCache: KeyedCache<TopCharactersPage> | null = null;
+function getTopCharactersCache() {
+  return (topCharactersCache ??= createKeyedCache<TopCharactersPage>({
+    name: "top-characters",
+    version: 1,
+    ttlMs: CHARACTERS_CACHE_MS,
+    maxEntries: 8,
+    persist: true,
+  }));
+}
 
 const QUERY = `query ($page: Int, $perPage: Int) {
   Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage }
@@ -51,16 +63,33 @@ export function mapCharacter(row: CharacterRow): ChartCharacter {
   };
 }
 
-/**
- * One page (50) of AniList's most favourited characters. One request a page, kept for fifteen minutes by the client's
- * read cache, so switching the chart back and forth asks AniList once.
- */
-export async function fetchTopCharacters(page: number, force = false): Promise<{ characters: ChartCharacter[]; hasMore: boolean }> {
+async function downloadTopCharacters(page: number, force: boolean): Promise<TopCharactersPage> {
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; characters: (CharacterRow | null)[] } }>(
-    QUERY, { page, perPage: PAGE_SIZE }, { cacheMs: force ? 0 : CHARACTERS_CACHE_MS },
+    QUERY, { page, perPage: PAGE_SIZE }, { auth: false, cacheMs: force ? 0 : CHARACTERS_CACHE_MS, cacheTags: [] },
   );
   return {
     characters: data.Page.characters.flatMap((row) => row ? [mapCharacter(row)] : []),
     hasMore: data.Page.pageInfo.hasNextPage,
   };
+}
+
+/**
+ * One page (50) of AniList's most favourited characters. Persisted on the device for six hours, so switching the chart
+ * back and forth across visits asks AniList once.
+ */
+export async function fetchTopCharacters(page: number, force = false): Promise<TopCharactersPage> {
+  const cache = getTopCharactersCache();
+  const key = String(page);
+  const saved = await cache.read(key).catch(() => null);
+  if (!force && saved && cache.isFresh(saved)) return saved.value;
+  try {
+    if (!force) return await cache.load(key, () => downloadTopCharacters(page, false));
+    const startedAt = Date.now();
+    const result = await downloadTopCharacters(page, true);
+    cache.write(key, result, startedAt);
+    return result;
+  } catch (cause) {
+    if (!force && saved) return saved.value;
+    throw cause;
+  }
 }

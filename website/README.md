@@ -13,10 +13,11 @@ HTML and CSS, no build step. Cloudflare Pages serves this folder as it is.
 
 Every push to the production branch redeploys; other branches get preview links.
 
-## Before launch
+## Before public launch
 
-- In `index.html`, fill in the links marked `data-link` that are still `#`: `play`, `github` and `sponsors` (`https://github.com/sponsors/mojnod`, once GitHub approves the Sponsors profile). Any still set to `#`
-  shows as a greyed-out "coming soon" button. Ko-fi is live at `https://ko-fi.com/bestofriendoapp`
+- When the public Play listing is live, replace the closed-beta copy in `index.html` and `scripts/archetype-pages.py`,
+  add the listing link, and regenerate the archetype pages.
+- Add the GitHub Sponsors link (`https://github.com/sponsors/mojnod`) after GitHub approves the profile. Ko-fi is live at `https://ko-fi.com/bestofriendoapp`
   (`ko-fi.com/bestofriendo`, without "app", belongs to someone else).
 - Set up **Email Routing** for `support@bestofriendo.com`; the site and privacy policy use that address.
 - Play Console → **App content** → **Privacy policy**: `https://bestofriendo.com/privacy`.

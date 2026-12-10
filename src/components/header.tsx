@@ -42,7 +42,7 @@ export function Header({ variant = "default" }: { variant?: Exclude<HeaderVarian
     };
     if (!unreadCountIsFresh()) recount();
     const stopRecounts = subscribeUnreadRecount(recount);
-    const appState = AppState.addEventListener("change", (state) => { if (state === "active") recount(); });
+    const appState = AppState.addEventListener("change", (state) => { if (state === "active" && !unreadCountIsFresh()) recount(); });
     return () => { active = false; stopRecounts(); appState.remove(); };
   }, []));
 

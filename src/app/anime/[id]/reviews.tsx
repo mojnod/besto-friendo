@@ -1,6 +1,6 @@
 import { isBlocked, useBlockedUsers } from "../../../data/blocks";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { FlatList, Pressable, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLibraryData, useCatalogData } from "../../../data/app-data";
@@ -58,16 +58,24 @@ function ReviewsList({ animeId, filter, onOpen }: { animeId: number; filter: Ani
   const visibleReviews = reviews.filter((review) => !isBlocked(review.userId));
   const loading = result?.id !== animeId || result.filter !== filter;
   const error = !loading && Boolean(result?.error);
-  return <ScrollView style={{ flex: 1, backgroundColor: c.background }} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: CHROME_TAB_BAR_HEIGHT + 18, paddingBottom: 30, gap: 12 }}>
-    {loading ? <PostSkeleton label={`Loading ${filter.toLowerCase()} reviews`} />
+  return <FlatList
+    data={loading || error ? [] : visibleReviews}
+    keyExtractor={(item) => String(item.id)}
+    initialNumToRender={8}
+    windowSize={5}
+    style={{ flex: 1, backgroundColor: c.background }}
+    showsHorizontalScrollIndicator={false}
+    showsVerticalScrollIndicator={false}
+    contentContainerStyle={{ paddingHorizontal: 18, paddingTop: CHROME_TAB_BAR_HEIGHT + 18, paddingBottom: 30, gap: 12 }}
+    renderItem={({ item }) => <ReviewItem review={item} onOpen={() => onOpen(item)} />}
+    ListEmptyComponent={loading ? <PostSkeleton label={`Loading ${filter.toLowerCase()} reviews`} />
       : error ? <Text style={s.small}>Reviews are unavailable right now.</Text>
-      : visibleReviews.length ? visibleReviews.map((review) => <ReviewItem key={review.id} review={review} onOpen={() => onOpen(review)} />)
       : <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
         <Text style={s.cardTitle}>{filter === "Friends" ? "No reviews from people you follow yet" : filter === "You" ? "You haven’t reviewed this title yet" : "No reviews yet"}</Text>
         <Text style={[s.small, { textAlign: "center" }]}>{filter === "Friends" ? "Reviews from people you follow will show here." : "AniList reviews are long-form: a summary, a score and at least 2,200 characters."}</Text>
         {filter === "You" && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/anime/[id]/write-review" as never, params: { id: String(animeId) } } as never)} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Write a Review</Text></Pressable>}
       </View>}
-  </ScrollView>;
+  />;
 }
 
 export default function AnimeReviewsPage() {

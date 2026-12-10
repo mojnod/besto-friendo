@@ -54,7 +54,7 @@ export default function AddAnimeToList() {
     try {
       await saveCustomLists(animeId, enabled, state.onList);
       // A title added as Planning shows in the library once it is read again.
-      if (!state.onList && userId) void loadQuickLogLibrary(userId, { persist: true }).catch(() => undefined);
+      if (!state.onList && userId) void loadQuickLogLibrary(userId, { persist: true, force: true }).catch(() => undefined);
       setState({ ...state, enabled, onList: true });
       showNotice(isIn ? `Removed from ${name}` : state.onList ? `Added to ${name}` : `Added to ${name} and your Planning list`);
     } catch (cause) { setError(messageOf(cause, "Could not change the list.")); }

@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { gql } from "./anilist/client";
 import { preferredTitle, type MediaRow } from "./anilist/media";
 import { readLocal, writeLocal } from "./local-store";
+import { createKeyedCache } from "./keyed-cache";
 
 /**
  * New-episode alerts without a push server. The phone asks AniList when the next episodes of the shows the member
@@ -51,6 +52,13 @@ export async function askForNotifications(): Promise<boolean> {
 }
 
 type ScheduleRow = { id: number; episode: number; airingAt: number; media: Pick<MediaRow, "id" | "title"> & { isAdult?: boolean | null } };
+const ALERT_MEDIA_FRESH_MS = 6 * 60 * 60_000;
+const mediaSchedules = createKeyedCache<ScheduleRow[]>({ name: "alert-media", version: 1, ttlMs: ALERT_MEDIA_FRESH_MS, maxEntries: 80, persist: true });
+let generation = 0;
+export function forgetAlertSchedules() {
+  generation++;
+  mediaSchedules.forget();
+}
 
 const SCHEDULE_QUERY = `query ($ids: [Int], $from: Int, $to: Int, $page: Int) {
   Page(page: $page, perPage: 50) {
@@ -63,9 +71,38 @@ const SCHEDULE_QUERY = `query ($ids: [Int], $from: Int, $to: Int, $page: Int) {
 
 export async function upcomingEpisodes(mediaIds: number[], now = Math.floor(Date.now() / 1000)): Promise<ScheduleRow[]> {
   if (!mediaIds.length) return [];
+  const serial = generation;
+  const ids = [...new Set(mediaIds)].sort((a, b) => a - b);
+  const entries = await Promise.all(ids.map((id) => mediaSchedules.read(String(id)).catch(() => null)));
+  if (serial !== generation) return [];
+  const byId = new Map<number, ScheduleRow[]>();
+  const missing: number[] = [];
+  ids.forEach((id, index) => {
+    const entry = entries[index];
+    if (entry && mediaSchedules.isFresh(entry)) byId.set(id, entry.value);
+    else missing.push(id);
+  });
+  if (missing.length) {
+    const startedAt = Date.now();
+    const fetched = await downloadEpisodes(missing, now);
+    if (serial !== generation) return [];
+    const grouped = new Map<number, ScheduleRow[]>(missing.map((id) => [id, []]));
+    for (const row of fetched) grouped.get(row.media.id)?.push(row);
+    for (const [id, list] of grouped) {
+      mediaSchedules.write(String(id), list, startedAt);
+      byId.set(id, list);
+    }
+  }
+  return ids
+    .flatMap((id) => byId.get(id) ?? [])
+    .filter((row) => row.airingAt > now)
+    .sort((a, b) => a.airingAt - b.airingAt || a.media.id - b.media.id || a.episode - b.episode);
+}
+
+async function downloadEpisodes(ids: number[], now: number): Promise<ScheduleRow[]> {
   const rows: ScheduleRow[] = [];
   for (let page = 1; page <= 3; page++) {
-    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: ScheduleRow[] } }>(SCHEDULE_QUERY, { ids: mediaIds, from: now, to: now + HORIZON_SECONDS, page });
+    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: ScheduleRow[] } }>(SCHEDULE_QUERY, { ids, from: now, to: now + HORIZON_SECONDS, page }, { priority: "background", cacheTags: [] });
     rows.push(...data.Page.airingSchedules);
     if (!data.Page.pageInfo.hasNextPage) break;
   }
@@ -73,13 +110,22 @@ export async function upcomingEpisodes(mediaIds: number[], now = Math.floor(Date
 }
 
 /** Replaces every airing alert this app scheduled with ones for `mediaIds`' upcoming episodes. */
-export async function rescheduleAiringAlerts(mediaIds: number[], prefs: AiringAlertPreferences): Promise<number> {
+let rescheduling = Promise.resolve();
+export function rescheduleAiringAlerts(mediaIds: number[], prefs: AiringAlertPreferences): Promise<number> {
+  const request = rescheduling.then(() => rebuildAlerts(mediaIds, prefs));
+  rescheduling = request.then(() => undefined, () => undefined);
+  return request;
+}
+
+async function rebuildAlerts(mediaIds: number[], prefs: AiringAlertPreferences): Promise<number> {
   if (Platform.OS === "web") return 0;
+  const enabled = prefs.enabled && mediaIds.length > 0 && await notificationsAllowed();
+  // Leave existing alarms in place if fetching the replacement schedule fails.
+  const episodes = enabled ? (await upcomingEpisodes(mediaIds)).slice(0, MAX_SCHEDULED) : [];
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(scheduled.filter((item) => item.content.data?.kind === ALERT_KIND).map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
-  if (!prefs.enabled || !mediaIds.length || !(await notificationsAllowed())) return 0;
+  if (!enabled) return 0;
   await ensureChannel();
-  const episodes = (await upcomingEpisodes(mediaIds)).slice(0, MAX_SCHEDULED);
   let count = 0;
   for (const row of episodes) {
     const at = (row.airingAt + prefs.minutesAfter * 60) * 1000;

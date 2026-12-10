@@ -1,61 +1,51 @@
-import { auth } from "./auth";
-import { gql } from "./anilist/client";
-import { MEDIA_TASTE, type MediaRow } from "./anilist/media";
-import { rememberMedia } from "./anilist/media-cache";
-import { getCachedQuickLogLibrary, loadQuickLogLibrary } from "./quick-log";
+import type { Anime } from "./anime";
+import { cachedMedia, readSavedMedia } from "./anilist/media-cache";
 import { predictScore, type Prediction } from "./besto-type";
+import { readCachedQuickLogLibrary } from "./quick-log";
+import { currentUserId } from "./session";
 
-/**
- * The member's likely score for a title, worked out on the phone (besto-type/engine.ts predictScore): how they score
- * against AniList's community, nudged by how they scored the titles most like this one. The title's tags and its
- * AniList recommendations come from one AniList read. Null means "no prediction to stand behind": signed out, under
- * 15 ratings, or too little similar evidence. The rate sheet then shows its plain slider.
- */
 export type ScorePrediction = Prediction;
 
-const FRESH_MS = 10 * 60_000;
-const cache = new Map<string, { at: number; value: ScorePrediction | null }>();
-const requests = new Map<string, Promise<ScorePrediction | null>>();
+const plainPredictions = new WeakMap<readonly Anime[], Map<number, Prediction | null>>();
+const votedPredictions = new WeakMap<readonly Anime[], Map<number, Prediction | null>>();
+const taggedPlainTitles = new WeakMap<readonly Anime[], Set<number>>();
 
-type TargetRow = MediaRow & { recommendations?: { nodes: ({ rating?: number | null; mediaRecommendation?: { id: number } | null } | null)[] } | null };
-
-/** What is held for this member and title, or undefined when nothing fresh is. Null is a held "no prediction". */
-export function getCachedScorePrediction(userId: string, mediaId: number): ScorePrediction | null | undefined {
-  const held = cache.get(`${userId}:${mediaId}`);
-  return held && Date.now() - held.at < FRESH_MS ? held.value : undefined;
-}
-
-/** A saved rating changes the member's line: predictions held for them are worked out again next time. */
-export function forgetScorePredictions(userId: string) {
-  for (const key of cache.keys()) if (key.startsWith(`${userId}:`)) cache.delete(key);
-}
-
-export async function loadScorePrediction(mediaId: number): Promise<ScorePrediction | null> {
-  if (!Number.isInteger(mediaId) || mediaId <= 0) return null;
-  const { data: { session } } = await auth.getSession();
-  if (!session) return null;
-  const userId = session.user.id;
-  const key = `${userId}:${mediaId}`;
-  const held = getCachedScorePrediction(userId, mediaId);
-  if (held !== undefined) return held;
-  const pending = requests.get(key);
-  if (pending) return pending;
-  const request = (async () => {
-    const [library, data] = await Promise.all([
-      getCachedQuickLogLibrary(userId) ?? loadQuickLogLibrary(userId, { persist: true }),
-      gql<{ Media: TargetRow | null }>(`query ($id: Int) { Media(id: $id) { ${MEDIA_TASTE} recommendations(perPage: 25, sort: [RATING_DESC]) { nodes { rating mediaRecommendation { id } } } } }`, { id: mediaId }),
-    ]);
-    if (!data.Media) return null;
-    const [target] = rememberMedia([data.Media]);
-    const recommendations = new Map<number, number>();
-    for (const node of data.Media.recommendations?.nodes ?? []) {
-      if (node?.mediaRecommendation && (node.rating ?? 0) > 0) recommendations.set(node.mediaRecommendation.id, node.rating ?? 0);
+/** Rate-sheet suggestions use only the member's saved library and media already seen by the app. */
+export async function loadScorePrediction(title: Anime, signal?: AbortSignal): Promise<ScorePrediction | null> {
+  if (signal?.aborted || !Number.isInteger(title.id) || title.id <= 0) return null;
+  const member = currentUserId();
+  if (!member) return null;
+  const [library, saved] = await Promise.all([readCachedQuickLogLibrary(member), readSavedMedia(title.id)]);
+  if (!library || signal?.aborted || currentUserId() !== member) return null;
+  const known = cachedMedia(title.id);
+  const target = {
+    ...title,
+    community: known?.community || saved?.anime.community || title.community,
+    genres: known?.genres.length ? known.genres : saved?.anime.genres.length ? saved.anime.genres : title.genres,
+    tags: known?.tags ?? saved?.anime.tags ?? title.tags,
+  };
+  const hasVotes = Boolean(saved?.recommendations?.length);
+  const hasTags = Boolean(target.tags?.length);
+  const cache = hasVotes ? votedPredictions : plainPredictions;
+  let byTitle = cache.get(library);
+  if (byTitle?.has(title.id)) {
+    if (hasVotes || !hasTags || taggedPlainTitles.get(library)?.has(title.id)) {
+      return byTitle.get(title.id) ?? null;
     }
-    const value = target ? predictScore(target, library, recommendations) : null;
-    cache.set(key, { at: Date.now(), value });
-    return value;
-  })();
-  requests.set(key, request);
-  try { return await request; }
-  finally { if (requests.get(key) === request) requests.delete(key); }
+  }
+  const prediction = predictScore(target, library, new Map(saved?.recommendations));
+  if (!byTitle) {
+    byTitle = new Map();
+    cache.set(library, byTitle);
+  }
+  byTitle.set(title.id, prediction);
+  if (!hasVotes && hasTags) {
+    let tagged = taggedPlainTitles.get(library);
+    if (!tagged) {
+      tagged = new Set();
+      taggedPlainTitles.set(library, tagged);
+    }
+    tagged.add(title.id);
+  }
+  return prediction;
 }

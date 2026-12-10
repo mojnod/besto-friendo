@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import type { Anime } from "../data/anime";
 import { useNoticeActions } from "../data/app-data";
 import { cacheAnimePreview } from "../data/anime-detail";
-import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, quickWatchStep, getActiveQuickLogUserId, getCachedQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../data/quick-log";
+import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, quickWatchStep, getActiveQuickLogUserId, getCachedQuickLogEntry, getFreshQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../data/quick-log";
 import { RateLogSheet } from "./rate-log-sheet";
 import { createEntryActionQueue } from "../data/entry-action-queue";
 
@@ -34,11 +34,34 @@ function usePosterQuickActions() {
 
   useEffect(() => {
     if (!actionAnime) return;
-    let active = true;
-    void quickLogSession().then(async (userId) => ({ userId, entry: userId ? await loadQuickLogEntry(userId, actionAnime.id) : null }))
-      .then(({ userId, entry }) => { if (active) { setLoadedEntry({ animeId: actionAnime.id, userId, entry }); if (!actionScoreEdited.current) setActionScore(entry?.score ?? 7); setEntryLoading(false); } })
-      .catch((cause: unknown) => { if (active) { setStatusError(cause instanceof Error ? cause.message : "Could not load your watch activity."); setEntryLoading(false); } });
-    return () => { active = false; };
+    const controller = new AbortController();
+    const { signal } = controller;
+    const animeId = actionAnime.id;
+    const member = getActiveQuickLogUserId();
+    if (member && getFreshQuickLogEntry(member, animeId)) return;
+    void (async () => {
+      let sessionId = member;
+      try {
+        sessionId = await quickLogSession();
+        if (signal.aborted) return;
+        const entry = sessionId
+          ? getFreshQuickLogEntry(sessionId, animeId) ?? await loadQuickLogEntry(sessionId, animeId, { signal })
+          : null;
+        if (!signal.aborted) {
+          setLoadedEntry({ animeId, userId: sessionId, entry });
+          if (!actionScoreEdited.current) setActionScore(entry?.score ?? 7);
+          setEntryLoading(false);
+        }
+      } catch (cause: unknown) {
+        if (!signal.aborted) {
+          const cached = sessionId ? getCachedQuickLogEntry(sessionId, animeId) : null;
+          setStatusError(cause instanceof Error ? cause.message : "Could not load your watch activity.");
+          setLoadedEntry(sessionId ? { animeId, userId: sessionId, entry: cached ?? null } : null);
+          setEntryLoading(false);
+        }
+      }
+    })();
+    return () => controller.abort();
   }, [actionAnime]);
 
   function openAction(item: Anime) {
@@ -49,7 +72,7 @@ function usePosterQuickActions() {
     setActionAnime(item);
     setActionScore(cached?.score ?? 7);
     setStatusError("");
-    setEntryLoading(!cached);
+    setEntryLoading(!userId || !getFreshQuickLogEntry(userId, item.id));
   }
 
   async function saveAction(changes: Partial<QuickLogEntry> | "cycle", notice?: string, ratingSource?: "predicted") {
@@ -58,11 +81,11 @@ function usePosterQuickActions() {
     const previous = currentEntry ?? emptyQuickLogEntry;
     const animeId = actionAnime.id, userId = currentUserId;
     setStatusError("");
-    // Shown at once and saved behind that (data/entry-action-queue.ts); the notice says what the member just did.
-    if (changes === "cycle") showNotice(quickWatchStep(previous.status, actionAnime.kind).notice); else if (notice) showNotice(notice);
+    const confirmation = changes === "cycle" ? quickWatchStep(previous.status, actionAnime.kind).notice : notice;
     try {
       const stored = await applyEntryChange({ userId, anime: actionAnime, shown: previous, change: changes, ratingSource,
         show: (entry) => setLoadedEntry((current) => current && current.animeId !== animeId ? current : { animeId, userId, entry }) });
+      if (confirmation) showNotice(confirmation);
       noteRatingSaved(previous.score, stored.score);
       return true;
     } catch (cause) { setStatusError(cause instanceof Error ? cause.message : "This change could not be saved."); return false; }

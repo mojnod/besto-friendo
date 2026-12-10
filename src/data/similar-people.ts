@@ -3,7 +3,7 @@ import { gql } from "./anilist/client";
 import { fetchFollowing, fetchFollowingIds, type FeedUser } from "./anilist/activity";
 import { appStatus, entryScore, type AniListStatus } from "./anilist/library";
 import { mediaToAnime, type MediaRow } from "./anilist/media";
-import { computeBestoProfile, computeCompatibility, type BestoType } from "./besto-type/engine";
+import { computeBestoProfile, computeCompatibility, prepareCompatibility, type BestoType, type CompatibilityInput } from "./besto-type/engine";
 import { readDeviceCache, writeDeviceCache } from "./device-cache";
 import { libraryStatus } from "./quick-log";
 
@@ -35,6 +35,7 @@ export const SIMILAR_SHOWN = 10;
 const SEED_COUNT = 6;
 const KEEP_CHECKED = 400;
 const KEEP_PEOPLE = 30;
+const CHECKPOINT_INTERVAL = 4;
 /** Between two list reads, so a scan takes about half of AniList's allowance and never all of it. */
 const SCAN_GAP_MS = 3_500;
 
@@ -63,7 +64,7 @@ type RaterRow = { score: number | null; user: { id: number; name: string; avatar
 async function fansOf(seeds: number[], signal?: AbortSignal): Promise<FeedUser[][]> {
   if (!seeds.length) return [];
   const fields = seeds.map((id, index) => `s${index}: Page(perPage: 25) { mediaList(mediaId: ${Number(id)}, status: COMPLETED, sort: [UPDATED_TIME_DESC]) { score(format: POINT_10_DECIMAL) user { id name avatar { large medium } } } }`);
-  const data = await gql<Record<string, { mediaList: RaterRow[] | null } | null>>(`query { ${fields.join(" ")} }`, {}, { signal, cacheMs: 0 });
+  const data = await gql<Record<string, { mediaList: RaterRow[] | null } | null>>(`query { ${fields.join(" ")} }`, {}, { signal, cacheMs: 0, priority: "background" });
   return seeds.map((_, index) => (data[`s${index}`]?.mediaList ?? []).flatMap((row) => row?.user && (row.score ?? 0) >= 8
     ? [{ id: String(row.user.id), name: row.user.name, avatar: row.user.avatar?.large ?? row.user.avatar?.medium ?? null }] : []));
 }
@@ -127,18 +128,22 @@ export function tasteListFrom(data: TasteListData): Anime[] {
   return [...byMedia.values()];
 }
 
-/** One person's match, or null when the two of you have rated too few titles in common to say. */
-export function scorePerson(user: FeedUser, myTitles: Anime[], myType: BestoType | null, theirTitles: Anime[]): SimilarPerson | null {
+function scorePersonWith(user: FeedUser, me: CompatibilityInput, theirTitles: Anime[]): SimilarPerson | null {
   if (!theirTitles.length) return null;
   const profile = computeBestoProfile(theirTitles);
   const theirType = profile.overall.confidence === "none" ? null : profile.overall;
-  const match = computeCompatibility({ titles: myTitles, type: myType }, { titles: theirTitles, type: theirType });
+  const match = computeCompatibility(me, { titles: theirTitles, type: theirType });
   const shared = match.factors.ratings?.shared ?? 0;
   if (shared < SIMILAR_MIN_SHARED) return null;
   return {
     userId: user.id, username: user.name, avatarUrl: user.avatar, percent: match.percent, shared,
     typeName: theirType ? `${theirType.primary.short} × ${theirType.secondary.short}` : null,
   };
+}
+
+/** One person's match, or null when the two of you have rated too few titles in common to say. */
+export function scorePerson(user: FeedUser, myTitles: Anime[], myType: BestoType | null, theirTitles: Anime[]): SimilarPerson | null {
+  return scorePersonWith(user, { titles: myTitles, type: myType }, theirTitles);
 }
 
 const byMatch = (a: SimilarPerson, b: SimilarPerson) => b.percent - a.percent || b.shared - a.shared;
@@ -165,9 +170,9 @@ type ScanDeps = {
 
 const liveDeps: ScanDeps = {
   fans: fansOf,
-  following: fetchFollowing,
-  followingIds: fetchFollowingIds,
-  tasteList: async (userId, signal) => tasteListFrom(await gql<TasteListData>(TASTE_LIST_QUERY, { userId: Number(userId) }, { signal, keep: false })),
+  following: (id, page, signal) => fetchFollowing(id, page, signal, "background"),
+  followingIds: (id, signal) => fetchFollowingIds(id, signal, "background"),
+  tasteList: async (userId, signal) => tasteListFrom(await gql<TasteListData>(TASTE_LIST_QUERY, { userId: Number(userId) }, { signal, keep: false, priority: "background" })),
   read: readSimilarScan,
   write: (userId, scan) => writeDeviceCache(cacheKey(userId), scan),
   wait: sleep,
@@ -184,24 +189,34 @@ export async function scanSimilarPeople({ userId, myTitles, myType, onProgress, 
   onProgress?: (progress: SimilarProgress) => void; signal?: AbortSignal; deps?: ScanDeps;
 }): Promise<SimilarScan> {
   const prior = await deps.read(userId).catch(() => null);
+  if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   const followed = await deps.followingIds(userId, signal).catch(() => [] as string[]);
+  if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   const exclude = new Set([userId, ...followed, ...(prior?.checked ?? [])]);
   const fans = await deps.fans(pickSeeds(myTitles), signal).catch(() => [] as FeedUser[][]);
+  if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   // Friends of friends: page one of who three of the people you follow follow, picked at random each scan.
   const sample = [...followed].sort(() => deps.random() - 0.5).slice(0, 3);
   const friendsOfFriends = (await Promise.all(sample.map((id) => deps.following(id, 1, signal).then((page) => page.users).catch(() => [] as FeedUser[])))).flat();
+  if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   const candidates = rankCandidates(fans, friendsOfFriends, exclude);
 
+  const preparedMe = prepareCompatibility({ titles: myTitles, type: myType });
   const found = new Map((prior?.people ?? []).filter((person) => !followed.includes(person.userId)).map((person) => [person.userId, person]));
   const checked: string[] = [];
   const report = () => onProgress?.({ people: [...found.values()].sort(byMatch).slice(0, SIMILAR_SHOWN), checked: checked.length, total: candidates.length });
+  const buildScan = (at: number): SimilarScan => ({
+    people: [...found.values()].sort(byMatch).slice(0, KEEP_PEOPLE),
+    checked: [...checked, ...(prior?.checked ?? [])].slice(0, KEEP_CHECKED),
+    at,
+  });
   report();
   for (const [index, user] of candidates.entries()) {
     if (signal?.aborted) break;
     if (index > 0) await deps.wait(SCAN_GAP_MS, signal);
     if (signal?.aborted) break;
     try {
-      const person = scorePerson(user, myTitles, myType, await deps.tasteList(user.id, signal));
+      const person = scorePersonWith(user, preparedMe, await deps.tasteList(user.id, signal));
       if (person) found.set(person.userId, person);
     } catch {
       // A private list, or a member who has left: nothing to compare.
@@ -209,13 +224,13 @@ export async function scanSimilarPeople({ userId, myTitles, myType, onProgress, 
     }
     checked.push(user.id);
     report();
+    // Persist incremental progress periodically so cancelling or losing the screen keeps checked candidates.
+    if (checked.length % CHECKPOINT_INTERVAL === 0 && index < candidates.length - 1 && !signal?.aborted) {
+      deps.write(userId, buildScan(prior?.at ?? 0));
+    }
   }
-  const scan: SimilarScan = {
-    people: [...found.values()].sort(byMatch).slice(0, KEEP_PEOPLE),
-    checked: [...checked, ...(prior?.checked ?? [])].slice(0, KEEP_CHECKED),
-    // A scan stopped early keeps its finds but is not counted as fresh, so the next visit carries on.
-    at: signal?.aborted ? prior?.at ?? 0 : deps.now(),
-  };
+  // A scan stopped early keeps its finds but is not counted as fresh, so the next visit carries on.
+  const scan = buildScan(signal?.aborted ? prior?.at ?? 0 : deps.now());
   deps.write(userId, scan);
   return scan;
 }

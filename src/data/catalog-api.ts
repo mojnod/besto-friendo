@@ -13,13 +13,21 @@ import { sharedCatalog, type CatalogDownload } from "./catalog-cache";
 export const CATALOG_SIZE = 150;
 export const CATALOG_TIMEOUT_MS = 20_000;
 
-const POPULAR_QUERY = `query ($page: Int) { Page(page: $page, perPage: 50) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_TASTE} } } }`;
+const POPULAR_FIELDS = `media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_TASTE} }`;
+const POPULAR_QUERY = `query {
+  p1: Page(page: 1, perPage: 50) { ${POPULAR_FIELDS} }
+  p2: Page(page: 2, perPage: 50) { ${POPULAR_FIELDS} }
+  p3: Page(page: 3, perPage: 50) { ${POPULAR_FIELDS} }
+}`;
 
 /** One download of the catalog: the first CATALOG_SIZE titles by popularity. */
 export async function downloadCatalogRows(_known: { etag: string | null } | null = null, signal?: AbortSignal): Promise<CatalogDownload<Anime>> {
-  const pages = await Promise.all(Array.from({ length: Math.ceil(CATALOG_SIZE / 50) }, (_, index) =>
-    gql<{ Page: { media: MediaRow[] } }>(POPULAR_QUERY, { page: index + 1 }, { signal, auth: false })));
-  const rows = pages.flatMap((page) => page.Page.media).map(mediaToAnime);
+  const data = await gql<{ p1?: { media: MediaRow[] } | null; p2?: { media: MediaRow[] } | null; p3?: { media: MediaRow[] } | null }>(
+    POPULAR_QUERY,
+    {},
+    { signal, auth: false, priority: "background", cacheTags: [] },
+  );
+  const rows = [...(data.p1?.media ?? []), ...(data.p2?.media ?? []), ...(data.p3?.media ?? [])].map(mediaToAnime);
   if (!rows.length) throw new Error("AniList returned no titles.");
   return { rows, etag: null };
 }

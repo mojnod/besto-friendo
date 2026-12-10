@@ -1,8 +1,9 @@
-import { gql } from "./anilist/client";
+import { gql, type GqlOptions } from "./anilist/client";
 import { MEDIA_CARD, mediaToAnime, type MediaRow } from "./anilist/media";
 import { rememberMedia } from "./anilist/media-cache";
 import { currentUserId } from "./session";
 import { getCachedQuickLogLibrary } from "./quick-log";
+import { abortError, createKeyedCache } from "./keyed-cache";
 
 /**
  * The week's airing schedule from AniList: every episode airing in the coming days, with the time as an absolute
@@ -30,6 +31,9 @@ export type ScheduleDay = { key: string; label: string; items: ScheduleEntry[] }
 export const SCHEDULE_DAYS = 7;
 
 type ScheduleRow = { episode: number; airingAt: number; media: MediaRow | null };
+export const WEEKLY_FRESH_MS = 60 * 60_000;
+const weekly = createKeyedCache<ScheduleRow[]>({ name: "weekly-airing", version: 1, ttlMs: WEEKLY_FRESH_MS, maxEntries: 2, persist: true });
+export function forgetWeeklySchedules() { weekly.forget(); }
 
 /** Local midnight at the start of `now`'s day: the schedule starts here, so Today keeps what already aired. */
 export function startOfLocalDay(now = Date.now()): number {
@@ -99,28 +103,28 @@ export function localDayTime(at: string | null | undefined, now = Date.now()): s
   return `${day} ${localTime(at)}`;
 }
 
-const SCHEDULE_QUERY = `query ($from: Int, $to: Int, $page: Int) {
-  Page(page: $page, perPage: 50) {
-    pageInfo { hasNextPage }
-    airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) { episode airingAt media { ${MEDIA_CARD} } }
-  }
+const SCHEDULE_FIELDS = `pageInfo { hasNextPage } airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) { episode airingAt media { ${MEDIA_CARD} } }`;
+const scheduleBatch = (pages: readonly number[]) => `query ($from: Int, $to: Int) {
+  ${pages.map((page) => `p${page}: Page(page: ${page}, perPage: 50) { ${SCHEDULE_FIELDS} }`).join("\n  ")}
 }`;
+const SCHEDULE_BATCH_QUERY = scheduleBatch([1, 2, 3, 4]);
+const SCHEDULE_OVERFLOW_QUERY = scheduleBatch([5, 6, 7, 8]);
 
 /** The schedule for the coming week (AniList's airing schedule), and which of its shows the signed-in member follows. */
-export async function fetchWeeklySchedule(): Promise<{ entries: ScheduleEntry[]; followed: Map<number, "plan" | "watching"> }> {
+export async function fetchWeeklySchedule(priority?: GqlOptions["priority"], force = false): Promise<{ entries: ScheduleEntry[]; followed: Map<number, "plan" | "watching"> }> {
   const now = Date.now();
   const from = Math.floor(startOfLocalDay(now) / 1000);
   const to = Math.floor((now + SCHEDULE_DAYS * 86_400_000) / 1000);
-  const rows: ScheduleRow[] = [];
-  // A week is usually 150–250 episodes; stop at eight pages so a busy week cannot use up the rate limit.
-  for (let page = 1; page <= 8; page++) {
-    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: ScheduleRow[] } }>(SCHEDULE_QUERY, { from, to, page });
-    rows.push(...data.Page.airingSchedules);
-    if (!data.Page.pageInfo.hasNextPage) break;
-  }
+  const userId = currentUserId();
+  const key = String(from);
+  const cached = await weekly.read(key);
+  const rows = !force && cached && weekly.isFresh(cached) ? cached.value : await weekly.load(key, () => downloadWeeklySchedule(from, to, priority, force)).catch((cause) => {
+    if (!force && cached) return cached.value;
+    throw cause;
+  });
+  if (userId !== currentUserId()) throw abortError();
   rememberMedia(rows.map((row) => row.media));
   const followed = new Map<number, "plan" | "watching">();
-  const userId = currentUserId();
   for (const anime of (userId ? getCachedQuickLogLibrary(userId) : null) ?? []) {
     if (anime.status === "planned") followed.set(anime.id, "plan");
     else if (anime.status === "watching") followed.set(anime.id, "watching");
@@ -130,4 +134,18 @@ export async function fetchWeeklySchedule(): Promise<{ entries: ScheduleEntry[];
   const upcoming = entries.filter((entry) => !entry.aired);
   void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget(upcoming, followed, Boolean(userId))).catch(() => undefined);
   return { entries, followed };
+}
+
+type SchedulePage = { pageInfo: { hasNextPage: boolean }; airingSchedules: ScheduleRow[] };
+
+async function downloadWeeklySchedule(from: number, to: number, priority: GqlOptions["priority"], force: boolean): Promise<ScheduleRow[]> {
+  const options: GqlOptions = { priority, auth: false, cacheMs: force ? 0 : undefined, cacheTags: [] };
+  const first = await gql<Record<string, SchedulePage | null | undefined>>(SCHEDULE_BATCH_QUERY, { from, to }, options);
+  const rows = [1, 2, 3, 4].flatMap((page) => first[`p${page}`]?.airingSchedules ?? []);
+  // A week is usually 150–250 episodes; fetch a second four-page batch only when p4 says more exist.
+  if (first.p4?.pageInfo?.hasNextPage) {
+    const rest = await gql<Record<string, SchedulePage | null | undefined>>(SCHEDULE_OVERFLOW_QUERY, { from, to }, options);
+    rows.push(...[5, 6, 7, 8].flatMap((page) => rest[`p${page}`]?.airingSchedules ?? []));
+  }
+  return rows;
 }

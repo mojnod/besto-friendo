@@ -23,31 +23,48 @@ export function encodeLibrary(rows: readonly unknown[]): string {
   return JSON.stringify({ v: LAYOUT, count: rows.length, rows });
 }
 
-/** The rows in a file's text, or null when it is not a whole library of this layout. */
-export function decodeLibrary(text: string): unknown[] | null {
+export type LibrarySnapshot = { rows: unknown[]; syncedAt: number; metas?: Record<string, unknown> };
+
+function decodeLibrarySnapshot(text: string): LibrarySnapshot | null {
   try {
-    const saved = JSON.parse(text) as { v?: number; count?: number; rows?: unknown };
+    const saved = JSON.parse(text) as { v?: number; count?: number; rows?: unknown; meta?: { syncedAt?: number; metas?: unknown } };
     if (!saved || saved.v !== LAYOUT || !Array.isArray(saved.rows) || saved.rows.length !== saved.count) return null;
-    return saved.rows;
+    const syncedAt = saved.meta?.syncedAt;
+    const rawMetas = saved.meta?.metas;
+    const metas = rawMetas && typeof rawMetas === "object" && !Array.isArray(rawMetas) ? rawMetas as Record<string, unknown> : undefined;
+    return {
+      rows: saved.rows,
+      syncedAt: typeof syncedAt === "number" && Number.isFinite(syncedAt) ? syncedAt : 0,
+      ...(metas ? { metas } : {}),
+    };
   } catch {
     return null;
   }
 }
 
+/** The rows in a file's text, or null when it is not a whole library of this layout. */
+export function decodeLibrary(text: string): unknown[] | null {
+  return decodeLibrarySnapshot(text)?.rows ?? null;
+}
+
 /** The library last saved for the member, or null when there is none or it does not read back whole. */
-export function readLibraryFile(userId: string): Promise<unknown[] | null> {
+export function readLibrarySnapshot(userId: string): Promise<LibrarySnapshot | null> {
   const serial = generation;
   const result = work.then(async () => {
     if (serial !== generation) return null;
     const file = fileFor(userId);
     const text = file.exists ? await file.text() : null;
-    return serial === generation && text != null ? decodeLibrary(text) : null;
+    return serial === generation && text != null ? decodeLibrarySnapshot(text) : null;
   }).catch(() => null);
   work = result.then(() => undefined);
   return result;
 }
 
-const pending = new Map<string, { rows: readonly unknown[]; saved?: () => void }>();
+export async function readLibraryFile(userId: string): Promise<unknown[] | null> {
+  return (await readLibrarySnapshot(userId))?.rows ?? null;
+}
+
+const pending = new Map<string, { rows: readonly unknown[]; syncedAt: number; metas?: Record<string, unknown>; saved?: () => void }>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
 // Deletion joins this queue, after any native write already in flight and before new saves.
@@ -59,10 +76,12 @@ function flush() {
   const batch = [...pending];
   pending.clear();
   work = work.then(async () => {
-    for (const [userId, { rows, saved }] of batch) {
+    for (const [userId, { rows, syncedAt, metas, saved }] of batch) {
       if (serial !== generation) return;
       try {
-        const text = await encodeCacheRows(rows, LAYOUT, () => serial === generation);
+        const meta = { syncedAt, ...(metas ? { metas } : {}) };
+        // encodeCacheRows serializes `meta` directly via JSON.stringify.
+        const text = await encodeCacheRows(rows, LAYOUT, () => serial === generation, meta as unknown as Record<string, number>);
         if (text == null) return;
         await makeDirectoryAsync(folder().uri, { intermediates: true });
         if (serial !== generation) return;
@@ -74,8 +93,8 @@ function flush() {
 }
 
 /** Coalesce rapid saves, then serialize and write without blocking a gesture on disk I/O. */
-export function saveLibraryFile(userId: string, rows: readonly unknown[], saved?: () => void) {
-  pending.set(userId, { rows, saved });
+export function saveLibraryFile(userId: string, rows: readonly unknown[], saved?: () => void, syncedAt = 0, metas?: Record<string, unknown>) {
+  pending.set(userId, { rows, syncedAt, metas, saved });
   if (!timer) timer = setTimeout(flush, WRITE_DELAY_MS);
 }
 

@@ -13,7 +13,7 @@ function nodes(node) {
 }
 function calendar() {
   const schedule = {}, calendar = {}, exports = {}, pushed = [];
-  vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: () => ({}) });
+  vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: () => ({ createKeyedCache: () => ({}) }) });
   vm.runInNewContext(compile("src/data/schedule-calendar.ts"), { exports: calendar, Date, require: () => schedule });
   const modules = {
     react: { memo: (fn) => fn, useCallback: (fn) => fn, useMemo: (fn) => fn(), useState: (value) => [value, () => {}] },

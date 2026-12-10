@@ -121,7 +121,7 @@ export default function Settings() {
       {showAccountSection && <View style={styles.section}>
         <Text accessibilityRole="header" style={[styles.groupTitle, { color: c.muted }]}>Your Account</Text>
         {!!viewer && <Text style={[s.small, { paddingBottom: 4 }]}>Signed in to AniList as <Text style={{ color: c.text, fontWeight: "800" }}>{viewer.name}</Text></Text>}
-        {showSignIn && <Pressable accessibilityRole="button" onPress={() => void signInWithAniList().then((ok) => { if (ok) setSignedIn(true); })} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.62 : 1 }]}>
+        {showSignIn && <Pressable accessibilityRole="button" onPress={() => { setError(""); void signInWithAniList().then((ok) => { if (ok) setSignedIn(true); }).catch((cause: unknown) => { setError(cause instanceof Error && cause.message ? cause.message : "Could not sign in with AniList."); }); }} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.62 : 1 }]}>
           <Icon name="person-outline" size={22} color={c.accent} />
           <Text style={[s.body, { color: c.accent, flex: 1, fontSize: 15, fontWeight: "700" }]}>Sign in with AniList</Text>
         </Pressable>}

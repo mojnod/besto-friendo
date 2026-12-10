@@ -15,11 +15,11 @@ export function useRecommendationTopUp({ enabled, count, loading, error, filterK
   useEffect(() => {
     if (!enabled || loading || error || count >= SEARCH_RECOMMENDATION_TARGET || attempted.current.has(filterKey)) return;
     attempted.current.add(filterKey);
-    void refresh({ force: true, reconcile: true });
+    void refresh({ force: false, reconcile: true });
   }, [enabled, count, loading, error, filterKey, refresh]);
 }
 
-/** Search's picks refill after each successful action without moving the picks still on screen. */
+/** Search can resolve a pick immediately and refill later, keeping the other cards in place. */
 export function useRecommendationQueue(filters?: RecommendationFilters) {
   const format = filters?.format, genre = filters?.genre;
   const { library } = useLibraryData();
@@ -29,6 +29,7 @@ export function useRecommendationQueue(filters?: RecommendationFilters) {
   const [items, setItems] = useState<HomeRecommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [pendingCount, setPendingCount] = useState(0);
   const resolvedIds = useRef(new Set<number>());
   const positions = useRef(new Map<number, number>());
   const serial = useRef(0);
@@ -70,14 +71,20 @@ export function useRecommendationQueue(filters?: RecommendationFilters) {
 
   const resolve = useCallback((id: number) => {
     resolvedIds.current.add(id);
+    setPendingCount((count) => count + 1);
     setItems((current) => {
       positions.current.set(id, current.findIndex((item) => item.anime.id === id));
       return current.filter((item) => item.anime.id !== id);
     });
-    void refresh({ force: true });
+  }, []);
+
+  const commit = useCallback((remaining: number) => {
+    setPendingCount((count) => Math.max(0, count - 1));
+    if (remaining < SEARCH_RECOMMENDATION_TARGET) void refresh({ force: true });
   }, [refresh]);
 
-  const restore = useCallback((pick: HomeRecommendation) => {
+  const restore = useCallback((pick: HomeRecommendation, failed = false) => {
+    if (failed) setPendingCount((count) => Math.max(0, count - 1));
     resolvedIds.current.delete(pick.anime.id);
     setItems((current) => {
       if (current.some((item) => item.anime.id === pick.anime.id)) return current;
@@ -87,5 +94,5 @@ export function useRecommendationQueue(filters?: RecommendationFilters) {
   }, []);
 
   const visibleItems = useMemo(() => items.filter((item) => !libraryIds.has(item.anime.id)), [items, libraryIds]);
-  return { items: visibleItems, loading, error, refresh, resolve, restore };
+  return { items: visibleItems, loading, error, refresh, resolve, commit, restore, pendingCount };
 }

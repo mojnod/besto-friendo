@@ -106,4 +106,10 @@ A fork that wants signed updates makes its own pair:
 
 Issues and pull requests are welcome. Keep it free to run: no feature may need a hosted server or a paid API. AniList's [API terms](https://docs.anilist.co/guide/terms-of-use) apply to anything that reads its data.
 
+## License
+
+Besto Friendo's source code is licensed under the **GNU General Public License Version 3.0 (GPL-3.0)**; see [LICENSE](LICENSE).
+
+Please note that the **Besto Friendo** name, app icons, logos, wordmarks, and **Besto Type character artwork** (`assets/brand/`, `assets/besto-type/`, `website/img/`) are **All Rights Reserved** and excluded from the GPL v3.0 grant. See [ASSETS-LICENSE.md](ASSETS-LICENSE.md) for full details and rebranding requirements for forks and redistributions.
+
 Besto Friendo is not affiliated with AniList.

@@ -1,4 +1,5 @@
 import { chromeBlurMock } from "./helpers/chart-mocks.mjs";
+chromeBlurMock.setChromeBlurPaused = () => {};
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,7 +7,10 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const compile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-const all = (node) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...all(node.props?.children)];
+function FlatList({ data = [], renderItem, ListEmptyComponent }) {
+  return { type: "FlatList", props: { children: data.length ? data.map((item, index) => renderItem({ item, index })) : ListEmptyComponent ?? null } };
+}
+const all = (node) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...(node.type === FlatList ? all(FlatList(node.props)) : []), ...all(node.props?.children)];
 const find = (tree, type) => all(tree).find((node) => node.type === type);
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const review = (id, userId = id) => ({ id, animeId: 1, userId, username: id, content: id, score: 9, createdAt: "2026-10-18", likeCount: 2, likedByMe: false });
@@ -44,7 +48,7 @@ function setup(fetch = async (_id, filter) => [review(filter)]) {
   const modules = {
     react,
     "react/jsx-runtime": { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }), Fragment: "Fragment" },
-    "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },
+    "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", FlatList, Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     "../../../data/use-tab-analytics": { useTabAnalytics() {}, useCompatibilityView() {} },
     "expo-router": { Stack: { Screen: "Stack.Screen" }, router: { push: (route) => routes.push(route), back: () => routes.push("back") }, useLocalSearchParams: () => ({ id: animeId }) },

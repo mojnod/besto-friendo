@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadModule } from "./helpers/chart-mocks.mjs";
+import { loadModule, reactMock } from "./helpers/chart-mocks.mjs";
 
-const text = loadModule("src/components/anilist-text.tsx");
+const text = loadModule("src/components/anilist-text.tsx", { react: reactMock });
 const composer = loadModule("src/components/post-composer.tsx", { "./anilist-text": text });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 

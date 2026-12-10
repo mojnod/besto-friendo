@@ -2,6 +2,8 @@ import type { Anime, MediaKind } from "./anime";
 import { gql } from "./anilist/client";
 import { MEDIA_CARD, type MediaRow } from "./anilist/media";
 import { rememberMedia } from "./anilist/media-cache";
+import { readDeviceCache, writeDeviceCache } from "./device-cache";
+import { abortError, createKeyedCache, type KeyedCache } from "./keyed-cache";
 
 /**
  * Browse: AniList's own media search with its filters, the way anilist.co/search works. Every filter is sent to
@@ -96,19 +98,75 @@ const BROWSE_QUERY = `query ($page: Int, $type: MediaType, $sort: [MediaSort], $
   }
 }`;
 
-export async function browseTitles(filters: BrowseFilters, page = 1, signal?: AbortSignal): Promise<{ items: Anime[]; hasMore: boolean }> {
-  const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; media: (MediaRow | null)[] } }>(BROWSE_QUERY, browseVariables(filters, page), { signal, cacheMs: 10 * 60_000 });
-  return { items: rememberMedia(data.Page.media.filter((row): row is MediaRow => Boolean(row))), hasMore: data.Page.pageInfo.hasNextPage };
+const BROWSE_FRESH_MS = 15 * 60_000;
+let browsePagesCache: KeyedCache<{ items: Anime[]; hasMore: boolean }> | null = null;
+function getBrowsePagesCache() {
+  return (browsePagesCache ??= createKeyedCache<{ items: Anime[]; hasMore: boolean }>({
+    name: "browse-titles",
+    version: 1,
+    ttlMs: BROWSE_FRESH_MS,
+    maxEntries: 12,
+    persist: true,
+  }));
 }
 
+export async function browseTitles(filters: BrowseFilters, page = 1, signal?: AbortSignal): Promise<{ items: Anime[]; hasMore: boolean }> {
+  if (signal?.aborted) throw abortError();
+  const variables = browseVariables(filters, page);
+  const key = JSON.stringify(variables);
+  const cache = getBrowsePagesCache();
+  const saved = await cache.read(key).catch(() => null);
+  if (signal?.aborted) throw abortError();
+  if (saved && cache.isFresh(saved)) {
+    rememberMedia(saved.value.items);
+    return saved.value;
+  }
+  try {
+    const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; media: (MediaRow | null)[] } }>(
+      BROWSE_QUERY,
+      variables,
+      { signal, auth: false, cacheMs: BROWSE_FRESH_MS, cacheTags: [] },
+    );
+    if (signal?.aborted) throw abortError();
+    const result = { items: rememberMedia(data.Page.media.filter((row): row is MediaRow => Boolean(row))), hasMore: data.Page.pageInfo.hasNextPage };
+    cache.write(key, result);
+    return result;
+  } catch (cause) {
+    if (signal?.aborted || !saved) throw cause;
+    rememberMedia(saved.value.items);
+    return saved.value;
+  }
+}
+
+const VOCAB_KEY = "browse-vocab:v1";
+const VOCAB_FRESH_MS = 14 * 24 * 60 * 60_000;
 let vocabulary: Promise<{ genres: string[]; tags: string[] }> | null = null;
-/** AniList's genres and (non-adult) tags, asked for once per launch. */
+/** AniList's genres and (non-adult) tags, kept on the device for two weeks. */
 export function loadBrowseVocabulary(): Promise<{ genres: string[]; tags: string[] }> {
-  vocabulary ??= gql<{ GenreCollection: (string | null)[]; MediaTagCollection: ({ name: string; isAdult: boolean | null } | null)[] }>(
-    "query { GenreCollection MediaTagCollection { name isAdult } }", {}, { cacheMs: 24 * 60 * 60_000 },
-  ).then((data) => ({
-    genres: data.GenreCollection.filter((genre): genre is string => Boolean(genre) && genre !== "Hentai"),
-    tags: data.MediaTagCollection.flatMap((tag) => tag && !tag.isAdult ? [tag.name] : []).sort((a, b) => a.localeCompare(b)),
-  })).catch((cause) => { vocabulary = null; throw cause; });
+  vocabulary ??= (async () => {
+    const saved = await readDeviceCache<{ at: number; genres: string[]; tags: string[] }>(VOCAB_KEY).catch(() => null);
+    if (saved && Array.isArray(saved.genres) && Array.isArray(saved.tags) && Date.now() - saved.at < VOCAB_FRESH_MS) {
+      return { genres: saved.genres, tags: saved.tags };
+    }
+    try {
+      const data = await gql<{ GenreCollection: (string | null)[]; MediaTagCollection: ({ name: string; isAdult: boolean | null } | null)[] }>(
+        "query { GenreCollection MediaTagCollection { name isAdult } }",
+        {},
+        { auth: false, cacheMs: 24 * 60 * 60_000, cacheTags: [] },
+      );
+      const result = {
+        genres: data.GenreCollection.filter((genre): genre is string => Boolean(genre) && genre !== "Hentai"),
+        tags: data.MediaTagCollection.flatMap((tag) => tag && !tag.isAdult ? [tag.name] : []).sort((a, b) => a.localeCompare(b)),
+      };
+      writeDeviceCache(VOCAB_KEY, { at: Date.now(), ...result });
+      return result;
+    } catch (cause) {
+      if (saved && Array.isArray(saved.genres) && Array.isArray(saved.tags)) {
+        return { genres: saved.genres, tags: saved.tags };
+      }
+      vocabulary = null;
+      throw cause;
+    }
+  })();
   return vocabulary;
 }

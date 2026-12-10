@@ -36,10 +36,10 @@ test("with nothing held or saved, the catalog is downloaded and saved as a file"
   assert.equal(saved.at, s.clock.now);
 });
 
-test("a catalog under an hour old is returned as it is, with no download", async () => {
+test("a catalog under a day old is returned as it is, with no download", async () => {
   const s = setup();
   await s.get();
-  s.clock.now += 59 * 60_000;
+  s.clock.now += 23 * HOUR;
   await s.get();
   assert.equal(s.downloads.count, 1);
 });
@@ -68,7 +68,7 @@ test("a launch paints from the copy saved on the device and refreshes it behind"
   const files = memoryCatalogFile();
   const first = setup({ files, result: rows(2) });
   await first.get();
-  const launch = setup({ files, start: first.clock.now + 2 * HOUR, result: rows(4) });
+  const launch = setup({ files, start: first.clock.now + 25 * HOUR, result: rows(4) });
   const shown = await launch.get();
   assert.deepEqual(ids(shown), [1, 2], "the saved copy, at once");
   await launch.settle(); await launch.settle();
@@ -76,11 +76,11 @@ test("a launch paints from the copy saved on the device and refreshes it behind"
   assert.deepEqual(ids(await launch.get()), [1, 2, 3, 4], "the next caller gets the newer one");
 });
 
-test("a saved copy under an hour old is shown and not refreshed at all", async () => {
+test("a saved copy under a day old is shown and not refreshed at all", async () => {
   const files = memoryCatalogFile();
   const first = setup({ files });
   await first.get();
-  const launch = setup({ files, start: first.clock.now + 10 * 60_000 });
+  const launch = setup({ files, start: first.clock.now + 23 * HOUR });
   await launch.get(); await launch.settle();
   assert.equal(launch.downloads.count, 0);
 });
@@ -98,7 +98,7 @@ test("a failed refresh behind a shown copy is quiet, and the network is left alo
   const files = memoryCatalogFile();
   const first = setup({ files });
   await first.get();
-  const launch = setup({ files, start: first.clock.now + 2 * HOUR });
+  const launch = setup({ files, start: first.clock.now + 25 * HOUR });
   launch.downloads.fail = true;
   assert.deepEqual(ids(await launch.get()), [1, 2, 3]);
   await launch.settle(); await launch.settle();
@@ -196,7 +196,7 @@ test("the old parts are removed once per launch, however many times the catalog 
   const watching = { ...device, readDeviceCache: async (key) => { reads.push(key); return device.readDeviceCache(key); } };
   const s = setup({ device: watching });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   await s.get();
   await s.settle(); await s.settle(); await s.settle(); await s.settle();
   assert.equal(reads.filter((key) => key === "catalog:v1:meta").length, 1);
@@ -225,7 +225,7 @@ test("the first download is told nothing is held", async () => {
 test("a refresh is told the ETag of the copy held", async () => {
   const s = setup({ result: { rows: rows(2), etag: '"v1"' } });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   s.downloads.result = "not-modified";
   await s.get(); await s.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(s.downloads.knowns)), [null, { etag: '"v1"' }]);
@@ -234,7 +234,7 @@ test("a refresh is told the ETag of the copy held", async () => {
 test("a refresh of a copy with no ETag is told nothing is known, so it is downloaded in full", async () => {
   const s = setup({ result: rows(2) });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   await s.get(); await s.settle();
   assert.deepEqual(s.downloads.knowns, [null, null]);
 });
@@ -242,21 +242,21 @@ test("a refresh of a copy with no ETag is told nothing is known, so it is downlo
 test("not modified keeps the rows and makes them fresh again", async () => {
   const s = setup({ result: { rows: rows(2), etag: '"v1"' } });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   s.downloads.result = "not-modified";
   assert.deepEqual(ids(await s.get()), [1, 2]);
   await s.settle();
   const before = s.downloads.count;
-  s.clock.now += 59 * 60_000;
+  s.clock.now += 23 * HOUR;
   assert.deepEqual(ids(await s.get()), [1, 2]);
-  assert.equal(s.downloads.count, before, "fresh for another hour, no new request");
+  assert.equal(s.downloads.count, before, "fresh for another day, no new request");
 });
 
 test("not modified rewrites only the meta, so the rows file is not written again", async () => {
   const s = setup({ result: { rows: rows(2), etag: '"v1"' } });
   await s.get(); await s.settle();
   const writes = s.files.state.writes;
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   s.downloads.result = "not-modified";
   await s.get(); await s.settle();
   assert.equal(s.files.state.writes, writes);
@@ -270,7 +270,7 @@ test("a launch holding a saved copy with an ETag asks with it and keeps the save
   const files = memoryCatalogFile();
   const first = setup({ files, result: { rows: rows(3), etag: '"v1"' } });
   await first.get(); await first.settle();
-  const launch = setup({ files, start: first.clock.now + 2 * HOUR, result: "not-modified" });
+  const launch = setup({ files, start: first.clock.now + 25 * HOUR, result: "not-modified" });
   assert.deepEqual(ids(await launch.get()), [1, 2, 3]);
   await launch.settle(); await launch.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(launch.downloads.knowns)), [{ etag: '"v1"' }]);
@@ -281,7 +281,7 @@ test("a launch holding a saved copy with an ETag asks with it and keeps the save
 test("a changed answer replaces the rows and the ETag", async () => {
   const s = setup({ result: { rows: rows(2), etag: '"v1"' } });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   s.downloads.result = { rows: rows(4), etag: '"v2"' };
   await s.get(); await s.settle();
   assert.deepEqual(ids(await s.get()), [1, 2, 3, 4]);
@@ -296,7 +296,7 @@ test("not modified with no copy held is an error, not an empty catalog", async (
 test("a changed answer with no ETag after one with an ETag drops the old ETag", async () => {
   const s = setup({ result: { rows: rows(2), etag: '"v1"' } });
   await s.get();
-  s.clock.now += 2 * HOUR;
+  s.clock.now += 25 * HOUR;
   s.downloads.result = rows(3);
   await s.get(); await s.settle();
   assert.equal((await s.cache.readSavedCatalog()).etag, null);

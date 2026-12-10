@@ -25,7 +25,7 @@ function harness() {
   useSharedValue: value => shared[sharedIndex++] ?? (shared[sharedIndex - 1] = {value, set(next) {this.value = next;}}),
   withTiming: (to, _settings, done) => {animations.push({to, done}); return to;},
   scheduleOnRN: (fn, ...args) => fn(...args), useAnimatedStyle: styles => styles(),
-  Animated: {Value: class {},View:'AnimatedView'}, Reanimated: {View:'SwipeView'}, View:'View', Text:'Text', Pressable:'Pressable', Icon:'Icon'};
+   Animated: {Value: class {},View:'AnimatedView'}, Reanimated: {View:'SwipeView'}, View:'View', Text:'Text', Pressable:'Pressable', Icon:'Icon', FloatingGlass: 'FloatingGlass'};
  vm.runInNewContext(code,context);
  const find = node => {if(!node || typeof node !== 'object')return null;if(node.type==='Pressable') return node;
   for(const child of [node.props?.children].flat(Infinity)){const found=find(child);if(found)return found;}return null;};

@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { DEFAULT_PALETTE, palettes, type Palette, type ThemeColors } from "./palettes";
 import { activeCustomTheme, contrastIssues, EMPTY_LIBRARY, foreground, resolveCustomTheme, type CustomTheme, type ThemeLibrary } from "./custom-theme";
-import { createCustomThemeStore } from "../data/custom-theme-store";
+import { createCustomThemeStore, themeStorageKey } from "../data/custom-theme-store";
 import { customThemeRemote } from "../data/custom-themes";
 import { auth } from "../data/auth";
 import { messageOf } from "../data/error-message";
@@ -69,22 +69,53 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       store.current = null;
       setPlus(true); setLibrary(EMPTY_LIBRARY); setPending(false); setSyncError(null); setUserId(null);
       try {
-        const [saved, session] = await Promise.all([AsyncStorage.getItem(PALETTE_KEY), auth.getSession()]);
+        const palettePromise = AsyncStorage.getItem(PALETTE_KEY);
+        const [saved, sessionResult] = await Promise.all([
+          palettePromise,
+          auth.getSession().then(async (session) => {
+            const id = session?.data.session?.user.id;
+            if (!id) return null;
+            const storageKey = themeStorageKey(id);
+            const rawPromise = AsyncStorage.getItem(storageKey);
+            const [savedPalette, raw] = await Promise.all([palettePromise, rawPromise]);
+            const initialPalette = savedPalette && Object.hasOwn(palettes, savedPalette) ? savedPalette as Palette : DEFAULT_PALETTE;
+            let cachedRaw: string | null | undefined = raw;
+            const target = createCustomThemeStore(
+              id,
+              {
+                getItem: (key) => {
+                  if (cachedRaw !== undefined && key === storageKey) {
+                    const hit = cachedRaw;
+                    cachedRaw = undefined;
+                    return Promise.resolve(hit);
+                  }
+                  return AsyncStorage.getItem(key);
+                },
+                setItem: (key, value) => AsyncStorage.setItem(key, value),
+              },
+              customThemeRemote(id),
+              { ...EMPTY_LIBRARY, selection: { kind: "preset", id: initialPalette } },
+            );
+            let loadError: unknown = null;
+            try { await target.load(); } catch (error) { loadError = error; }
+            return { id, target, hydrated: raw !== null && !loadError, loadError };
+          }),
+        ]);
         if (!active || epoch !== generation.current) return;
         setPaletteState(saved && Object.hasOwn(palettes, saved) ? saved as Palette : DEFAULT_PALETTE);
-        const id = session?.data.session?.user.id;
-        account.current = id ?? null;
-        if (!id) return;
-        const initialPalette = saved && Object.hasOwn(palettes, saved) ? saved as Palette : DEFAULT_PALETTE;
-        const target = createCustomThemeStore(id, AsyncStorage, customThemeRemote(id), { ...EMPTY_LIBRARY, selection: { kind: "preset", id: initialPalette } });
+        const id = sessionResult?.id ?? null;
+        account.current = id;
+        if (!id || !sessionResult) return;
+        const { target, hydrated, loadError } = sessionResult;
         store.current = target; setUserId(id);
-        await target.load();
-        if (!active || epoch !== generation.current) return;
+        if (loadError) throw loadError;
         applyStore(target);
         setPlus(true);
         setReady(true);
-        await target.refresh();
-        if (active && epoch === generation.current) { applyStore(target); setSyncError(null); }
+        if (!hydrated || target.get().pending) {
+          await target.refresh();
+          if (active && epoch === generation.current) { applyStore(target); setSyncError(null); }
+        }
       } catch (error) {
         if (active && epoch === generation.current) setSyncError(messageOf(error, "Could not sync themes. Your saved themes are kept on this device."));
       } finally { if (active && epoch === generation.current) setReady(true); }

@@ -1,13 +1,13 @@
 import type { LegalPage } from "./legal";
 
-/** A legal document as headed sections of plain paragraphs. Keep docs/PRIVACY.md and docs/TERMS.md in step. */
+/** A legal document as headed sections of plain paragraphs. See website/privacy.html for web-published legal docs. */
 export type LegalSection = { heading: string; paragraphs: string[] };
 export type LegalDocument = { title: string; updated: string; sections: LegalSection[] };
 
 export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
   privacy: {
     title: "Privacy Policy",
-    updated: "December 7, 2026",
+    updated: "December 9, 2026",
     sections: [
       { heading: "The short version", paragraphs: [
         "Besto Friendo is a free, open-source app for AniList. It has no servers, no accounts of its own, no ads and no analytics. The developer never receives your data.",
@@ -24,6 +24,12 @@ export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
         "Your settings, the members you hid, recommendations you dismissed and titles you skipped in Quick Rate.",
         "None of this is sent anywhere. Uninstalling the app removes all of it.",
       ] },
+      { heading: "Other services the app talks to", paragraphs: [
+        "AniList (graphql.anilist.co and AniList's image servers), for lists, titles, posts, media and account actions.",
+        "Expo, the service that delivers app updates. When the app starts, it asks Expo whether a newer version is available (u.expo.dev). Like any web request, this shares your IP address and basic technical details such as the app version and platform, but does not include your AniList account or anything you do in the app.",
+        "Picture and video hosts linked in posts. When a post contains an image, GIF or video thumbnail from a site such as Tenor, Giphy, Imgur, YouTube or Dailymotion, the app loads it from that site, which sees your IP address as it would in a web browser.",
+        "Links you open go to your browser or the matching app.",
+      ] },
       { heading: "Notifications", paragraphs: [
         "New-episode alerts are scheduled by the app on your phone from AniList's airing times. No push server is involved. You can turn them off in the app's settings or your phone's settings.",
       ] },
@@ -35,7 +41,7 @@ export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
         "Besto Friendo is for people 13 and older, the same as AniList.",
       ] },
       { heading: "Contact", paragraphs: [
-        "Questions, bug reports and copyright notices: donjom.dev@gmail.com, or Settings → Contact in the app.",
+        "Questions, bug reports and copyright notices: support@bestofriendo.com, or Settings → Contact in the app.",
       ] },
       { heading: "Changes", paragraphs: [
         "If this policy changes, the new version ships with an app update and the date above changes.",
@@ -44,7 +50,7 @@ export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
   },
   terms: {
     title: "Terms of Use",
-    updated: "December 7, 2026",
+    updated: "December 9, 2026",
     sections: [
       { heading: "Using Besto Friendo", paragraphs: [
         "Besto Friendo is a free, open-source app for browsing and tracking anime and manga with your AniList account. You need to be 13 or older to use it.",
@@ -61,10 +67,10 @@ export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
         "The app is provided as is, without warranties of any kind. It depends on AniList's service, which may change, limit or stop access at any time. The developer is not liable for any loss arising from using the app, to the extent the law allows.",
       ] },
       { heading: "Open source", paragraphs: [
-        "The app's source code is available under its open-source license. These terms cover the app as distributed; the license covers the code.",
+        "The source code is licensed under the GNU General Public License v3.0 (GPL-3.0) at github.com/mojnod/besto-friendo. The Besto Friendo name, logo, and character artwork remain reserved under ASSETS-LICENSE.md.",
       ] },
       { heading: "Contact", paragraphs: [
-        "Questions, bug reports and copyright notices: donjom.dev@gmail.com, or Settings → Contact in the app.",
+        "Questions, bug reports and copyright notices: support@bestofriendo.com, or Settings → Contact in the app.",
       ] },
       { heading: "Changes", paragraphs: [
         "These terms may change with an app update. The date above says when they last did.",

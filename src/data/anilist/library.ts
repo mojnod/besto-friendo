@@ -1,5 +1,5 @@
 import { type MediaKind } from "../anime";
-import { gql, mutate } from "./client";
+import { gql, mutate, type GqlOptions } from "./client";
 import { MEDIA_TASTE, type FuzzyDate, type MediaRow } from "./media";
 
 /**
@@ -30,8 +30,20 @@ export type ListEntryRow = {
 };
 
 const ENTRY_FIELDS = `id mediaId status score(format: POINT_10_DECIMAL) progress progressVolumes repeat private notes customLists startedAt { year month day } completedAt { year month day } updatedAt createdAt`;
+export const LIST_WRITE = ["library", "profile", "activity"] as const;
+const FAVOURITE_WRITE = ["library", "profile"] as const;
 
 export type ListEntryWithMedia = ListEntryRow & { media: MediaRow };
+
+type ListCollectionSlice = {
+  hasNextChunk: boolean | null;
+  lists: { name: string; isCustomList: boolean; entries: ListEntryWithMedia[] | null }[] | null;
+} | null;
+
+type FavouriteConnection = {
+  nodes: { id: number }[];
+  pageInfo: { hasNextPage: boolean };
+} | null;
 
 const COLLECTION_QUERY = `query ($userId: Int, $type: MediaType, $chunk: Int) {
   MediaListCollection(userId: $userId, type: $type, chunk: $chunk, perChunk: 500, forceSingleCompletedList: true) {
@@ -40,25 +52,97 @@ const COLLECTION_QUERY = `query ($userId: Int, $type: MediaType, $chunk: Int) {
   }
 }`;
 
+const BUNDLE_QUERY = `query ($userId: Int) {
+  anime: MediaListCollection(userId: $userId, type: ANIME, chunk: 1, perChunk: 500, forceSingleCompletedList: true) {
+    hasNextChunk
+    lists { name isCustomList status entries { ${ENTRY_FIELDS} media { ${MEDIA_TASTE} } } }
+  }
+  manga: MediaListCollection(userId: $userId, type: MANGA, chunk: 1, perChunk: 500, forceSingleCompletedList: true) {
+    hasNextChunk
+    lists { name isCustomList status entries { ${ENTRY_FIELDS} media { ${MEDIA_TASTE} } } }
+  }
+  User(id: $userId) {
+    favourites {
+      anime(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } }
+      manga(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } }
+    }
+  }
+}`;
+
+function foldCollection(byMedia: Map<number, ListEntryWithMedia>, collection: ListCollectionSlice) {
+  for (const list of collection?.lists ?? []) {
+    for (const entry of list.entries ?? []) {
+      if (!entry?.media) continue;
+      if (!byMedia.has(entry.mediaId) || !list.isCustomList) byMedia.set(entry.mediaId, entry);
+    }
+  }
+}
+
+async function fetchListChunks(
+  userId: number, kind: MediaKind, startChunk: number, byMedia: Map<number, ListEntryWithMedia>,
+  signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean,
+): Promise<ListEntryWithMedia[]> {
+  for (let chunk = startChunk; chunk < 40; chunk++) {
+    const data = await gql<{ MediaListCollection: ListCollectionSlice }>(
+      COLLECTION_QUERY, { userId, type: kind === "manga" ? "MANGA" : "ANIME", chunk },
+      { signal, priority, cacheMs: force ? 0 : undefined, keep: false, cacheTags: ["library"] },
+    );
+    const collection = data.MediaListCollection;
+    foldCollection(byMedia, collection);
+    if (!collection?.hasNextChunk) break;
+  }
+  return [...byMedia.values()];
+}
+
 /**
  * Every entry on a member's anime or manga list, one row per title (custom lists repeat titles, so they are
  * folded in rather than listed twice). AniList answers in chunks of up to 500 entries.
  */
-export async function fetchListCollection(userId: number, kind: MediaKind, signal?: AbortSignal): Promise<ListEntryWithMedia[]> {
-  const byMedia = new Map<number, ListEntryWithMedia>();
-  for (let chunk = 1; chunk < 40; chunk++) {
-    const data = await gql<{ MediaListCollection: { hasNextChunk: boolean | null; lists: { name: string; isCustomList: boolean; entries: ListEntryWithMedia[] | null }[] | null } | null }>(
-      COLLECTION_QUERY, { userId, type: kind === "manga" ? "MANGA" : "ANIME", chunk }, { signal });
-    const collection = data.MediaListCollection;
-    for (const list of collection?.lists ?? []) {
-      for (const entry of list.entries ?? []) {
-        if (!entry?.media) continue;
-        if (!byMedia.has(entry.mediaId) || !list.isCustomList) byMedia.set(entry.mediaId, entry);
-      }
-    }
-    if (!collection?.hasNextChunk) break;
-  }
-  return [...byMedia.values()];
+export async function fetchListCollection(userId: number, kind: MediaKind, signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean): Promise<ListEntryWithMedia[]> {
+  return fetchListChunks(userId, kind, 1, new Map<number, ListEntryWithMedia>(), signal, priority, force);
+}
+
+export type LibraryBundle = {
+  anime: ListEntryWithMedia[];
+  manga: ListEntryWithMedia[];
+  favouriteAnime: number[] | null;
+  favouriteManga: number[] | null;
+};
+
+/**
+ * Fetches chunk 1 of anime + manga lists and page 1 of anime + manga favourites in one aliased GraphQL query,
+ * only paging further when AniList reports remaining chunks or favourite pages.
+ */
+export async function fetchLibraryBundle(userId: number, signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean): Promise<LibraryBundle> {
+  const data = await gql<{
+    anime?: ListCollectionSlice;
+    manga?: ListCollectionSlice;
+    User?: { favourites?: { anime?: FavouriteConnection; manga?: FavouriteConnection } | null } | null;
+  }>(BUNDLE_QUERY, { userId }, { signal, priority, cacheMs: force ? 0 : undefined, keep: false, cacheTags: ["library"] });
+
+  const byAnime = new Map<number, ListEntryWithMedia>();
+  const byManga = new Map<number, ListEntryWithMedia>();
+  foldCollection(byAnime, data.anime ?? null);
+  foldCollection(byManga, data.manga ?? null);
+
+  const favAnimeConn = data.User?.favourites?.anime ?? null;
+  const favMangaConn = data.User?.favourites?.manga ?? null;
+  const favAnimeStart = (favAnimeConn?.nodes ?? []).map((node) => node.id);
+  const favMangaStart = (favMangaConn?.nodes ?? []).map((node) => node.id);
+
+  const [, , extraFavAnime, extraFavManga] = await Promise.all([
+    data.anime?.hasNextChunk ? fetchListChunks(userId, "anime", 2, byAnime, signal, priority, force) : undefined,
+    data.manga?.hasNextChunk ? fetchListChunks(userId, "manga", 2, byManga, signal, priority, force) : undefined,
+    favAnimeConn?.pageInfo.hasNextPage ? fetchFavouritePages(userId, "anime", 2, favAnimeStart, signal, priority, force).catch(() => null) : undefined,
+    favMangaConn?.pageInfo.hasNextPage ? fetchFavouritePages(userId, "manga", 2, favMangaStart, signal, priority, force).catch(() => null) : undefined,
+  ]);
+
+  return {
+    anime: [...byAnime.values()],
+    manga: [...byManga.values()],
+    favouriteAnime: !favAnimeConn ? null : favAnimeConn.pageInfo.hasNextPage ? (extraFavAnime ?? null) : favAnimeStart,
+    favouriteManga: !favMangaConn ? null : favMangaConn.pageInfo.hasNextPage ? (extraFavManga ?? null) : favMangaStart,
+  };
 }
 
 const ENTRY_QUERY = `query ($mediaId: Int) {
@@ -66,8 +150,8 @@ const ENTRY_QUERY = `query ($mediaId: Int) {
 }`;
 
 /** The signed-in member's entry for one title (null when it is not on their list), and whether it is a favourite. */
-export async function fetchOwnEntry(mediaId: number, signal?: AbortSignal): Promise<{ entry: ListEntryRow | null; favourite: boolean; kind: MediaKind }> {
-  const data = await gql<{ Media: { id: number; type: string | null; isFavourite: boolean; mediaListEntry: ListEntryRow | null } | null }>(ENTRY_QUERY, { mediaId }, { signal });
+export async function fetchOwnEntry(mediaId: number, options: Pick<GqlOptions, "signal" | "cacheMs" | "priority"> = {}): Promise<{ entry: ListEntryRow | null; favourite: boolean; kind: MediaKind }> {
+  const data = await gql<{ Media: { id: number; type: string | null; isFavourite: boolean; mediaListEntry: ListEntryRow | null } | null }>(ENTRY_QUERY, { mediaId }, { ...options, cacheTags: ["library"] });
   return { entry: data.Media?.mediaListEntry ?? null, favourite: Boolean(data.Media?.isFavourite), kind: data.Media?.type === "MANGA" ? "manga" : "anime" };
 }
 
@@ -107,12 +191,12 @@ export function entryVariables(mediaId: number, changes: EntryChanges): Record<s
 }
 
 export async function saveEntry(mediaId: number, changes: EntryChanges): Promise<ListEntryRow> {
-  const data = await mutate<{ SaveMediaListEntry: ListEntryRow }>(SAVE_MUTATION, entryVariables(mediaId, changes));
+  const data = await mutate<{ SaveMediaListEntry: ListEntryRow }>(SAVE_MUTATION, entryVariables(mediaId, changes), { invalidate: LIST_WRITE });
   return data.SaveMediaListEntry;
 }
 
 export async function deleteEntry(entryId: number): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`, { id: entryId });
+  await mutate(`mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`, { id: entryId }, { invalidate: LIST_WRITE });
 }
 
 /**
@@ -123,7 +207,7 @@ export async function deleteEntry(entryId: number): Promise<void> {
 async function flipFavourite(kind: MediaKind, mediaId: number): Promise<boolean | null> {
   const field = kind === "manga" ? "manga" : "anime";
   const data = await mutate<{ ToggleFavourite: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } } | null> | null }>(
-    `mutation ($id: Int) { ToggleFavourite(${field}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id: mediaId });
+    `mutation ($id: Int) { ToggleFavourite(${field}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id: mediaId }, { invalidate: FAVOURITE_WRITE });
   const page = data.ToggleFavourite?.[field];
   if (!page) return null;
   if (page.nodes.some((node) => node.id === mediaId)) return true;
@@ -146,7 +230,7 @@ export async function setPersonFavourite(kind: "character" | "staff", id: number
   const field = kind === "character" ? "characters" : "staff";
   const flip = async () => {
     const data = await mutate<{ ToggleFavourite: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } } | null> | null }>(
-      `mutation ($id: Int) { ToggleFavourite(${kind}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id });
+      `mutation ($id: Int) { ToggleFavourite(${kind}Id: $id) { ${field}(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } }`, { id }, { invalidate: FAVOURITE_WRITE });
     const page = data.ToggleFavourite?.[field];
     if (!page) return null;
     if (page.nodes.some((node) => node.id === id)) return true;
@@ -158,21 +242,31 @@ export async function setPersonFavourite(kind: "character" | "staff", id: number
 }
 
 export async function toggleCharacterFavourite(characterId: number): Promise<void> {
-  await mutate(`mutation ($id: Int) { ToggleFavourite(characterId: $id) { characters(perPage: 1) { pageInfo { total } } } }`, { id: characterId });
+  await mutate(`mutation ($id: Int) { ToggleFavourite(characterId: $id) { characters(perPage: 1) { pageInfo { total } } } }`, { id: characterId }, { invalidate: FAVOURITE_WRITE });
 }
 
-/** The ids of a member's favourite anime or manga, in their order. */
-export async function fetchFavouriteIds(userId: number, kind: MediaKind, signal?: AbortSignal): Promise<number[]> {
-  const ids: number[] = [];
+async function fetchFavouritePages(
+  userId: number, kind: MediaKind, startPage: number, initialIds: number[],
+  signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean,
+): Promise<number[]> {
+  const ids = [...initialIds];
   const field = kind === "manga" ? "manga" : "anime";
-  for (let page = 1; page <= 10; page++) {
-    const data = await gql<{ User: { favourites: Record<string, { nodes: { id: number }[]; pageInfo: { hasNextPage: boolean } }> | null } | null }>(
-      `query ($id: Int, $page: Int) { User(id: $id) { favourites { ${field}(page: $page, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } } }`, { id: userId, page }, { signal });
+  for (let page = startPage; page <= 10; page++) {
+    const data = await gql<{ User: { favourites: Record<string, FavouriteConnection> | null } | null }>(
+      `query ($id: Int, $page: Int) { User(id: $id) { favourites { ${field}(page: $page, perPage: 50) { nodes { id } pageInfo { hasNextPage } } } } }`,
+      { id: userId, page },
+      { signal, priority, cacheMs: force ? 0 : undefined, cacheTags: ["library"] },
+    );
     const connection = data.User?.favourites?.[field];
     ids.push(...(connection?.nodes ?? []).map((node) => node.id));
     if (!connection?.pageInfo.hasNextPage) break;
   }
   return ids;
+}
+
+/** The ids of a member's favourite anime or manga, in their order. */
+export async function fetchFavouriteIds(userId: number, kind: MediaKind, signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean): Promise<number[]> {
+  return fetchFavouritePages(userId, kind, 1, [], signal, priority, force);
 }
 
 // --- status mapping -------------------------------------------------------------------------------------------------

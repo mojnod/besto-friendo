@@ -1,4 +1,4 @@
-import { useImperativeHandle, useMemo, useRef, useState, type PropsWithChildren, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type PropsWithChildren, type Ref } from "react";
 import { haptic } from "./haptics";
 import { CoverImage } from "../components/cover-image";
 import {
@@ -429,8 +429,18 @@ const createStyles = (c: ThemeColors) =>
     divider: { height: 1, backgroundColor: c.border },
   });
 
+const stylesCache = new WeakMap<ThemeColors, ReturnType<typeof createStyles>>();
+
+function stylesFor(colors: ThemeColors) {
+  let cached = stylesCache.get(colors);
+  if (!cached) {
+    cached = createStyles(colors);
+    stylesCache.set(colors, cached);
+  }
+  return cached;
+}
+
 export function useUI() {
   const theme = useTheme();
-  const styles = useMemo(() => createStyles(theme.colors), [theme.colors]);
-  return { c: theme.colors, s: styles };
+  return { c: theme.colors, s: stylesFor(theme.colors) };
 }

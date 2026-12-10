@@ -42,7 +42,10 @@ keys/
 !certs/certificate.pem
 
 # local env files
+.env
 .env*.local
+.codex-attachments/
+.claude/launch.json
 
 # typescript
 *.tsbuildinfo

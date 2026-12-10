@@ -31,7 +31,7 @@ function load(options = {}) {
     makeDirectoryAsync: async (uri) => { await options.beforeDirectory?.(); folders.add(uri); },
     writeAsStringAsync: async (uri, text) => { await options.beforeWrite?.(uri, text); if (options.failWrite) throw new Error("no space"); log.writes.push(uri); files.set(uri, text); },
     deleteAsync: async (uri) => { if (options.failDelete) throw new Error("busy"); if (folders.has(uri)) { log.folderDeletes++; folders.delete(uri); } for (const key of [...files.keys()]) if (key.startsWith(`${uri}/`)) files.delete(key); },
-  } : name === "./cache-json" ? { encodeCacheRows: async (rows, v, current) => { await options.beforeEncode?.(); return current() ? JSON.stringify({ v, count: rows.length, rows }) : null; } } : ({ File, Directory, Paths: { cache: { path: "cache" } } }) });
+  } : name === "./cache-json" ? { encodeCacheRows: async (rows, v, current, meta) => { await options.beforeEncode?.(); return current() ? JSON.stringify({ v, count: rows.length, rows, meta }) : null; } } : ({ File, Directory, Paths: { cache: { path: "cache" } } }) });
   const fire = async () => { for (const timer of timers.splice(0)) if (!timer.cleared) timer.callback(); await exports.readLibraryFile("__probe__"); };
   return { ...exports, files, folders, log, timers, fire };
 }
@@ -46,6 +46,25 @@ test("a saved library is written after a short wait and read back whole", async 
   assert.equal(f.timers[0].ms, f.WRITE_DELAY_MS);
   await f.fire();
   assert.deepEqual(plain(await f.readLibraryFile("user-1")), rows(3));
+});
+
+test("the sync time survives restart and older library files remain readable without a sync time", async () => {
+  const f = load();
+  f.saveLibraryFile("user-1", rows(3), undefined, 12_345);
+  await f.fire();
+  const restarted = load({ files: f.files });
+  assert.deepEqual(plain(await restarted.readLibrarySnapshot("user-1")), { rows: rows(3), syncedAt: 12_345 });
+  const legacy = load({ files: [[FILE, f.encodeLibrary(rows(2))]] });
+  assert.deepEqual(plain(await legacy.readLibrarySnapshot("user-1")), { rows: rows(2), syncedAt: 0 });
+});
+
+test("entry metadata survives restart alongside rows and sync time without breaking files without metas", async () => {
+  const f = load();
+  const metas = { 42: { listEntryId: 99, aniStatus: "CURRENT", repeat: 1, startedAt: "2025-01-05", completedAt: null, updatedAt: 500, note: "Great", customLists: ["Favorites"] } };
+  f.saveLibraryFile("user-1", rows(2), undefined, 54_321, metas);
+  await f.fire();
+  const restarted = load({ files: f.files });
+  assert.deepEqual(plain(await restarted.readLibrarySnapshot("user-1")), { rows: rows(2), syncedAt: 54_321, metas });
 });
 
 test("a run of saves is one write of the latest library", async () => {

@@ -27,7 +27,7 @@ export function MemberAvatar({ source, name, size, label, gapColor, backgroundCo
   const recovery = useImageRecovery(remoteUri, { onLoad, onError });
   const fade = useMediaTransition(remoteUri);
   const picture = initial || !source ? <AvatarInitial name={name} size={size} /> : <Image key={`${remoteUri ?? "bundled"}:${recovery.attempt}`} source={source}
-    cachePolicy="memory-disk" transition={remoteUri ? transition ?? fade : undefined} contentFit="cover"
+    recyclingKey={remoteUri} cachePolicy="memory-disk" transition={remoteUri ? transition ?? fade : undefined} contentFit="cover"
     onLoadStart={remoteUri ? recovery.onLoadStart : undefined} onLoad={remoteUri ? recovery.onLoad : onLoad}
     onDisplay={remoteUri ? () => { markMediaSeen(remoteUri); recovery.onDisplay(); } : undefined} onError={remoteUri ? recovery.onError : onError}
     style={[{ width: size, height: size, borderRadius: size / 2, backgroundColor }, style]} />;

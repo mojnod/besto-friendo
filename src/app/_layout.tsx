@@ -16,7 +16,7 @@ import { ThemeProvider, useTheme } from "../design/theme";
 import { MotionProvider, useReducedMotion } from "../design/motion";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { useFonts } from "expo-font";
 import { DISPLAY_FONTS } from "../design/fonts";
@@ -43,6 +43,39 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // light/dark setting, and the frosted bars (design/chrome-blur) fill their blur with this window colour wherever the
 // page is see-through: in light mode that was white, and the bars came out grey over a black page.
 void SystemUI.setBackgroundColorAsync(LAUNCH_BACKGROUND).catch(() => undefined);
+
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
+  useEffect(() => { void SplashScreen.hideAsync().catch(() => undefined); }, []);
+  const message = error?.message?.trim() || "Besto Friendo ran into an unexpected error. Please try again.";
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 16, backgroundColor: LAUNCH_BACKGROUND }}>
+      <Text accessibilityRole="header" style={{ color: "#F5F5F7", fontSize: 20, fontWeight: "700", textAlign: "center" }}>
+        Something went wrong
+      </Text>
+      <Text accessibilityRole="alert" numberOfLines={6} style={{ color: "#B4B4BE", fontSize: 15, lineHeight: 22, textAlign: "center", maxWidth: 360 }}>
+        {message}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Try Again"
+        onPress={() => void retry()}
+        style={({ pressed }) => ({
+          minHeight: 48,
+          minWidth: 148,
+          paddingHorizontal: 24,
+          paddingVertical: 12,
+          borderRadius: 24,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: "#FFFFFF",
+          opacity: pressed ? 0.8 : 1,
+        })}
+      >
+        <Text style={{ color: LAUNCH_BACKGROUND, fontSize: 16, fontWeight: "700" }}>Try Again</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (

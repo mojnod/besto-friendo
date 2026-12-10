@@ -18,7 +18,7 @@ import { readCatalogFile, removeOldCatalogFile, writeCatalogFile, writeCatalogMe
  * rows are kept and only their age is renewed (a tiny file write, not 2 MB). A server that sends no ETag, or ignores
  * the request for one, is simply downloaded in full as before.
  */
-export const CATALOG_FRESH_MS = 60 * 60_000;
+export const CATALOG_FRESH_MS = 24 * 60 * 60_000;
 export const CATALOG_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 /** After a failed refresh the network is left alone this long, so an offline phone is not asked on every call. */
 export const CATALOG_RETRY_MS = 60_000;
