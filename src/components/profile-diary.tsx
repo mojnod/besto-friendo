@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { useUI } from "../design/ui";
+import { Icon, useUI } from "../design/ui";
 import { heavy } from "../design/fonts";
 import { haptic } from "../design/haptics";
 import type { Anime, MediaKind } from "../data/anime";
@@ -11,11 +12,14 @@ import { fetchListActivityPage, historyFromActivity, type HistoryEntry } from ".
 import { CoverImage } from "./cover-image";
 import { LoadingGroup, SkeletonBlock } from "./home-skeletons";
 import { InlineSpinner } from "./loading-spinner";
+import { SheetModal } from "./sheet-modal";
 
 type DiaryEntry = HistoryEntry & { media: Anime };
 type DiaryDay = { key: string; date: Date; entries: DiaryEntry[] };
 type MediaFilter = "all" | MediaKind;
 type ActivityFilter = "all" | "episode" | "completed" | "started" | "dropped";
+type DatePreset = "all" | "today" | "7d" | "this-month" | "last-month" | "this-year";
+type DateFilter = { kind: "preset"; preset: DatePreset } | { kind: "month"; year: number; month: number };
 
 const MEDIA_FILTERS: readonly { key: MediaFilter; label: string }[] = [
   { key: "all", label: "All" },
@@ -31,14 +35,71 @@ const ACTIVITY_FILTERS: readonly { key: ActivityFilter; label: string }[] = [
   { key: "dropped", label: "Dropped" },
 ];
 
-function FilterChips<T extends string>({ label, options, value, onChange }: {
+const DATE_PRESETS: readonly { key: DatePreset; label: string }[] = [
+  { key: "all", label: "All time" },
+  { key: "today", label: "Today" },
+  { key: "7d", label: "Last 7 days" },
+  { key: "this-month", label: "This month" },
+  { key: "last-month", label: "Last month" },
+  { key: "this-year", label: "This year" },
+];
+
+const ALL_TIME: DateFilter = { kind: "preset", preset: "all" };
+
+const dayKeyOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const monthLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
+const shortMonthLabel = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
+const weekdayLabel = new Intl.DateTimeFormat("en", { weekday: "short" });
+
+function dateFilterBounds(filter: DateFilter, now = new Date()): { since?: number; until?: number } | undefined {
+  if (filter.kind === "month") {
+    const start = Math.floor(new Date(filter.year, filter.month, 1).getTime() / 1000);
+    const end = Math.floor(new Date(filter.year, filter.month + 1, 1).getTime() / 1000);
+    return { since: start - 1, until: end };
+  }
+  switch (filter.preset) {
+    case "all": return undefined;
+    case "today": {
+      const start = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000);
+      return { since: start - 1 };
+    }
+    case "7d": {
+      const start = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime() / 1000);
+      return { since: start - 1 };
+    }
+    case "this-month": {
+      const start = Math.floor(new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000);
+      return { since: start - 1 };
+    }
+    case "last-month": {
+      const start = Math.floor(new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime() / 1000);
+      const end = Math.floor(new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000);
+      return { since: start - 1, until: end };
+    }
+    case "this-year": {
+      const start = Math.floor(new Date(now.getFullYear(), 0, 1).getTime() / 1000);
+      return { since: start - 1 };
+    }
+  }
+}
+
+function dateFilterLabel(filter: DateFilter): string {
+  if (filter.kind === "month") return shortMonthLabel.format(new Date(filter.year, filter.month, 1));
+  return DATE_PRESETS.find((option) => option.key === filter.preset)?.label ?? "All time";
+}
+
+function dateFilterKey(filter: DateFilter): string {
+  return filter.kind === "month" ? `month:${filter.year}-${filter.month}` : `preset:${filter.preset}`;
+}
+
+function SheetChips<T extends string>({ label, options, value, onChange }: {
   label: string;
   options: readonly { key: T; label: string }[];
-  value: T;
+  value: T | null;
   onChange: (next: T) => void;
 }) {
   const { c } = useUI();
-  return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+  return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
     {options.map((option) => {
       const selected = value === option.key;
       return <Pressable
@@ -46,12 +107,11 @@ function FilterChips<T extends string>({ label, options, value, onChange }: {
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${option.label}`}
         accessibilityState={{ selected }}
-        hitSlop={{ top: 5, bottom: 5 }}
         onPress={() => { if (!selected) { haptic("step"); onChange(option.key); } }}
         style={({ pressed }) => ({
-          minHeight: 34,
-          paddingHorizontal: 12,
-          borderRadius: 17,
+          minHeight: 40,
+          paddingHorizontal: 13,
+          borderRadius: 20,
           justifyContent: "center",
           borderWidth: 1,
           borderColor: selected ? c.accent : c.border,
@@ -59,15 +119,11 @@ function FilterChips<T extends string>({ label, options, value, onChange }: {
           opacity: pressed ? 0.7 : 1,
         })}
       >
-        <Text style={{ color: selected ? c.accent : c.text, fontSize: 12, fontWeight: selected ? "800" : "600" }}>{option.label}</Text>
+        <Text style={{ color: selected ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{option.label}</Text>
       </Pressable>;
     })}
   </View>;
 }
-
-const dayKeyOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-const monthLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
-const weekdayLabel = new Intl.DateTimeFormat("en", { weekday: "short" });
 
 /** Entries grouped by the phone's calendar day, newest first, keeping AniList's order inside a day. */
 function groupByDay(entries: DiaryEntry[]): DiaryDay[] {
@@ -88,44 +144,142 @@ function groupByDay(entries: DiaryEntry[]): DiaryDay[] {
  */
 export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKey: number }) {
   const { c, s } = useUI();
+  const { bottom } = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  const [dateFilter, setDateFilter] = useState<DateFilter>(ALL_TIME);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const load = useCallback(async (next: number) => {
+  const generation = useRef(0);
+  const dateKey = dateFilterKey(dateFilter);
+
+  const load = useCallback(async (next: number, targetDate: DateFilter) => {
+    const run = ++generation.current;
     setLoading(true); setError("");
+    if (next === 1) setLoaded(false);
     try {
-      const result = await fetchListActivityPage(userId, next);
+      const result = await fetchListActivityPage(userId, next, dateFilterBounds(targetDate));
+      if (run !== generation.current) return;
       const rows = result.rows.flatMap(({ row, media }) => {
         const entry = media ? historyFromActivity(row, media.kind === "manga") : null;
         return entry && media ? [{ ...entry, media }] : [];
       });
       setEntries((current) => next === 1 ? rows : [...current, ...rows.filter((row) => !current.some((old) => old.id === row.id))]);
       setPage(next); setHasMore(result.hasMore); setLoaded(true);
-    } catch (cause) { setError(messageOf(cause, "Your diary could not be loaded.")); }
-    finally { setLoading(false); }
+    } catch (cause) {
+      if (run === generation.current) setError(messageOf(cause, "Your diary could not be loaded."));
+    } finally {
+      if (run === generation.current) setLoading(false);
+    }
   }, [userId]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first page loads on open and on refresh, as the other profile tabs do.
-  useEffect(() => { void load(1); }, [load, refreshKey]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads page 1 on open, refresh, and date-range change.
+  useEffect(() => { void load(1, dateFilter); }, [load, refreshKey, dateKey]);
 
   const filtered = useMemo(() => entries.filter((entry) =>
     (mediaFilter === "all" || kindOf(entry.media) === mediaFilter) &&
     (activityFilter === "all" || entry.kind === activityFilter),
   ), [entries, mediaFilter, activityFilter]);
 
+  const activeFilters = Number(mediaFilter !== "all") + Number(activityFilter !== "all") + Number(dateKey !== "preset:all");
+  const activeTags = useMemo(() => {
+    const tags: { key: string; label: string; clear: () => void }[] = [];
+    if (mediaFilter !== "all") {
+      const label = MEDIA_FILTERS.find((item) => item.key === mediaFilter)?.label ?? mediaFilter;
+      tags.push({ key: "media", label, clear: () => setMediaFilter("all") });
+    }
+    if (activityFilter !== "all") {
+      const label = ACTIVITY_FILTERS.find((item) => item.key === activityFilter)?.label ?? activityFilter;
+      tags.push({ key: "activity", label, clear: () => setActivityFilter("all") });
+    }
+    if (dateKey !== "preset:all") {
+      tags.push({ key: "date", label: dateFilterLabel(dateFilter), clear: () => setDateFilter(ALL_TIME) });
+    }
+    return tags;
+  }, [mediaFilter, activityFilter, dateFilter, dateKey]);
+
+  const now = new Date();
+  const pickerYear = dateFilter.kind === "month" ? dateFilter.year : now.getFullYear();
+  const pickerMonth = dateFilter.kind === "month" ? dateFilter.month : now.getMonth();
+  const canStepForward = pickerYear < now.getFullYear() || (pickerYear === now.getFullYear() && pickerMonth < now.getMonth());
+  const stepMonth = (delta: number) => {
+    const next = new Date(pickerYear, pickerMonth + delta, 1);
+    if (next.getFullYear() > now.getFullYear() || (next.getFullYear() === now.getFullYear() && next.getMonth() > now.getMonth())) return;
+    haptic("step");
+    setDateFilter({ kind: "month", year: next.getFullYear(), month: next.getMonth() });
+  };
+  const resetFilters = () => {
+    haptic("step");
+    setMediaFilter("all");
+    setActivityFilter("all");
+    setDateFilter(ALL_TIME);
+  };
+
   // A month heading over the first day of each month.
   const days = useMemo(() => groupByDay(filtered).map((day, index, all) => {
     const label = monthLabel.format(day.date);
     return { ...day, header: index === 0 || monthLabel.format(all[index - 1].date) !== label ? label : null };
   }), [filtered]);
-  return <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 4 }}>
-    <View style={{ gap: 8, marginBottom: 8 }}>
-      <FilterChips label="Media filter" options={MEDIA_FILTERS} value={mediaFilter} onChange={setMediaFilter} />
-      <FilterChips label="Activity filter" options={ACTIVITY_FILTERS} value={activityFilter} onChange={setActivityFilter} />
+
+  return <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Diary Filters"
+        accessibilityState={{ expanded: filtersOpen, selected: activeFilters > 0 }}
+        onPress={() => setFiltersOpen(true)}
+        style={({ pressed }) => ({
+          minHeight: 38,
+          paddingHorizontal: 13,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          borderRadius: 19,
+          backgroundColor: activeFilters ? c.accentSoft : c.surface,
+          borderWidth: 1,
+          borderColor: activeFilters ? c.accent : c.border,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <Icon name="funnel-outline" size={15} color={activeFilters ? c.accent : c.muted} />
+        <Text style={{ color: activeFilters ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>
+          Filters{activeFilters ? ` · ${activeFilters}` : ""}
+        </Text>
+      </Pressable>
+      {activeTags.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }} style={{ flex: 1 }}>
+          {activeTags.map((tag) => (
+            <Pressable
+              key={tag.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear ${tag.label} filter`}
+              onPress={() => { haptic("step"); tag.clear(); }}
+              style={({ pressed }) => ({
+                minHeight: 34,
+                paddingLeft: 11,
+                paddingRight: 8,
+                borderRadius: 17,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                backgroundColor: c.surface,
+                borderWidth: 1,
+                borderColor: c.border,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text style={{ color: c.text, fontSize: 12, fontWeight: "600" }}>{tag.label}</Text>
+              <Icon name="close" size={13} color={c.muted} />
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
     </View>
     {!loaded && !error && <LoadingGroup label="Loading your diary" style={{ gap: 18 }}>
       {[0, 1, 2].map((row) => <View key={row} style={{ flexDirection: "row", gap: 14 }}>
@@ -138,10 +292,13 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
         </View>
       </View>)}
     </LoadingGroup>}
-    {!!error && <Pressable onPress={() => void load(loaded ? page + 1 : 1)} style={{ paddingVertical: 12 }}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
-    {loaded && !error && !days.length && <Text style={[s.small, { paddingVertical: 12 }]}>
-      {entries.length ? "No entries match the current filter." : "Nothing logged yet. Episodes and chapters you log show up here, day by day."}
-    </Text>}
+    {!!error && <Pressable onPress={() => void load(loaded ? page + 1 : 1, dateFilter)} style={{ paddingVertical: 12 }}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+    {loaded && !error && !days.length && <View style={{ paddingVertical: 12, gap: 8 }}>
+      <Text style={s.small}>
+        {activeFilters > 0 ? "No entries match the current filters." : "Nothing logged yet. Episodes and chapters you log show up here, day by day."}
+      </Text>
+      {activeFilters > 0 && <Pressable accessibilityRole="button" onPress={resetFilters} style={{ alignSelf: "flex-start" }}><Text style={s.link}>Clear filters</Text></Pressable>}
+    </View>}
     {days.map((day) => {
       return <View key={day.key} style={{ gap: 10 }}>
         {day.header && <Text accessibilityRole="header" style={[s.sectionTitle, { marginTop: 14, marginBottom: 2 }]}>{day.header}</Text>}
@@ -165,6 +322,58 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
         </View>
       </View>;
     })}
-    {hasMore && loaded && entries.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={() => void load(page + 1)} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
+    {hasMore && loaded && entries.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={() => void load(page + 1, dateFilter)} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
+    <SheetModal visible={filtersOpen} onClose={() => setFiltersOpen(false)} closeLabel="Close diary filters" grabber>
+      <View style={{ maxHeight: height * 0.85, paddingTop: 24, paddingBottom: Math.max(bottom, 16), borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: c.background }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingBottom: 12 }}>
+          <Text accessibilityRole="header" style={s.sectionTitle}>Diary Filters</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Reset diary filters" onPress={resetFilters} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
+            <Text style={{ color: c.accent, fontWeight: "700", fontSize: 14 }}>Reset</Text>
+          </Pressable>
+        </View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 20 }}>
+          <View style={{ gap: 10 }}>
+            <Text accessibilityRole="header" style={s.cardTitle}>Date</Text>
+            <SheetChips
+              label="Date range"
+              options={DATE_PRESETS}
+              value={dateFilter.kind === "preset" ? dateFilter.preset : null}
+              onChange={(preset) => setDateFilter({ kind: "preset", preset })}
+            />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: dateFilter.kind === "month" ? c.accent : c.border }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => stepMonth(-1)} hitSlop={8} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
+                <Icon name="chevron-back" size={18} color={c.text} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Filter by ${monthLabel.format(new Date(pickerYear, pickerMonth, 1))}`}
+                onPress={() => { haptic("step"); setDateFilter({ kind: "month", year: pickerYear, month: pickerMonth }); }}
+                style={{ flex: 1, alignItems: "center", justifyContent: "center", minHeight: 38 }}
+              >
+                <Text style={{ color: dateFilter.kind === "month" ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>
+                  {monthLabel.format(new Date(pickerYear, pickerMonth, 1))}
+                </Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Next month" disabled={!canStepForward} onPress={() => stepMonth(1)} hitSlop={8} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center", opacity: canStepForward ? 1 : 0.35 }}>
+                <Icon name="chevron-forward" size={18} color={c.text} />
+              </Pressable>
+            </View>
+          </View>
+          <View style={{ gap: 10 }}>
+            <Text accessibilityRole="header" style={s.cardTitle}>Media</Text>
+            <SheetChips label="Media filter" options={MEDIA_FILTERS} value={mediaFilter} onChange={setMediaFilter} />
+          </View>
+          <View style={{ gap: 10 }}>
+            <Text accessibilityRole="header" style={s.cardTitle}>Activity</Text>
+            <SheetChips label="Activity filter" options={ACTIVITY_FILTERS} value={activityFilter} onChange={setActivityFilter} />
+          </View>
+        </ScrollView>
+        <Pressable accessibilityRole="button" accessibilityLabel="Done filtering diary" onPress={() => setFiltersOpen(false)} style={({ pressed }) => ({ minHeight: 46, marginHorizontal: 20, marginTop: 20, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: c.accentFill ?? c.accent, opacity: pressed ? 0.7 : 1 })}>
+          <Text style={{ color: c.accentText, fontSize: 14, fontWeight: "800" }}>
+            {loading && !loaded ? "Loading…" : `Show ${filtered.length.toLocaleString()} ${filtered.length === 1 ? "entry" : "entries"}`}
+          </Text>
+        </Pressable>
+      </View>
+    </SheetModal>
   </View>;
 }

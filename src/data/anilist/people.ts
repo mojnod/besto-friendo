@@ -270,9 +270,11 @@ type StudioRow = { id: number; name: string; isAnimationStudio?: boolean | null;
 export function mapStudio(row: StudioRow): StudioPage {
   const nodes = (row.media?.nodes ?? []).filter((node): node is MediaRow => Boolean(node));
   rememberMedia(nodes);
+  const seen = new Set<number>();
+  const items = nodes.map(mediaToAnime).filter((anime) => !anime.isAdult && !seen.has(anime.id) && Boolean(seen.add(anime.id)));
   return {
     id: row.id, name: row.name, animation: Boolean(row.isAnimationStudio), favourites: row.favourites ?? 0, isFavourite: Boolean(row.isFavourite), siteUrl: row.siteUrl,
-    titles: { items: nodes.map(mediaToAnime).filter((anime) => !anime.isAdult), hasMore: Boolean(row.media?.pageInfo?.hasNextPage) },
+    titles: { items, hasMore: Boolean(row.media?.pageInfo?.hasNextPage) },
   };
 }
 

@@ -555,7 +555,7 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
   return <SheetModal visible={visible} onClose={onClose} closeLabel="Close compatibility" grabber>
     <ScrollView style={{ maxHeight: height * 0.85, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 18 }}>
       <View style={{ alignItems: "center", gap: 4 }}>
-        <Text style={{ color: c.accent, fontSize: 44, fontWeight: "900" }}>{compatibility.percent}%</Text>
+        <Text style={{ color: c.accent, fontSize: 48, lineHeight: 54, ...heavy() }}>{compatibility.percent}%</Text>
         <Text style={s.cardTitle}>{BAND_WORDS[compatibility.band]}</Text>
         <Text style={s.small}>You and {name}, worked out on this phone from your AniList lists</Text>
       </View>

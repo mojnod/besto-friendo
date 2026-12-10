@@ -25,7 +25,7 @@ export function profileCardLink({ name, siteUrl }: Pick<ProfileIdentity, "name" 
 }
 
 function ProfileShareCharacter({ id, scale, onDisplay, onError }: { id: ArchetypeId; scale: number; onDisplay: () => void; onError: () => void }) {
-  return <ArchetypeArt id={id} height={206 * scale} onDisplay={onDisplay} onError={onError} style={{ position: "absolute", left: -18 * scale, bottom: 4 * scale }} />;
+  return <ArchetypeArt id={id} height={206 * scale} onDisplay={onDisplay} onError={onError} />;
 }
 
 /** The visible preview is also the canvas captured for sharing. */
@@ -45,42 +45,59 @@ export function ProfileShareCard({ profile, type, width, viewRef, avatarVisible,
 }) {
   const scale = width / CARD_WIDTH;
   const color = type ? familyColor(type.primary) : "#F25C61";
-  const bright = lift(color, 0.38);
-  const avatar = (type ? 68 : 138) * scale;
-  const title = type ? 31 : 40;
+  const bright = lift(color, 0.36);
+  const avatar = (type ? 52 : 138) * scale;
+  const title = type ? 23 : 40;
   const initial = (Array.from(profile.name.trim())[0] ?? "?").toUpperCase();
   const link = profileCardLink(profile);
+  const shortLink = link.replace(/^https:\/\//i, "");
 
   return <View ref={viewRef} collapsable={false} onLayout={onLayout}
-    style={{ width, height: CARD_HEIGHT * scale, padding: 24 * scale, backgroundColor: INK, overflow: "hidden" }}>
-    <BestoWash first={color} second={type ? ARCHETYPE_TINT[type.secondary.id] : "#7954BD"} shape="tall" still onReady={onWashReady} onError={onArtworkError} />
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 * scale, marginBottom: 24 * scale }}>
-      <Wordmark color="#FFFFFF" size={15 * scale} />
-      <Text allowFontScaling={false} style={{ color: bright, fontSize: 10 * scale, fontWeight: "800", letterSpacing: 1.25 * scale }}>ANILIST PROFILE</Text>
-    </View>
-    <View style={{ flex: type ? undefined : 1, flexDirection: type ? "row" : "column", alignItems: "center", justifyContent: "center", gap: 14 * scale }}>
-      <View accessible accessibilityRole="image" accessibilityLabel={`${profile.name} profile picture`} style={{ width: avatar, height: avatar, borderRadius: avatar / 2, backgroundColor: "#211D29", overflow: "hidden", alignItems: "center", justifyContent: "center", borderColor: bright, borderWidth: 2 * scale }}>
-        <Text allowFontScaling={false} style={{ color: bright, fontSize: avatar * 0.43, ...heavy() }}>{initial}</Text>
-        {avatarVisible && profile.avatar && <Image source={{ uri: profile.avatar }} accessible={false} cachePolicy="memory-disk" contentFit="cover" transition={0}
-          onDisplay={onAvatarDisplay} onError={onAvatarError} style={StyleSheet.absoluteFill} />}
-      </View>
-      <Text allowFontScaling={false} accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit
-        style={{ flexShrink: 1, width: type ? undefined : "100%", textAlign: type ? "left" : "center", color: "#FFFFFF", fontSize: title * scale, lineHeight: (title + 4) * scale, ...heavy() }}>{profile.name}</Text>
-    </View>
-    {type && <View style={{ flex: 1, marginTop: 20 * scale, borderTopWidth: scale, borderTopColor: "#FFFFFF30", paddingTop: 18 * scale, justifyContent: "center" }}>
-      <Text allowFontScaling={false} style={{ color: bright, fontSize: 12 * scale, fontWeight: "800", letterSpacing: 1.4 * scale }}>BESTO TYPE</Text>
-      <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", marginTop: 6 * scale, fontSize: 35 * scale, lineHeight: 41 * scale, ...heavy() }}>{type.primary.name}</Text>
-      <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: MUTED, fontSize: 24 * scale, lineHeight: 30 * scale, ...heavy() }}>× {type.secondary.short}</Text>
-      <View style={{ height: 258 * scale, marginTop: 10 * scale, justifyContent: "flex-end" }}>
-        <ProfileShareCharacter id={type.primary.id} scale={scale} onDisplay={onArtReady} onError={onArtworkError} />
-        <View style={{ alignSelf: "flex-end", alignItems: "center", marginBottom: 8 * scale, gap: 12 * scale }}>
-          <TypeRadar axes={type.axes} color={bright} size={151 * scale} overArtwork onReady={onRadarReady} onError={onArtworkError} />
-          <Text allowFontScaling={false} style={{ color: MUTED, fontSize: 10 * scale }}>Taste radar</Text>
+    style={{ width, height: CARD_HEIGHT * scale, paddingHorizontal: 22 * scale, paddingTop: 22 * scale, paddingBottom: 20 * scale, backgroundColor: INK, overflow: "hidden" }}>
+    <BestoWash first={color} second={type ? ARCHETYPE_TINT[type.secondary.id] : "#7954BD"} shape="tall" strength={0.82} still onReady={onWashReady} onError={onArtworkError} />
+    {type ? <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 * scale, paddingHorizontal: 12 * scale, paddingVertical: 10 * scale, borderRadius: 18 * scale, backgroundColor: "#0B0B0DA6", borderWidth: scale, borderColor: "#FFFFFF1C" }}>
+        <View accessible accessibilityRole="image" accessibilityLabel={`${profile.name} profile picture`} style={{ width: avatar, height: avatar, borderRadius: avatar / 2, backgroundColor: "#211D29", overflow: "hidden", alignItems: "center", justifyContent: "center", borderColor: bright, borderWidth: 2 * scale }}>
+          <Text allowFontScaling={false} style={{ color: bright, fontSize: avatar * 0.43, ...heavy() }}>{initial}</Text>
+          {avatarVisible && profile.avatar && <Image source={{ uri: profile.avatar }} accessible={false} cachePolicy="memory-disk" contentFit="cover" transition={0}
+            onDisplay={onAvatarDisplay} onError={onAvatarError} style={StyleSheet.absoluteFill} />}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text allowFontScaling={false} style={{ color: bright, fontSize: 9.5 * scale, fontWeight: "800", letterSpacing: 1.3 * scale }}>ANILIST PROFILE</Text>
+          <Text allowFontScaling={false} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit
+            style={{ color: "#FFFFFF", fontSize: title * scale, lineHeight: (title + 4) * scale, marginTop: 1 * scale, ...heavy() }}>{profile.name}</Text>
         </View>
       </View>
-    </View>}
-    <View style={{ minHeight: 43 * scale, paddingHorizontal: 12 * scale, marginTop: 10 * scale, borderRadius: 13 * scale, backgroundColor: "#14131CE8", borderColor: "#FFFFFF30", borderWidth: scale, justifyContent: "center" }}>
-      <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", fontSize: 15 * scale, fontWeight: "700", textAlign: "center" }}>{link.replace(/^https:\/\//i, "")}</Text>
+      <View style={{ alignItems: "center", marginTop: 4 * scale }}>
+        <View style={{ marginBottom: -26 * scale }}>
+          <ProfileShareCharacter id={type.primary.id} scale={scale} onDisplay={onArtReady} onError={onArtworkError} />
+        </View>
+        <Text allowFontScaling={false} style={{ color: bright, fontSize: 10 * scale, fontWeight: "800", letterSpacing: 1.5 * scale }}>BESTO TYPE</Text>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", marginTop: 2 * scale, fontSize: 31 * scale, lineHeight: 35 * scale, letterSpacing: -0.5 * scale, textAlign: "center", ...heavy() }}>{type.primary.name}</Text>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: MUTED, fontSize: 19 * scale, lineHeight: 23 * scale, textAlign: "center", ...heavy() }}>× {type.secondary.short}</Text>
+      </View>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", marginTop: 6 * scale }}>
+        <View style={{ backgroundColor: "#0B0B0DB0", borderRadius: 999, padding: 9 * scale, borderWidth: scale, borderColor: "#FFFFFF18" }}>
+          <TypeRadar axes={type.axes} color={bright} size={186 * scale} overArtwork onReady={onRadarReady} onError={onArtworkError} />
+        </View>
+      </View>
+    </> : <>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16 * scale }}>
+        <Text allowFontScaling={false} style={{ color: bright, fontSize: 11 * scale, fontWeight: "800", letterSpacing: 1.5 * scale }}>ANILIST PROFILE</Text>
+        <View accessible accessibilityRole="image" accessibilityLabel={`${profile.name} profile picture`} style={{ width: avatar, height: avatar, borderRadius: avatar / 2, backgroundColor: "#211D29", overflow: "hidden", alignItems: "center", justifyContent: "center", borderColor: bright, borderWidth: 2 * scale }}>
+          <Text allowFontScaling={false} style={{ color: bright, fontSize: avatar * 0.43, ...heavy() }}>{initial}</Text>
+          {avatarVisible && profile.avatar && <Image source={{ uri: profile.avatar }} accessible={false} cachePolicy="memory-disk" contentFit="cover" transition={0}
+            onDisplay={onAvatarDisplay} onError={onAvatarError} style={StyleSheet.absoluteFill} />}
+        </View>
+        <Text allowFontScaling={false} accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit
+          style={{ width: "100%", textAlign: "center", color: "#FFFFFF", fontSize: title * scale, lineHeight: (title + 4) * scale, ...heavy() }}>{profile.name}</Text>
+      </View>
+    </>}
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 * scale, marginTop: 8 * scale, paddingTop: 11 * scale, borderTopWidth: scale, borderTopColor: "#FFFFFF20" }}>
+      <Wordmark color="#FFFFFF" size={13.5 * scale} />
+      <View style={{ flexShrink: 1, paddingHorizontal: 11 * scale, paddingVertical: 5 * scale, borderRadius: 999, backgroundColor: "#0B0B0DC4", borderColor: "#FFFFFF28", borderWidth: scale }}>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", fontSize: 11.5 * scale, fontWeight: "700" }}>{shortLink}</Text>
+      </View>
     </View>
   </View>;
 }

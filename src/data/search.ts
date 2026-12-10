@@ -14,7 +14,7 @@ export type SearchPage<T> = { items: T[]; hasMore: boolean; page: number };
 
 const PAGE_SIZE = 30;
 const titlePages = createKeyedCache<SearchPage<Anime>>({ name: "title-search", version: 1, ttlMs: 30 * 60_000, maxEntries: 24, persist: true });
-const studioPages = createKeyedCache<SearchPage<StudioSearchItem>>({ name: "studio-search", version: 1, ttlMs: 30 * 60_000, maxEntries: 24, persist: true });
+const studioPages = createKeyedCache<SearchPage<StudioSearchItem>>({ name: "studio-search", version: 2, ttlMs: 30 * 60_000, maxEntries: 24, persist: true });
 export function forgetTitleSearches() { titlePages.forget(); studioPages.forget(); }
 
 type StudioSearchRow = {
@@ -67,14 +67,15 @@ export async function searchStudios(term: string, page = 1, signal?: AbortSignal
   }
   try {
     const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; studios: (StudioSearchRow | null)[] } }>(
-      `query ($search: String, $page: Int) { Page(page: $page, perPage: 20) { pageInfo { hasNextPage } studios(search: $search, sort: SEARCH_MATCH) { id name isAnimationStudio favourites media(sort: POPULARITY_DESC, perPage: 6) { nodes { ${MEDIA_CARD} } } } } }`,
+      `query ($search: String, $page: Int) { Page(page: $page, perPage: 20) { pageInfo { hasNextPage } studios(search: $search, sort: SEARCH_MATCH) { id name isAnimationStudio favourites media(sort: POPULARITY_DESC, perPage: 10) { nodes { ${MEDIA_CARD} } } } } }`,
       { search, page },
       { signal, auth: false, cacheMs: force ? 0 : undefined, cacheTags: [] },
     );
     if (signal?.aborted) throw abortError();
     const items: StudioSearchItem[] = (data.Page.studios ?? []).flatMap((studio) => {
       if (!studio) return [];
-      const shows = rememberMedia(studio.media?.nodes ?? []).filter((anime) => !anime.isAdult);
+      const seen = new Set<number>();
+      const shows = rememberMedia(studio.media?.nodes ?? []).filter((anime) => !anime.isAdult && !seen.has(anime.id) && Boolean(seen.add(anime.id))).slice(0, 6);
       return [{ id: studio.id, name: studio.name, animation: Boolean(studio.isAnimationStudio), favourites: studio.favourites ?? 0, shows }];
     });
     const result = { items, hasMore: Boolean(data.Page.pageInfo?.hasNextPage), page };

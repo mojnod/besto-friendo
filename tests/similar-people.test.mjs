@@ -16,6 +16,7 @@ const statusOf = { COMPLETED: "completed", CURRENT: "watching", PLANNING: "plan"
 vm.runInNewContext(compile("src/data/similar-people.ts"), {
   exports: similar, ...globals,
   require: (name) => ({
+    "./anilist/client": { AniListError: class AniListError extends Error { constructor(message, status) { super(message); this.status = status; } } },
     "./besto-type/engine": engine,
     "./anilist/library": { appStatus: (status) => statusOf[status] ?? null, entryScore: (score) => score && score > 0 ? score : null },
     "./anilist/media": { mediaToAnime: (row) => ({ id: row.id, kind: row.type === "MANGA" ? "manga" : "anime", title: `T${row.id}`, episodes: row.episodes ?? 0, genres: row.genres ?? [], tags: [], popularity: row.popularity, community: 7.5, score: null, status: null }) },
@@ -231,4 +232,36 @@ test("useSimilarPeople loads saved matches without auto-scanning and scans only 
   assert.equal(state.scanning, false);
   assert.equal(state.needsScan, false);
   assert.deepEqual(state.people.map((person) => person.userId), ["10"]);
+});
+
+test("scanSimilarPeople batches taste list reads and falls back per-user if a batch fails", async () => {
+  const mine = library(30, (index) => index % 2 ? 9 : 5);
+  const lists = {
+    1: library(30, (index) => index % 2 ? 9.5 : 4.5),
+    2: library(30, (index) => index % 2 ? 9 : 5),
+    3: library(30, (index) => index % 2 ? 8.5 : 5.5),
+    4: library(30, (index) => index % 2 ? 9 : 5),
+    5: library(30, (index) => index % 2 ? 9 : 5),
+  };
+  const batches = [];
+  const singles = [];
+  let batchAttempt = 0;
+  const run = deps({ lists, fans: [[user(1), user(2), user(3), user(4), user(5)]] });
+  run.deps.tasteLists = async (ids) => {
+    batches.push([...ids]);
+    batchAttempt += 1;
+    if (batchAttempt === 2) throw new Error("Simulated batch failure");
+    const out = new Map();
+    for (const id of ids) out.set(id, lists[id] ?? []);
+    return out;
+  };
+  run.deps.tasteList = async (id) => {
+    singles.push(id);
+    return lists[id] ?? [];
+  };
+  const scan = await similar.scanSimilarPeople({ userId: "me", myTitles: mine, myType: null, deps: run.deps });
+  assert.deepEqual(batches, [["1", "2"], ["3", "4"]]);
+  assert.deepEqual(singles, ["3", "4", "5"], "failed second batch and final odd candidate fell back to per-user reads");
+  assert.equal(scan.people.length, 5);
+  assert.equal(scan.checked.length, 5);
 });

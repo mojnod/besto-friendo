@@ -84,8 +84,10 @@ export async function fetchListActivity(options: { userId: string; mediaId?: num
 }
 
 /** One page (50) of a member's list activity, newest first: the profile's Diary reads it a page at a time. */
-export async function fetchListActivityPage(userId: string, page: number): Promise<{ rows: { row: NonNullable<ListActivityRow>; media: Anime | null }[]; hasMore: boolean }> {
-  const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; activities: ListActivityRow[] } }>(ACTIVITY_QUERY, { userId: Number(userId), page }, { auth: true });
+export async function fetchListActivityPage(userId: string, page: number, range?: { since?: number; until?: number }): Promise<{ rows: { row: NonNullable<ListActivityRow>; media: Anime | null }[]; hasMore: boolean }> {
+  const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; activities: ListActivityRow[] } }>(ACTIVITY_QUERY, {
+    userId: Number(userId), page, since: range?.since, until: range?.until,
+  }, { auth: true });
   const rows = data.Page.activities.flatMap((row) => {
     if (!row?.id) return [];
     const [media] = row.media ? rememberMedia([row.media]) : [null];

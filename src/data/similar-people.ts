@@ -1,5 +1,5 @@
 import { type Anime } from "./anime";
-import { gql } from "./anilist/client";
+import { AniListError, gql } from "./anilist/client";
 import { fetchFollowing, fetchFollowingIds, type FeedUser } from "./anilist/activity";
 import { appStatus, entryScore, type AniListStatus } from "./anilist/library";
 import { mediaToAnime, type MediaRow } from "./anilist/media";
@@ -36,8 +36,12 @@ const SEED_COUNT = 6;
 const KEEP_CHECKED = 400;
 const KEEP_PEOPLE = 30;
 const CHECKPOINT_INTERVAL = 4;
-/** Between two list reads, so a scan takes about half of AniList's allowance and never all of it. */
-const SCAN_GAP_MS = 3_500;
+/** Users fetched per aliased GraphQL request: 24 candidates take 12 lightweight requests instead of 24. */
+export const SIMILAR_BATCH_SIZE = 2;
+/** Between two batched reads, leaving most of AniList's 30-a-minute allowance for taps. */
+const SCAN_GAP_MS = 1_000;
+const BATCH_TIMEOUT_MS = 12_000;
+const SINGLE_TIMEOUT_MS = 15_000;
 
 const cacheKey = (userId: string) => `similar-people:v1:${userId}`;
 
@@ -95,18 +99,55 @@ export function rankCandidates(fans: FeedUser[][], friendsOfFriends: FeedUser[],
   return out.slice(0, limit);
 }
 
-const LEAN_MEDIA = `id type format status episodes chapters genres meanScore weightedScore popularity seasonYear startDate { year } title { romaji english native userPreferred } tags { name rank category isGeneralSpoiler isMediaSpoiler }`;
+const LEAN_MEDIA = `id type format status episodes chapters genres meanScore popularity seasonYear startDate { year } tags { name rank }`;
 const LEAN_ENTRY = `mediaId status score(format: POINT_10_DECIMAL) progress repeat media { ${LEAN_MEDIA} }`;
-const COLLECTION = (type: "ANIME" | "MANGA") => `MediaListCollection(userId: $userId, type: ${type}, perChunk: 500, chunk: 1, forceSingleCompletedList: true) { lists { isCustomList entries { ${LEAN_ENTRY} } } }`;
+const COLLECTION_FOR = (userIdExpr: string, type: "ANIME" | "MANGA") => `MediaListCollection(userId: ${userIdExpr}, type: ${type}, perChunk: 500, chunk: 1, forceSingleCompletedList: true) { lists { isCustomList entries { ${LEAN_ENTRY} } } }`;
+const FAVOURITES_FOR = (userIdExpr: string) => `User(id: ${userIdExpr}) { favourites { anime(perPage: 25) { nodes { id } } manga(perPage: 25) { nodes { id } } } }`;
 const TASTE_LIST_QUERY = `query ($userId: Int) {
-  anime: ${COLLECTION("ANIME")}
-  manga: ${COLLECTION("MANGA")}
-  User(id: $userId) { favourites { anime(perPage: 25) { nodes { id } } manga(perPage: 25) { nodes { id } } } }
+  anime: ${COLLECTION_FOR("$userId", "ANIME")}
+  manga: ${COLLECTION_FOR("$userId", "MANGA")}
+  ${FAVOURITES_FOR("$userId")}
 }`;
 
 type LeanEntry = { mediaId: number; status: AniListStatus | null; score: number | null; progress: number | null; repeat: number | null; media: MediaRow | null } | null;
 type LeanCollection = { lists: ({ isCustomList: boolean; entries: LeanEntry[] | null } | null)[] | null } | null;
 type TasteListData = { anime: LeanCollection; manga: LeanCollection; User: { favourites: { anime: { nodes: { id: number }[] } | null; manga: { nodes: { id: number }[] } | null } | null } | null };
+
+/** First page of who several members follow, fetched together in one aliased request. */
+async function followingOfMany(userIds: string[], signal?: AbortSignal): Promise<FeedUser[]> {
+  if (!userIds.length) return [];
+  const fields = userIds.map((id, index) => `f${index}: Page(page: 1, perPage: 50) { following(userId: ${Number(id)}) { id name avatar { large medium } } }`);
+  const data = await gql<Record<string, { following: ({ id: number; name: string; avatar?: { large?: string | null; medium?: string | null } | null } | null)[] | null } | null>>(
+    `query { ${fields.join(" ")} }`,
+    {},
+    { signal, cacheMs: 0, priority: "background" },
+  );
+  return userIds.flatMap((_, index) => (data[`f${index}`]?.following ?? []).flatMap((row) => row
+    ? [{ id: String(row.id), name: row.name, avatar: row.avatar?.large ?? row.avatar?.medium ?? null }] : []));
+}
+
+/** Several members' taste lists in one aliased request (partial alias failures still return the rest). */
+async function fetchTasteLists(userIds: string[], signal?: AbortSignal): Promise<Map<string, Anime[]>> {
+  const result = new Map<string, Anime[]>();
+  if (!userIds.length) return result;
+  const fields = userIds.map((id, index) => {
+    const uid = String(Number(id));
+    return `a${index}: ${COLLECTION_FOR(uid, "ANIME")} m${index}: ${COLLECTION_FOR(uid, "MANGA")} u${index}: ${FAVOURITES_FOR(uid)}`;
+  });
+  const data = await gql<Record<string, unknown>>(
+    `query { ${fields.join(" ")} }`,
+    {},
+    { signal, keep: false, priority: "background", timeoutMs: BATCH_TIMEOUT_MS },
+  );
+  for (const [index, id] of userIds.entries()) {
+    const anime = (data[`a${index}`] ?? null) as LeanCollection;
+    const manga = (data[`m${index}`] ?? null) as LeanCollection;
+    const User = (data[`u${index}`] ?? null) as TasteListData["User"];
+    if (!anime && !manga) continue;
+    result.set(id, tasteListFrom({ anime, manga, User }));
+  }
+  return result;
+}
 
 /** What compatibility needs from one member's lists: their first 500 anime and 500 manga, in one request. */
 export function tasteListFrom(data: TasteListData): Anime[] {
@@ -159,8 +200,10 @@ function sleep(ms: number, signal?: AbortSignal) {
 type ScanDeps = {
   fans: typeof fansOf;
   following: (userId: string, page?: number, signal?: AbortSignal) => Promise<{ users: FeedUser[] }>;
+  followingMany?: (userIds: string[], signal?: AbortSignal) => Promise<FeedUser[]>;
   followingIds: (userId: string, signal?: AbortSignal) => Promise<string[]>;
   tasteList: (userId: string, signal?: AbortSignal) => Promise<Anime[]>;
+  tasteLists?: (userIds: string[], signal?: AbortSignal) => Promise<Map<string, Anime[]>>;
   read: (userId: string) => Promise<SimilarScan | null>;
   write: (userId: string, scan: SimilarScan) => void;
   wait: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -171,8 +214,10 @@ type ScanDeps = {
 const liveDeps: ScanDeps = {
   fans: fansOf,
   following: (id, page, signal) => fetchFollowing(id, page, signal, "background"),
+  followingMany: followingOfMany,
   followingIds: (id, signal) => fetchFollowingIds(id, signal, "background"),
-  tasteList: async (userId, signal) => tasteListFrom(await gql<TasteListData>(TASTE_LIST_QUERY, { userId: Number(userId) }, { signal, keep: false, priority: "background" })),
+  tasteList: async (userId, signal) => tasteListFrom(await gql<TasteListData>(TASTE_LIST_QUERY, { userId: Number(userId) }, { signal, keep: false, priority: "background", timeoutMs: SINGLE_TIMEOUT_MS })),
+  tasteLists: fetchTasteLists,
   read: readSimilarScan,
   write: (userId, scan) => writeDeviceCache(cacheKey(userId), scan),
   wait: sleep,
@@ -190,14 +235,18 @@ export async function scanSimilarPeople({ userId, myTitles, myType, onProgress, 
 }): Promise<SimilarScan> {
   const prior = await deps.read(userId).catch(() => null);
   if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
-  const followed = await deps.followingIds(userId, signal).catch(() => [] as string[]);
+  // Fetch followed IDs and seed-title fans in parallel instead of waiting for one before starting the other.
+  const [followed, fans] = await Promise.all([
+    deps.followingIds(userId, signal).catch(() => [] as string[]),
+    deps.fans(pickSeeds(myTitles), signal).catch(() => [] as FeedUser[][]),
+  ]);
   if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   const exclude = new Set([userId, ...followed, ...(prior?.checked ?? [])]);
-  const fans = await deps.fans(pickSeeds(myTitles), signal).catch(() => [] as FeedUser[][]);
-  if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
-  // Friends of friends: page one of who three of the people you follow follow, picked at random each scan.
+  // Friends of friends: page one of who three of the people you follow follow, fetched in one aliased request.
   const sample = [...followed].sort(() => deps.random() - 0.5).slice(0, 3);
-  const friendsOfFriends = (await Promise.all(sample.map((id) => deps.following(id, 1, signal).then((page) => page.users).catch(() => [] as FeedUser[])))).flat();
+  const friendsOfFriends = sample.length === 0 ? [] : deps.followingMany
+    ? await deps.followingMany(sample, signal).catch(() => [] as FeedUser[])
+    : (await Promise.all(sample.map((id) => deps.following(id, 1, signal).then((page) => page.users).catch(() => [] as FeedUser[])))).flat();
   if (signal?.aborted) return prior ?? { people: [], checked: [], at: 0 };
   const candidates = rankCandidates(fans, friendsOfFriends, exclude);
 
@@ -211,21 +260,43 @@ export async function scanSimilarPeople({ userId, myTitles, myType, onProgress, 
     at,
   });
   report();
-  for (const [index, user] of candidates.entries()) {
+  const batchSize = deps.tasteLists ? SIMILAR_BATCH_SIZE : 1;
+  let lastCheckpoint = 0;
+  for (let start = 0; start < candidates.length; start += batchSize) {
     if (signal?.aborted) break;
-    if (index > 0) await deps.wait(SCAN_GAP_MS, signal);
+    if (start > 0) await deps.wait(SCAN_GAP_MS, signal);
     if (signal?.aborted) break;
-    try {
-      const person = scorePersonWith(user, preparedMe, await deps.tasteList(user.id, signal));
-      if (person) found.set(person.userId, person);
-    } catch {
-      // A private list, or a member who has left: nothing to compare.
-      if (signal?.aborted) break;
+    const batch = candidates.slice(start, start + batchSize);
+    let lists: Map<string, Anime[]> | null = null;
+    let skipFallback = false;
+    if (deps.tasteLists && batch.length > 1) {
+      try {
+        lists = await deps.tasteLists(batch.map((user) => user.id), signal);
+      } catch (cause) {
+        if (signal?.aborted) break;
+        // Offline or still rate-limited after client retry: don't cascade into per-user requests.
+        if (cause instanceof AniListError && (cause.status === 0 || cause.status === 429)) skipFallback = true;
+      }
     }
-    checked.push(user.id);
-    report();
+    for (const user of batch) {
+      if (signal?.aborted) break;
+      if (!skipFallback) {
+        try {
+          const theirTitles = lists ? (lists.get(user.id) ?? []) : await deps.tasteList(user.id, signal);
+          const person = scorePersonWith(user, preparedMe, theirTitles);
+          if (person) found.set(person.userId, person);
+        } catch {
+          // A private list, timeout, or a member who has left: nothing to compare.
+          if (signal?.aborted) break;
+        }
+      }
+      checked.push(user.id);
+      if (!lists) report();
+    }
+    if (lists) report();
     // Persist incremental progress periodically so cancelling or losing the screen keeps checked candidates.
-    if (checked.length % CHECKPOINT_INTERVAL === 0 && index < candidates.length - 1 && !signal?.aborted) {
+    if (checked.length - lastCheckpoint >= CHECKPOINT_INTERVAL && start + batch.length < candidates.length && !signal?.aborted) {
+      lastCheckpoint = checked.length;
       deps.write(userId, buildScan(prior?.at ?? 0));
     }
   }
