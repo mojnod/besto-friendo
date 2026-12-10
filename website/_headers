@@ -7,6 +7,13 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
 
+# The client-side Zenbu CSV importer talks directly to AniList's GraphQL API from the browser.
+/import
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://graphql.anilist.co; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+
+/import.html
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://graphql.anilist.co; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+
 # Pictures never change under the same name; let browsers keep them for a week.
 /img/*
   Cache-Control: public, max-age=604800
