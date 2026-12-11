@@ -12,6 +12,7 @@ export default function LibrarySettings() {
   const { c, s } = useUI();
   const [showRatings, setShowRatings] = usePagePreference("showPosterScores");
   const [showStatuses, setShowStatuses] = usePagePreference("showPosterStatuses");
+  const [showUnrated, setShowUnrated] = usePagePreference("showUnratedSection");
   const [columns, setColumns] = useState(DEFAULT_LIBRARY_COLUMNS);
   const [columnsLoaded, setColumnsLoaded] = useState(false);
   const [showSearchTitles, setShowSearchTitles] = useState(defaultSearchPreferences.showTitles);
@@ -43,6 +44,10 @@ export default function LibrarySettings() {
       <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>Your Status on Posters</Text><Text style={s.small}>Show Watching, Completed and other personal status labels.</Text></View>
         <Switch accessibilityLabel="Show your status on posters" value={showStatuses} onValueChange={setShowStatuses} trackColor={{ true: c.accent, false: c.border }} />
+      </View>
+      <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>Watched · not rated Section</Text><Text style={s.small}>Pin unrated completed titles near the top of your Library for Quick Rate.</Text></View>
+        <Switch accessibilityLabel="Show Watched · not rated section" value={showUnrated} onValueChange={setShowUnrated} trackColor={{ true: c.accent, false: c.border }} />
       </View>
       <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>Show Titles in Search</Text><Text style={s.small}>Display each title under its poster on the Search page.</Text></View>

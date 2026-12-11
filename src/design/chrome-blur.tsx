@@ -21,17 +21,21 @@ let sharedTarget: RefObject<View | null> | null = null;
 const listeners = new Set<() => void>();
 const subscribeTarget = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
-// Paused while pages slide sideways: the blur redraws its whole target every frame, and with a pager inside that
-// is every page in the row. It tripled frame times on a tab swipe. The bars hold a near-solid fill meanwhile.
-let paused = false;
+// Paused while pages slide sideways or scroll vertically: the blur redraws its whole target every frame, and with a
+// pager inside that is every page in the row. Pausing during active motion keeps 120Hz scrolling smooth while the bars
+// hold a near-solid fill.
+const pauseReasons = new Set<string>();
 const pauseListeners = new Set<() => void>();
 const subscribePaused = (listener: () => void) => { pauseListeners.add(listener); return () => { pauseListeners.delete(listener); }; };
-export function setChromeBlurPaused(next: boolean) {
-  if (paused === next) return;
-  paused = next;
+export function setChromeBlurPaused(next: boolean, reason = "swipe") {
+  const had = pauseReasons.size > 0;
+  if (next) pauseReasons.add(reason);
+  else pauseReasons.delete(reason);
+  const has = pauseReasons.size > 0;
+  if (had === has) return;
   pauseListeners.forEach((listener) => listener());
 }
-const useBlurPaused = () => useSyncExternalStore(subscribePaused, () => paused);
+const useBlurPaused = () => useSyncExternalStore(subscribePaused, () => pauseReasons.size > 0);
 
 export function ChromeBlurProvider({ children }: PropsWithChildren) {
   const [target, setTarget] = useState<RefObject<View | null> | null>(null);

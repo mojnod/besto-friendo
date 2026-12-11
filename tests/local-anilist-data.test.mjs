@@ -161,7 +161,7 @@ test("restoring a session with a fresh saved viewer needs no startup request, an
     "expo-linking": {},
     "expo-web-browser": { maybeCompleteAuthSession() {} },
     "react-native": { Platform: { OS: "android" } },
-    "./anilist/client": { configureAniListAuth() {}, gql: async (query) => {
+    "./anilist/client": { configureAniListAuth() {}, forgetAniListResponses() {}, gql: async (query) => {
       requests++;
       assert.match(query, /\bunreadNotificationCount\b/);
       return {
@@ -174,6 +174,10 @@ test("restoring a session with a fresh saved viewer needs no startup request, an
         },
       };
     } },
+    "./anilist/media": {
+      setTitlePreference() {},
+      titlePreferenceFromAniList: (language) => language?.startsWith("NATIVE") ? "native" : language?.startsWith("ROMAJI") ? "romaji" : "english",
+    },
     "./notification-badge": { setUnreadNotificationCount: (count) => { badgeUpdates.push(count); } },
     "./secure-storage": { openValue: async (_key, value) => value, sealValue: async (_key, value) => value, isSealed: () => true },
   });

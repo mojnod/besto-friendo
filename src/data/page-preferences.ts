@@ -7,16 +7,20 @@ export const PAGE_PREFERENCES = {
   episodeShowSort: ["Hot this week", "Recent", "Airing"],
   episodePostSort: ["Top", "New"],
   communitySort: ["Top", "Latest"],
+  communityFilter: ["all", "text", "list", "anime", "manga", "forum"],
   chartSort: ["Ranked", "Most rated", "Your ratings", "Persona"],
   seasonSort: ["Popular", "Rating", "New", "Persona"],
   momentSort: ["Top", "New"],
   rankingSort: BOARD_SORTS,
   reviewSort: BOARD_SORTS,
   profileRankingSort: ["Recent", "A to Z", "Most titles"],
+  profileLibraryFilter: ["all", "watching", "completed", "planned", "on_hold", "dropped", "unassigned", "liked"],
+  profileLibrarySort: ["Recently updated", "Title", "Rating"],
   librarySort: ["Recent", "Rating", "Title"],
   libraryKind: ["anime", "manga"],
   showPosterScores: [true, false],
   showPosterStatuses: [true, false],
+  showUnratedSection: [true, false],
 } as const;
 
 export type PagePreferenceKey = keyof typeof PAGE_PREFERENCES;

@@ -9,7 +9,7 @@ function releasedEpisodeAt(value: string | null | undefined, now: number): numbe
   return Number.isFinite(time) && time <= now ? time : Number.MIN_SAFE_INTEGER;
 }
 /** Stable section/order rules are independent of how many rows a virtualized list mounts. */
-export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<number> = new Set(), columns = DEFAULT_LIBRARY_COLUMNS, releaseDate?: (id: number) => string | null | undefined, kind: MediaKind = "anime"): LibrarySection[] {
+export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<number> = new Set(), columns = DEFAULT_LIBRARY_COLUMNS, releaseDate?: (id: number) => string | null | undefined, kind: MediaKind = "anime", showUnrated = true): LibrarySection[] {
   const words = wordsFor(kind);
   const statuses = ["watching", "planned", "completed", "on_hold", "dropped", null] as const;
   const groups: Anime[][] = Array.from({ length: statuses.length + 1 }, () => []);
@@ -17,9 +17,9 @@ export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<num
     const statusIndex = statuses.indexOf(anime.status);
     const tracking = confirming.has(anime.id) || (anime.status === "watching" && (!anime.episodes || anime.watched < anime.episodes));
     // Old Watched toggles left episode progress behind after clearing the status.
-    // Paused titles stay together in On hold, including those without a rating.
-    const needsRating = anime.score == null && (anime.status === "completed" ||
-      (anime.watched > 0 && (anime.status === "watching" || anime.status === "dropped")));
+    // Paused and dropped titles stay in On hold / Dropped, including those without a rating.
+    const needsRating = showUnrated && anime.score == null && (anime.status === "completed" ||
+      (anime.watched > 0 && anime.status === "watching"));
     const index = tracking ? 0 : needsRating ? 1 : statusIndex > 0 ? statusIndex + 1 : statusIndex;
     groups[index < 0 ? groups.length - 1 : index].push(anime);
   }

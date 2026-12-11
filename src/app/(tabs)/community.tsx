@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Pressable, Text, View, type FlatList, type ViewToken } from "react-native";
 import Reanimated from "react-native-reanimated";
@@ -12,6 +12,7 @@ import { feedFresh, readCachedFeed, subscribeFeedsInvalidated, writeFeed, invali
 import { blockUser, isBlocked, useBlockedUsers } from "../../data/blocks";
 import { messageOf } from "../../data/error-message";
 import { useNoticeActions } from "../../data/app-data";
+import { usePagePreference } from "../../data/use-page-preference";
 import { showDialog } from "../../design/dialog";
 import { PullToRefresh } from "../../components/pull-to-refresh";
 import { BackToTop } from "../../components/scroll-floating";
@@ -31,6 +32,56 @@ type FeedState = { posts: FeedPost[]; page: number; hasMore: boolean; loaded: bo
 const emptyFeed: FeedState = { posts: [], page: 0, hasMore: true, loaded: false, loading: false, loadingMore: false, error: "", appendError: "" };
 const initialFeeds = (): Record<FeedTab, FeedState> => ({ Following: { ...emptyFeed }, Global: { ...emptyFeed }, You: { ...emptyFeed } });
 
+type VisibilityStore = {
+  isVisible: (which: FeedTab, key: string) => boolean;
+  update: (which: FeedTab, next: Set<string>) => void;
+  subscribe: (which: FeedTab, key: string, listener: () => void) => () => void;
+};
+
+function createVisibilityStore(): VisibilityStore {
+  const sets: Record<FeedTab, Set<string>> = { Following: new Set(), Global: new Set(), You: new Set() };
+  const listeners = new Map<string, Set<() => void>>();
+  const slot = (which: FeedTab, key: string) => `${which}:${key}`;
+  const isVisible = (which: FeedTab, key: string) => sets[which].size === 0 || sets[which].has(key);
+  const update = (which: FeedTab, next: Set<string>) => {
+    const prev = sets[which];
+    if (prev.size === next.size && [...next].every((key) => prev.has(key))) return;
+    const prevEmpty = prev.size === 0;
+    const nextEmpty = next.size === 0;
+    sets[which] = next;
+    if (prevEmpty !== nextEmpty) {
+      const prefix = `${which}:`;
+      for (const [id, group] of listeners) if (id.startsWith(prefix)) group.forEach((fn) => fn());
+      return;
+    }
+    for (const key of prev) if (!next.has(key)) listeners.get(slot(which, key))?.forEach((fn) => fn());
+    for (const key of next) if (!prev.has(key)) listeners.get(slot(which, key))?.forEach((fn) => fn());
+  };
+  const subscribe = (which: FeedTab, key: string, listener: () => void) => {
+    const id = slot(which, key);
+    const group = listeners.get(id) ?? new Set();
+    listeners.set(id, group);
+    group.add(listener);
+    return () => {
+      group.delete(listener);
+      if (!group.size) listeners.delete(id);
+    };
+  };
+  return { isVisible, update, subscribe };
+}
+
+const FeedPostItem = memo(function FeedPostItem({
+  post, which, active, now, onLike, onMenu, visibility,
+}: {
+  post: FeedPost; which: FeedTab; active: boolean; now: number;
+  onLike: (post: FeedPost) => void; onMenu: (post: FeedPost) => void; visibility: VisibilityStore;
+}) {
+  const subscribe = useCallback((listener: () => void) => visibility.subscribe(which, post.key, listener), [visibility, which, post.key]);
+  const snapshot = useCallback(() => visibility.isVisible(which, post.key), [visibility, which, post.key]);
+  const onScreen = useSyncExternalStore(subscribe, snapshot, () => true);
+  return <FadeInOnce id={`post:${post.key}`}><PostCard post={post} now={now} onLike={onLike} onMenu={onMenu} visible={active && onScreen} /></FadeInOnce>;
+});
+
 /**
  * Socials: AniList activity from people you follow, everyone, and you, with a box to post (GIFs welcome). The Forum
  * Threads filter turns each feed into AniList's forum: every thread by latest reply (Global), the threads you
@@ -44,7 +95,7 @@ export default function Community() {
   const { section } = useLocalSearchParams<{ section?: string }>();
   const requested = tabs.find((value) => value === section);
   const [tab, setTab] = useState<FeedTab>(requested ?? "Following");
-  const [filter, setFilter] = useState<FeedFilter>("all");
+  const [filter, setFilter] = usePagePreference("communityFilter");
   const [category, setCategory] = useState<ForumCategoryId>(null);
   const forum = filter === "forum";
   /** What a feed's saved copy is filed under: the filter, and the category when it shows the forum. */
@@ -61,9 +112,8 @@ export default function Community() {
   const [focused, setFocused] = useState(false);
   const scrollRefs = useRef(new Map<FeedTab, FlatList<FeedPost>>());
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 10, minimumViewTime: 60 }).current;
-  const [visibleKeys, setVisibleKeys] = useState<Record<FeedTab, ReadonlySet<string>>>(() => ({
-    Following: new Set(), Global: new Set(), You: new Set(),
-  }));
+  const visibility = useRef<VisibilityStore | null>(null);
+  visibility.current ??= createVisibilityStore();
   const viewabilityHandlers = useRef<Partial<Record<FeedTab, (info: { viewableItems: ViewToken[] }) => void>>>({});
   const getViewabilityHandler = (which: FeedTab) => {
     if (!viewabilityHandlers.current[which]) {
@@ -72,11 +122,7 @@ export default function Community() {
         for (const token of viewableItems) {
           if (token.isViewable && token.key) next.add(token.key);
         }
-        setVisibleKeys((current) => {
-          const prev = current[which];
-          if (prev.size === next.size && [...next].every((key) => prev.has(key))) return current;
-          return { ...current, [which]: next };
-        });
+        visibility.current!.update(which, next);
       };
     }
     return viewabilityHandlers.current[which]!;
@@ -166,19 +212,27 @@ export default function Community() {
 
   useEffect(() => { if (focused) void open(tab); }, [focused, tab, open]);
 
-  // A new filter or forum category starts every feed again.
-  const restart = () => {
+  // A new filter or forum category starts every feed again (including when the saved filter finishes loading from disk).
+  const restart = useCallback(() => {
     for (const request of Object.values(requests.current)) request?.abort();
     requests.current = {};
     setFeeds(initialFeeds());
-  };
+  }, []);
+  const lastFeedKey = useRef(feedKey);
+  useEffect(() => {
+    if (lastFeedKey.current === feedKey) return;
+    lastFeedKey.current = feedKey;
+    restart();
+  }, [feedKey, restart]);
   const changeFilter = (next: FeedFilter) => {
     if (next === filter) return;
+    lastFeedKey.current = next === "forum" ? `forum:${category ?? "all"}` : next;
     restart();
     setFilter(next);
   };
   const changeCategory = (next: ForumCategoryId) => {
     if (next === category) return;
+    lastFeedKey.current = forum ? `forum:${next ?? "all"}` : filter;
     restart();
     setCategory(next);
   };
@@ -244,10 +298,9 @@ export default function Community() {
         ref={(instance) => { if (instance) scrollRefs.current.set(which, instance as unknown as FlatList<FeedPost>); else scrollRefs.current.delete(which); }}
         data={posts}
         keyExtractor={(post) => post.key}
-        renderItem={({ item }) => {
-          const onScreen = focused && which === tab && (visibleKeys[which].size === 0 || visibleKeys[which].has(item.key));
-          return <FadeInOnce id={`post:${item.key}`}><PostCard post={item} now={now} onLike={like} onMenu={setMenuPost} visible={onScreen} /></FadeInOnce>;
-        }}
+        renderItem={({ item }) => (
+          <FeedPostItem post={item} which={which} active={focused && which === tab} now={now} onLike={like} onMenu={setMenuPost} visibility={visibility.current!} />
+        )}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={getViewabilityHandler(which)}
         showsVerticalScrollIndicator={false}

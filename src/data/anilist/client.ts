@@ -302,8 +302,8 @@ async function post<T>(query: string, variables: Record<string, unknown>, token:
       const status = first.status ?? (response.ok ? 400 : response.status);
       const error = new AniListError(first.message || "AniList could not complete that request.", status);
       if (token && token === readToken() && isUnauthorized(error)) onUnauthorized?.();
-      // A read can show successful aliases when another alias failed.
-      if (body.data && status !== 401 && slot.priority !== "write") return body.data;
+      // A read can show successful aliases when another alias failed, as long as at least one root field resolved.
+      if (body.data && status !== 401 && slot.priority !== "write" && Object.values(body.data as Record<string, unknown>).some((value) => value != null)) return body.data;
       throw error;
     }
     if (!response.ok || body.data == null) throw new AniListError(`AniList request failed (HTTP ${response.status}).`, response.ok ? 502 : response.status);

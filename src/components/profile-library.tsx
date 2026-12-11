@@ -8,6 +8,7 @@ import { KindSwitch } from "./kind-switch";
 import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, PROFILE_LIBRARY_SORTS, type ProfileLibraryFilter, type ProfileLibrarySectionKey, type ProfileLibrarySort } from "../data/profile-library";
 import { formatBucketScore } from "../data/rating-buckets";
 import { loadRewatchingTitles } from "../data/library-rewatches";
+import { usePagePreference } from "../data/use-page-preference";
 import { ratingGridRange } from "../design/rating-grid-window";
 import type { createOffsetStore } from "../design/scroll-window";
 import { Icon, useUI } from "../design/ui";
@@ -32,9 +33,9 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   const words = wordsFor(kind);
   const library = useMemo(() => everything.filter((anime) => kindOf(anime) === kind), [everything, kind]);
   const kindCounts = useMemo(() => loading ? undefined : { anime: everything.filter((anime) => kindOf(anime) === "anime").length, manga: everything.filter((anime) => kindOf(anime) === "manga").length }, [loading, everything]);
-  const [filter, setFilter] = useState<ProfileLibraryFilter>("all");
+  const [filter, setFilter] = usePagePreference("profileLibraryFilter");
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<ProfileLibrarySort>("Recently updated");
+  const [sort, setSort] = usePagePreference("profileLibrarySort");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const watchingIds = useMemo(() => library.filter((anime) => anime.status === "watching").map((anime) => anime.id).sort((a, b) => a - b), [library]);
   const rewatchKey = `${userId}:${refreshKey ?? 0}:${watchingIds.join(",")}`;
@@ -63,7 +64,7 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   if (ownProfile && !signedIn) return <Text style={s.body}>Sign in to see your library.</Text>;
   return <View style={{ gap: 14 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-      <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setFilter("all"); setCollapsed(new Set()); }} />
+      <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setCollapsed(new Set()); }} />
       <Pressable accessibilityRole="button" accessibilityLabel="Library Filters" accessibilityHint={`${filterLabel}, sorted by ${sort.toLowerCase()}`} accessibilityState={{ expanded: filtersOpen, selected: activeFilters > 0 }} onPress={() => { Keyboard.dismiss(); setFiltersOpen(true); }} style={({ pressed }) => ({ minHeight: 40, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 20, backgroundColor: activeFilters ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
         <Icon name="funnel-outline" size={16} color={activeFilters ? c.accent : c.muted} />
         <Text style={{ color: activeFilters ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>Filters{activeFilters ? ` · ${activeFilters}` : ""}</Text>

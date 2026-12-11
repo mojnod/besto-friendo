@@ -1,4 +1,5 @@
 import type { FeedPage } from "./anilist/activity";
+import { onAniListForget } from "./anilist/client";
 import { createKeyedCache } from "./keyed-cache";
 
 /** The feed's filter, with the forum category when it shows threads ("forum:5"). */
@@ -65,3 +66,5 @@ export function subscribeFeedsInvalidated(listener: (reason?: FeedInvalidation) 
 export function forgetFeeds() {
   feeds.forget();
 }
+
+if (typeof onAniListForget === "function") onAniListForget(forgetFeeds);

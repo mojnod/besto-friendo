@@ -598,6 +598,11 @@ export function imageMarkup(url: string): string {
 }
 
 const MAX_IMAGE_HEIGHT = 480;
+/** Browser headers so hosts behind Cloudflare/hotlink guards (such as Discord CDN) do not reject OkHttp/Glide. */
+const EXTERNAL_IMAGE_HEADERS: Record<string, string> = {
+  "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+};
 const HEADING_STYLES: Record<number, { fontSize: number; lineHeight: number }> = {
   1: { fontSize: 22, lineHeight: 28 },
   2: { fontSize: 19, lineHeight: 25 },
@@ -613,6 +618,7 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const max = Math.max(80, Math.min(maxWidth ?? (screen - 84), 560));
   // A picture's shape is only known once it loads; remembering it means it never changes height when it comes back.
   const [ratio, setRatio] = useState(() => RATIOS.get(url) ?? 16 / 9);
+  const source = useMemo(() => ({ uri: url, headers: EXTERNAL_IMAGE_HEADERS }), [url]);
   // Percentage widths (e.g. img50%, <img width="33%">) scale against the container so multi-column bio galleries match the web.
   const target = widthPercent !== undefined
     ? Math.max(24, Math.floor(max * (widthPercent / 100)) - (inRow && widthPercent < 95 ? 4 : 0))
@@ -620,7 +626,7 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const shown = Math.min(target, max);
   const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
-  const image = <FadeImage source={{ uri: url }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
+  const image = <FadeImage source={source} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
     onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={{ width: shown, maxWidth: "100%", height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 }} />;
   if (!link) return image;

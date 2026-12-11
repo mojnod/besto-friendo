@@ -5,7 +5,7 @@ import Reanimated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedSc
 import { scheduleOnRN } from "react-native-worklets";
 import { useFocusEffect } from "expo-router";
 import { useReducedMotion } from "./motion";
-import { ChromeBackdrop, ChromeBlurTarget, useChromeGlass } from "./chrome-blur";
+import { ChromeBackdrop, ChromeBlurTarget, setChromeBlurPaused, useChromeGlass } from "./chrome-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export const CHROME_HEADER_HEIGHT = 48;
@@ -85,6 +85,11 @@ export function ScrollChromeProvider({ children, navigationHeight }: PropsWithCh
       scheduleOnRN(setNavigationHidden, nextNavigationHidden);
     }
   }, [progress, navigationProgress]);
+
+  // Pause live BlurView re-blurring during active vertical drag/coast so high-refresh-rate lists stay smooth.
+  useAnimatedReaction(() => scrolling.value > 0.5, (active, previous) => {
+    if (active !== previous) scheduleOnRN(setChromeBlurPaused, active, "scroll");
+  }, [scrolling]);
 
   const cancelTopCheck = useCallback(() => {
     if (topCheck.current != null) clearTimeout(topCheck.current);

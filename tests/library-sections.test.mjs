@@ -47,18 +47,21 @@ test("confirmed final episode stays in its tracker slot until acknowledgement fe
   assert.equal(exports.groupLibrarySections([completed])[0].title, "Watched · not rated");
 });
 
-test("cleared and planned titles with leftover completed progress do not need a rating", () => {
+test("cleared, planned, paused and dropped titles do not go into Watched · not rated", () => {
   const sections = exports.groupLibrarySections([
     anime(1, { status: null, watched: 12 }), anime(2, { watched: 12 }),
     anime(3, { status: "completed", watched: 0 }),
     anime(4, { status: "on_hold", watched: 3 }), anime(5, { status: "dropped", watched: 2 }),
   ]);
   const pending = sections.find((section) => section.title === "Watched · not rated");
-  assert.equal(pending.count, 2);
-  assert.deepEqual(Array.from(pending.quickRateIds), [3, 5]);
+  assert.equal(pending.count, 1);
+  assert.deepEqual(Array.from(pending.quickRateIds), [3]);
   assert.deepEqual(Array.from(sections.find((section) => section.title === "On hold").data[0].anime, (item) => item.id), [4]);
+  assert.deepEqual(Array.from(sections.find((section) => section.title === "Dropped").data[0].anime, (item) => item.id), [5]);
   assert.deepEqual(Array.from(sections.find((section) => section.title === "Plan to Watch").data[0].anime, (item) => item.id), [2]);
   assert.deepEqual(Array.from(sections.find((section) => section.title === "No watch status").data[0].anime, (item) => item.id), [1]);
+  const hidden = exports.groupLibrarySections([anime(3, { status: "completed", watched: 12 })], new Set(), undefined, undefined, "anime", false);
+  assert.deepEqual(Array.from(hidden, (section) => section.title), ["Completed"]);
 });
 
 test("On hold contains every paused title whether rated, unrated, started or not started", () => {

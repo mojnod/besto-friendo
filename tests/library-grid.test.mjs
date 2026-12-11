@@ -269,14 +269,14 @@ test("watched, unrated titles form a collapsible section with Quick Rate and no 
   ] });
   let list = s.list(s.render());
   assert.equal(list.props.ListHeaderComponent, undefined);
-  assert.deepEqual(Array.from(list.props.sections, (section) => section.title), ["Watching", "Watched · not rated", "Plan to Watch", "Completed"]);
+  assert.deepEqual(Array.from(list.props.sections, (section) => section.title), ["Watching", "Watched · not rated", "Plan to Watch", "Completed", "Dropped"]);
   let section = list.props.sections.find((section) => section.title === "Watched · not rated");
   const header = list.props.renderSectionHeader({ section });
   const quickRate = nodes(header).find((node) => node.props?.accessibilityLabel === "Quick Rate watched, unrated titles");
   assert.equal(quickRate.props.style({}).minHeight, 40);
   quickRate.props.onPress();
   assert.deepEqual(JSON.parse(JSON.stringify(s.pushed)), [{ pathname: "/quick-rate", params: { source: "library" } }]);
-  nodes(header).find((node) => node.props?.accessibilityLabel === "Watched · not rated, 2").props.onPress();
+  nodes(header).find((node) => node.props?.accessibilityLabel === "Watched · not rated, 1").props.onPress();
   list = s.list(s.render()); section = list.props.sections.find((section) => section.title === "Watched · not rated");
   assert.equal(section.data.length, 0);
   assert.ok(nodes(list.props.renderSectionHeader({ section })).some((node) => node.props?.accessibilityLabel === "Quick Rate watched, unrated titles"));

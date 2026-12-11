@@ -43,6 +43,7 @@ function loadSession({ initialStorage = {}, onViewerQuery, openAuthSessionAsync,
         readAuthToken = tokenSource;
         onUnauthorized = unauthorized;
       },
+      forgetAniListResponses: () => undefined,
       gql: async (query) => {
         const tokenSeen = readAuthToken();
         gqlCalls.push({ query, tokenSeen });
@@ -60,6 +61,10 @@ function loadSession({ initialStorage = {}, onViewerQuery, openAuthSessionAsync,
           },
         };
       },
+    },
+    "./anilist/media": {
+      setTitlePreference: () => undefined,
+      titlePreferenceFromAniList: (language) => language?.startsWith("NATIVE") ? "native" : language?.startsWith("ROMAJI") ? "romaji" : "english",
     },
     "./secure-storage": {
       isSealed: (raw) => raw.startsWith("za1:"),

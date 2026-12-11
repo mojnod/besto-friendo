@@ -12,7 +12,7 @@ import {
 } from "./anilist/library";
 import { fuzzyToIso, isoToFuzzy, mediaToAnime } from "./anilist/media";
 import { cachedMedia, rememberMedia } from "./anilist/media-cache";
-import { gql, type GqlOptions } from "./anilist/client";
+import { gql, onAniListForget, type GqlOptions } from "./anilist/client";
 import { readLocal, updateLocal } from "./local-store";
 import { createKeyedCache } from "./keyed-cache";
 
@@ -262,6 +262,8 @@ export function forgetQuickLogLibraries() {
   libraryRevisions.clear();
   memoryOnlyLibraries.clear();
 }
+
+if (typeof onAniListForget === "function") onAniListForget(forgetQuickLogLibraries);
 
 const libraryLoadedAt = new Map<string, number>();
 export const LIBRARY_FRESH_MS = 20 * 60_000;

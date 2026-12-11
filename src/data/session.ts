@@ -3,7 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
-import { configureAniListAuth, gql, type GqlOptions } from "./anilist/client";
+import { configureAniListAuth, forgetAniListResponses, gql, type GqlOptions } from "./anilist/client";
+import { setTitlePreference, titlePreferenceFromAniList } from "./anilist/media";
 import * as notificationBadge from "./notification-badge";
 import { isSealed, openValue, sealValue } from "./secure-storage";
 
@@ -30,6 +31,23 @@ const BESTO_ANILIST_CLIENT_ID = "59203";
 export const ANILIST_CLIENT_ID = process.env.EXPO_PUBLIC_ANILIST_CLIENT_ID?.trim() || BESTO_ANILIST_CLIENT_ID;
 export const isAuthConfigured = ANILIST_CLIENT_ID.length > 0;
 const SESSION_KEY = "besto.session.v1";
+const TITLE_PREFERENCE_KEY = "besto.title-preference.v1";
+
+async function syncTitlePreference(language: TitleLanguage | null | undefined, invalidateOnChange = true) {
+  const next = titlePreferenceFromAniList(language);
+  setTitlePreference(next);
+  if (!canUseClientStorage) return;
+  try {
+    const stored = await AsyncStorage.getItem(TITLE_PREFERENCE_KEY);
+    const previous = stored === "native" || stored === "romaji" || stored === "english" ? stored : "english";
+    if (previous !== next) {
+      if (invalidateOnChange) forgetAniListResponses();
+      await AsyncStorage.setItem(TITLE_PREFERENCE_KEY, next);
+    }
+  } catch {
+    // Keep the in-memory preference even if storage is unavailable.
+  }
+}
 
 export type ScoreFormat = "POINT_100" | "POINT_10_DECIMAL" | "POINT_10" | "POINT_5" | "POINT_3";
 export type TitleLanguage = "ROMAJI" | "ENGLISH" | "NATIVE" | "ROMAJI_STYLISED" | "ENGLISH_STYLISED" | "NATIVE_STYLISED";
@@ -156,8 +174,9 @@ async function restore(): Promise<Session | null> {
 
 /** The signed-in member, read from the phone once per launch. */
 export function loadSession(): Promise<Session | null> {
-  loaded ??= restore().then((session) => {
+  loaded ??= restore().then(async (session) => {
     current = session;
+    await syncTitlePreference(session?.viewer.titleLanguage, Boolean(session));
     // Pick up name, avatar or score-format changes made on anilist.co, without holding up the launch.
     const age = Date.now() - (session?.viewerSyncedAt ?? 0);
     if (session && (age < 0 || age >= VIEWER_FRESH_MS)) void refreshViewer("background").catch(() => undefined);
@@ -179,6 +198,7 @@ export async function refreshViewer(priority?: GqlOptions["priority"]): Promise<
   if (!data.Viewer || !current || current.access_token !== token) return current?.viewer ?? null;
   const unread = data.Viewer.unreadNotificationCount ?? 0;
   current = sessionFor(token, current.expires_at, viewerFromRow(data.Viewer));
+  await syncTitlePreference(current.viewer.titleLanguage, true);
   await persist(current);
   if (!current || current.access_token !== token) return current?.viewer ?? null;
   notificationBadge?.setUnreadNotificationCount?.(unread);
@@ -248,6 +268,7 @@ export async function completeSignIn(url: string, options?: { fromCallback?: boo
     const nextSession = sessionFor(parsed.token, expiresAt, viewerFromRow(viewer));
     current = nextSession;
     loaded = Promise.resolve(nextSession);
+    await syncTitlePreference(nextSession.viewer.titleLanguage, true);
     await persist(nextSession);
     if (current !== nextSession) return false;
     notificationBadge?.setUnreadNotificationCount?.(unread);
@@ -274,6 +295,7 @@ export async function signOut(): Promise<void> {
   if (!current) return;
   current = null;
   loaded = Promise.resolve(null);
+  setTitlePreference("english");
   await persist(null).catch(() => undefined);
   emit("SIGNED_OUT");
 }

@@ -32,6 +32,7 @@ function setup(library, overrides = {}, readRewatches = async () => new Set()) {
     "../data/profile-library": data, "../data/profile-stats": stats,
     "../data/rating-buckets": loadModule("src/data/rating-buckets.ts"),
     "../data/library-rewatches": { loadRewatchingTitles: readRewatches },
+    "../data/use-page-preference": { usePagePreference: (key) => react.useState(key === "profileLibrarySort" ? "Recently updated" : "all") },
     "../design/rating-grid-window": loadModule("src/design/rating-grid-window.ts"),
     "../design/ui": { Icon: "Icon", useUI: () => ({ c: { accent: "gold", muted: "grey", text: "white" }, s: {} }) },
     "./cover-image": { CoverImage: "CoverImage" }, "./sheet-modal": { SheetModal: "SheetModal" },

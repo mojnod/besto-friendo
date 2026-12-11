@@ -54,6 +54,14 @@ export type MediaRow = {
 
 export type TitlePreference = "english" | "romaji" | "native";
 let titlePreference: TitlePreference = "english";
+/** Maps an AniList UserOptions.titleLanguage enum value to the app's title preference. */
+export function titlePreferenceFromAniList(language: string | null | undefined): TitlePreference {
+  const normalized = language?.toUpperCase();
+  if (normalized?.startsWith("NATIVE")) return "native";
+  if (normalized?.startsWith("ROMAJI")) return "romaji";
+  return "english";
+}
+export function getTitlePreference(): TitlePreference { return titlePreference; }
 /** Follows the member's AniList title language (set from the session). */
 export function setTitlePreference(preference: TitlePreference) { titlePreference = preference; }
 

@@ -1,6 +1,6 @@
 import { type Anime } from "../anime";
 import { createKeyedCache } from "../keyed-cache";
-import { gql } from "./client";
+import { gql, onAniListForget } from "./client";
 import { MEDIA_TASTE, mediaToAnime, type MediaRow } from "./media";
 
 /**
@@ -177,3 +177,5 @@ export function forgetMediaCache() {
   waiters.clear();
   pending.clear();
 }
+
+if (typeof onAniListForget === "function") onAniListForget(forgetMediaCache);

@@ -126,35 +126,41 @@ function typeFilter(filter: FeedFilter): Record<string, unknown> {
   return {};
 }
 
-type ActivityPage = { Page: { pageInfo: { hasNextPage: boolean }; activities: ActivityRow[] } };
+type ActivityPage = { Page: { pageInfo?: { hasNextPage?: boolean | null } | null; activities?: ActivityRow[] | null } | null };
 
-function toPage(data: ActivityPage, page: number): FeedPage {
-  return { posts: data.Page.activities.flatMap((row) => mapActivity(row) ?? []), hasMore: data.Page.pageInfo.hasNextPage, page };
+function toPage(data: ActivityPage, page: number, excludeUserId?: string | null): FeedPage {
+  if (!data?.Page) throw new Error("AniList returned an empty activity page. Please try again.");
+  const posts = (data.Page.activities ?? []).flatMap((row) => mapActivity(row) ?? []);
+  return {
+    posts: excludeUserId ? posts.filter((post) => post.user.id !== excludeUserId) : posts,
+    hasMore: Boolean(data.Page.pageInfo?.hasNextPage),
+    page,
+  };
 }
 
 /**
  * The Following or Global feed, newest first. Global follows AniList's own default: text posts, and list posts
  * people replied to, so the feed is not a wall of "watched episode 7". AniList counts your own activity as part of
- * Following, so pass `viewerId` to leave it out: Following is for the people you follow, and You already shows yours.
+ * Following, so pass `viewerId` to leave it out client-side (avoiding AniList's slow `isFollowing` + `userId_not`
+ * query path): Following is for the people you follow, and You already shows yours.
  */
 export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, viewerId?: string | null, priority?: GqlOptions["priority"]): Promise<FeedPage> {
   const variables = {
     page, perPage: PAGE_SIZE,
     isFollowing: scope === "following" ? true : undefined,
-    userIdNot: scope === "following" && viewerId ? Number(viewerId) : undefined,
     hasRepliesOrTypeText: scope === "global" && filter === "all" ? true : undefined,
     ...typeFilter(filter),
   };
   const data = await gql<ActivityPage>(
-    `query ($page: Int, $perPage: Int, $isFollowing: Boolean, $userIdNot: Int, $hasRepliesOrTypeText: Boolean, $type: ActivityType, $type_in: [ActivityType]) {
+    `query ($page: Int, $perPage: Int, $isFollowing: Boolean, $hasRepliesOrTypeText: Boolean, $type: ActivityType, $type_in: [ActivityType]) {
       Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage }
-        activities(isFollowing: $isFollowing, userId_not: $userIdNot, hasRepliesOrTypeText: $hasRepliesOrTypeText, type: $type, type_in: $type_in, sort: [ID_DESC]) { ${ACTIVITY} }
+        activities(isFollowing: $isFollowing, hasRepliesOrTypeText: $hasRepliesOrTypeText, type: $type, type_in: $type_in, sort: [ID_DESC]) { ${ACTIVITY} }
       }
     }`,
     variables,
     { signal, priority, cacheTags: ["activity"] },
   );
-  return toPage(data, page);
+  return toPage(data, page, scope === "following" ? viewerId : null);
 }
 
 /** One member's own activity (their posts and list updates), newest first. */
