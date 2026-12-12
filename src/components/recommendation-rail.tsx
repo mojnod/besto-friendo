@@ -137,9 +137,9 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
 }
 
 /** One pick: poster, match, reasons and the three actions. Shared by the Home rail and the Search popup. */
-export function RecommendationCard({ item, disabled = false, savedAnime, onOpen, onAction }: { item: HomeRecommendation; disabled?: boolean; savedAnime?: Anime; onOpen: () => void; onAction: (action: Action) => void }) {
+export function RecommendationCard({ item, popup = false, disabled = false, savedAnime, onOpen, onAction }: { item: HomeRecommendation; popup?: boolean; disabled?: boolean; savedAnime?: Anime; onOpen: () => void; onAction: (action: Action) => void }) {
   const { c, s } = useUI();
-  return <View style={{ width: "100%", padding: 11, borderRadius: 16, ...raised(c), gap: 11 }}>
+  return <View style={{ width: "100%", padding: 11, borderRadius: 16, ...raised(c), ...(popup && { backgroundColor: c.surface }), gap: 11 }}>
     <View style={{ flexDirection: "row", gap: 11, minHeight: 124 }}>
       <Pressable accessibilityRole="link" accessibilityLabel={"Open " + item.anime.title} onPress={onOpen} style={{ width: 86, height: 124 }}>
         <RecommendationPoster anime={item.anime} />
@@ -208,7 +208,7 @@ export function RecommendationPopup({ item, onClose, onResolved, onCommitted, on
     <Pressable accessibilityRole="button" accessibilityLabel="Close recommendation" onPress={onClose} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16, backgroundColor: "#000000A8" }}>
       {/* Taps on the card stay on the card instead of closing the popup. */}
       <Pressable accessible={false} style={{ width: Math.min(420, width - 32), gap: 10 }}>
-        {shown && <RecommendationCard item={shown} disabled={!item} savedAnime={library.find((anime) => anime.id === shown.anime.id)} onOpen={() => leave(() => openTitle(shown.anime.id))} onAction={(action) => void act(action)} />}
+        {shown && <RecommendationCard popup item={shown} disabled={!item} savedAnime={library.find((anime) => anime.id === shown.anime.id)} onOpen={() => leave(() => openTitle(shown.anime.id))} onAction={(action) => void act(action)} />}
       </Pressable>
     </Pressable>
   </Modal>;

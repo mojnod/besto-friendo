@@ -231,14 +231,15 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
     ]);
   });
 
-  async function openScheduleStory(story: AiringStory) {
-    if (story.kind !== "upcoming") {
+  function openScheduleStory(story: AiringStory) {
+    if (!story.episode) return openAnime(story.id);
+    router.push({ pathname: "/episode-chat", params: { animeId: String(story.id), episode: String(story.episode) } });
+    if (story.kind === "aired") {
       const nextSeen = new Set(seenEpisodeKeys);
       nextSeen.add(story.key);
       setSeenEpisodeKeys(nextSeen);
-      if (viewerId) await AsyncStorage.setItem(`besto:airing-seen:${viewerId}`, JSON.stringify([...nextSeen])).catch(() => undefined);
+      if (viewerId) void AsyncStorage.setItem(`besto:airing-seen:${viewerId}`, JSON.stringify([...nextSeen])).catch(() => undefined);
     }
-    openAnime(story.id);
   }
 
   // Data read again here only replaces what is shown when it changed (keepIfSameJson): a refresh that brought back the
@@ -339,7 +340,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
             const progress = upcoming ? countdownProgress(story.nextAt, now) : 0;
             const highlighted = !upcoming && !story.seen;
             const label = upcoming ? airingCountdown(story.nextAt, now) : `EP ${story.episode}`;
-            return <Pressable key={story.key} accessibilityRole="link" accessibilityHint="Opens the show" accessibilityLabel={`${story.title}, ${upcoming ? `airs in ${label}` : label}${highlighted ? ", new" : story.seen ? ", opened" : ""}`} onPress={() => void openScheduleStory(story)} style={({ pressed }) => ({ width: 82, alignItems: "center", gap: 4, opacity: pressed ? 0.65 : story.seen ? 0.45 : 1 })}>
+            return <Pressable key={story.key} accessibilityRole="link" accessibilityHint={story.episode ? `Opens episode ${story.episode} discussion` : "Opens the show"} accessibilityLabel={`${story.title}, ${upcoming ? `airs in ${label}` : label}${highlighted ? ", new" : story.seen ? ", opened" : ""}`} onPress={() => openScheduleStory(story)} style={({ pressed }) => ({ width: 82, alignItems: "center", gap: 4, opacity: pressed ? 0.65 : story.seen ? 0.45 : 1 })}>
               <View style={{ width: 74, height: 74, borderRadius: 37, borderWidth: upcoming ? 0 : 2, borderColor: highlighted ? c.accent : c.border, alignItems: "center", justifyContent: "center" }}>
                 {upcoming && <Image source={{ uri: countdownArcSource(progress, c.accent, c.border) }} accessible={false} transition={0} contentFit="contain" style={{ position: "absolute", left: 0, top: 0, width: 74, height: 74 }} />}
                 <FadeImage source={story.cover ? { uri: story.cover } : undefined} contentFit="cover" accessibilityLabel={`${story.title} poster`} style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: c.surface }} />
