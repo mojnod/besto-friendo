@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import type { Anime, MediaKind } from "../data/anime";
 import { kindOf, wordsFor } from "../data/media-words";
 import { KindSwitch } from "./kind-switch";
-import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, PROFILE_LIBRARY_SORTS, type ProfileLibraryFilter, type ProfileLibrarySectionKey, type ProfileLibrarySort } from "../data/profile-library";
+import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, PROFILE_LIBRARY_SORTS, type ProfileLibrarySectionKey } from "../data/profile-library";
 import { formatBucketScore } from "../data/rating-buckets";
 import { loadRewatchingTitles } from "../data/library-rewatches";
 import { usePagePreference } from "../data/use-page-preference";

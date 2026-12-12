@@ -12,10 +12,9 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import Octicons from "@expo/vector-icons/Octicons";
 import { Image } from "expo-image";
-import { ICON_ASSETS, ICON_GLYPHS, ICON_ROTATIONS, isAssetIcon, isBrandIcon, type IconName } from "./icon-map";
+import { ICON_ASSETS, ICON_GLYPHS, ICON_ROTATIONS, isAssetIcon, type IconName } from "./icon-map";
 import { router, type Href } from "expo-router";
 import { useTheme, type ThemeColors } from "./theme";
 import { type Anime } from "../data/anime";
@@ -38,7 +37,6 @@ export function Icon({
 }) {
   const { c } = useUI();
   const tint = color ?? c.icon ?? c.text;
-  if (isBrandIcon(name)) return <Ionicons name={name} size={size} color={tint} style={style} />;
   if (isAssetIcon(name)) return <View pointerEvents="none" style={[{ width: size, height: size }, style as StyleProp<ViewStyle>]}>
     <Image source={ICON_ASSETS[name]} accessible={false} contentFit="contain" transition={0} style={{ width: size, height: size, tintColor: tint }} />
   </View>;

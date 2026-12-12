@@ -72,9 +72,9 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
               <Text style={{ fontWeight: "800" }}>{post.media.title}</Text>
             </Text>
           </Pressable>
-          : <AniListText source={post.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
+          : <AniListText source={post.text} visible={visible} fixedImages={!detail} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
         {/* The author's own first reply reads as part of the post, under what it comments on. */}
-        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
+        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} visible={visible} fixedImages={!detail} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
       </Pressable>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 36 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}`} disabled={!open} onPress={open} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 32 }}>

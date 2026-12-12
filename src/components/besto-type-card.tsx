@@ -1,6 +1,7 @@
+import { lift, StaticWash } from "../design/besto-wash";
 import { heavy } from "../design/fonts";
 import { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
@@ -73,31 +74,6 @@ export function TraitChips({ traits }: { traits: TraitResult[] }) {
   </View>;
 }
 
-const WASH_BAND = require("../../assets/wash/band.png");
-const WASH_BAND_2 = require("../../assets/wash/band-2.png");
-const WASH_CORE = require("../../assets/wash/core.png");
-
-/** `hex` moved `amount` of the way to white. */
-function lift(hex: string, amount: number) {
-  const n = parseInt(hex.slice(1, 7), 16);
-  const ch = (shift: number) => Math.round(((n >> shift) & 255) + (255 - ((n >> shift) & 255)) * amount).toString(16).padStart(2, "0");
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
-}
-
-/**
- * A sweep of grainy light behind the card's content (scripts/type-wash.py draws it), shifting from the strongest
- * archetype's family colour at the top into the second's as it comes down. Cropped to cover the card from its
- * right-hand edge, where the light runs, away from the text.
- */
-function TypeWash({ color, second }: { color: string; second: string }) {
-  const layer = { position: "absolute" as const, top: 0, bottom: 0, left: 0, right: 0 };
-  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
-    <Image source={WASH_BAND_2} contentFit="cover" contentPosition="right center" tintColor={second} transition={0} style={[layer, { opacity: 0.5 }]} />
-    <Image source={WASH_BAND} contentFit="cover" contentPosition="right center" tintColor={color} transition={0} style={[layer, { opacity: 0.5 }]} />
-    <Image source={WASH_CORE} contentFit="cover" contentPosition="right center" tintColor={lift(color, 0.75)} transition={0} style={[layer, { opacity: 0.22 }]} />
-  </View>;
-}
-
 /** A member's Besto Type as a card: their name on the left, their own radar shape on the right, and their three
  *  strongest pulls as figures. The radar is the one thing on the card nobody else's looks like. `compact` is Home's
  *  version: no blurb and a smaller radar, so it does not take over the page. */
@@ -116,7 +92,7 @@ export function BestoTypeCard({ profile, onPress, title, compact = false }: { pr
     <Text numberOfLines={1} style={[s.small, { fontSize: compact ? 11 : 12, lineHeight: compact ? 14 : 16, color: c.text }]}>{archetype.short}</Text>
   </View>);
   return <Pressable accessibilityRole={onPress ? "button" : undefined} disabled={!onPress} onPress={onPress} style={({ pressed }) => [raised(c), { borderRadius: 20, overflow: "hidden", opacity: pressed ? 0.8 : 1 }]}>
-    <TypeWash color={color} second={familyColor(type.secondary)} />
+    <StaticWash shape="wide" first={color} second={familyColor(type.secondary)} />
     {compact
       // The radar sits against the right edge and the text keeps clear of it, except the scores row, which may run
       // under the radar's empty bottom-left corner so three names fit without squeezing.

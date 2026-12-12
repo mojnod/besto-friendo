@@ -180,7 +180,7 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
   }, [userId]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- loads page 1 on open, refresh, and date-range change.
-  useEffect(() => { void load(1, dateFilter); }, [load, refreshKey, dateKey]);
+  useEffect(() => { void load(1, dateFilter); }, [load, refreshKey, dateFilter]);
 
   const filtered = useMemo(() => entries.filter((entry) =>
     (mediaFilter === "all" || kindOf(entry.media) === mediaFilter) &&

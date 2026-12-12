@@ -269,7 +269,7 @@ export default function QuickLog() {
       { text: "Keep editing", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => dismissDrawer(() => navigation.dispatch(event.data.action)) },
     ]);
-  }), [navigation, changed, saving, dismissDrawer]);
+  }), [navigation, changed, saving, dismissDrawer, manga]);
   const requestClose = useCallback(() => {
     if (saving) return;
     dismissPickerKeyboard();
@@ -279,7 +279,7 @@ export default function QuickLog() {
       { text: "Keep editing", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: close },
     ]);
-  }, [changed, dismissDrawer, dismissPickerKeyboard, navigation, saving]);
+  }, [changed, dismissDrawer, dismissPickerKeyboard, navigation, saving, manga]);
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== "android") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -436,8 +436,12 @@ export default function QuickLog() {
   }
 
   function confirmCancelRewatch() {
-    if (saving || loading || !originalWatch || originalWatch.sequence < 2) return;
-    showDialog(manga ? "Cancel this reread?" : "Cancel this rewatch?", `${manga ? "This removes the current reread and its chapter logs, and restores your previous read's dates and progress." : "This removes the current rewatch and its episode logs, and restores your previous watch's dates and progress."} Your rating is kept.${changed ? " Unsaved Quick Log edits will be discarded." : ""}`, [
+    if (saving || loading || !originalWatch?.repeating) return;
+    const hasPrevious = watchSessions.some((session) => session.sequence === originalWatch.sequence - 1);
+    const restore = hasPrevious
+      ? "The previous dates and progress saved on this device will be restored."
+      : "This title will be marked completed. Previous dates and exact progress are unavailable on this device.";
+    showDialog(manga ? "Cancel this reread?" : "Cancel this rewatch?", restore + " Your rating is kept." + (changed ? " Unsaved Quick Log edits will be discarded." : ""), [
       { text: manga ? "Keep reread" : "Keep rewatch", style: "cancel" },
       { text: manga ? "Cancel reread" : "Cancel rewatch", style: "destructive", onPress: () => void cancelRewatch() },
     ]);
@@ -454,13 +458,13 @@ export default function QuickLog() {
       setWatchSessions(result.sessions); setSelectedWatchId(null); setPastDateDrafts({});
       setReview(originalReview);
       updateQuickLog(selected.id, { status: previewStatus(result.entry.status), watched: result.entry.episodes, score: result.entry.score, favorite: result.entry.favorite, following: result.entry.following });
-      showNotice(manga ? "Reread cancelled. Your previous read is restored." : "Rewatch cancelled. Your previous watch is restored.");
+      showNotice(manga ? "Reread cancelled." : "Rewatch cancelled.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not cancel the rewatch.");
       // Reload after an uncertain acknowledgement; never offer to cancel a different watch on retry.
       try {
         const { entry, watch, sessions } = await loadQuickLogEditor(userId, selected.id, { cacheMs: 0 });
-        if (!sessions.some((item) => item.id === current.id)) {
+        if (!watch.repeating || watch.sequence !== current.sequence) {
           setOriginal(entry); setDraft(entry); setEpisodeInput(String(entry.episodes));
           setOriginalWatch(watch); setStartDate(watch.startDate); setEndDate(watch.endDate);
           setSelectedWatchId(null); setPastDateDrafts({}); setReview(originalReview);
@@ -503,12 +507,12 @@ export default function QuickLog() {
                 {selected.episodes > 0 && <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}><ProgressBar value={draft.episodes / selected.episodes} height={2} color={c.accent} track="transparent" /></View>}
               </View>
             </View>
-            {originalWatch && <WatchSessionSelector sessions={watchSessions} currentSequence={originalWatch.sequence} selectedId={selectedPastWatch?.id ?? null} onSelect={setSelectedWatchId} disabled={saving} />}
+            {originalWatch && <WatchSessionSelector sessions={watchSessions} manga={manga} currentSequence={originalWatch.sequence} selectedId={selectedPastWatch?.id ?? null} onSelect={setSelectedWatchId} disabled={saving} />}
             <View style={styles.episodeRow}>
               <Text style={[s.meta, { width: 55 }]}>DATES</Text>
               <View style={{ flex: 1 }}><WatchDates key={selectedPastWatch?.id ?? "current"} compact startDate={selectedDates.startDate} endDate={selectedDates.endDate} onStartChange={(value) => changeWatchDate("startDate", value)} onEndChange={(value) => changeWatchDate("endDate", value)} error={dateError} disabled={saving} /></View>
             </View>
-            {!selectedPastWatch && originalWatch && originalWatch.sequence > 1 && <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Cancel reread" : "Cancel rewatch"} accessibilityState={{ disabled: saving }} disabled={saving} onPress={confirmCancelRewatch} style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: saving || pressed ? 0.6 : 1 })}><Icon name="close-circle-outline" size={18} color={c.muted} /><Text style={s.small}>{manga ? "Cancel this reread" : "Cancel this rewatch"}</Text></Pressable>}
+            {!selectedPastWatch && originalWatch?.repeating && <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Cancel reread" : "Cancel rewatch"} accessibilityState={{ disabled: saving }} disabled={saving} onPress={confirmCancelRewatch} style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: saving || pressed ? 0.6 : 1 })}><Icon name="close-circle-outline" size={18} color={c.muted} /><Text style={s.small}>{manga ? "Cancel this reread" : "Cancel this rewatch"}</Text></Pressable>}
             <View style={{ gap: 5 }}>
               <View style={styles.episodeRow}>
                 <Text style={[s.meta, { width: 55 }]}>RATING</Text>

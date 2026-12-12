@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Pressable, Text, View, type FlatList, type ViewToken } from "react-native";
 import Reanimated from "react-native-reanimated";
@@ -28,8 +28,8 @@ const FILTER_LABELS: Record<FeedFilter, string> = { all: "Everything", text: "Po
 const FILTERS = Object.keys(FILTER_LABELS) as FeedFilter[];
 const FEED_BOTTOM_CLEARANCE = 124;
 
-type FeedState = { posts: FeedPost[]; page: number; hasMore: boolean; loaded: boolean; loading: boolean; loadingMore: boolean; error: string; appendError: string };
-const emptyFeed: FeedState = { posts: [], page: 0, hasMore: true, loaded: false, loading: false, loadingMore: false, error: "", appendError: "" };
+type FeedState = { posts: FeedPost[]; page: number; hasMore: boolean; loaded: boolean; loading: boolean; loadingMore: boolean; refreshing: boolean; error: string; appendError: string };
+const emptyFeed: FeedState = { posts: [], page: 0, hasMore: true, loaded: false, loading: false, loadingMore: false, refreshing: false, error: "", appendError: "" };
 const initialFeeds = (): Record<FeedTab, FeedState> => ({ Following: { ...emptyFeed }, Global: { ...emptyFeed }, You: { ...emptyFeed } });
 
 type VisibilityStore = {
@@ -103,34 +103,33 @@ export default function Community() {
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [feeds, setFeeds] = useState(initialFeeds);
   const held = useRef(feeds);
-  held.current = feeds;
+  useLayoutEffect(() => { held.current = feeds; }, [feeds]);
   const stale = useRef(new Set<FeedTab>());
   const requests = useRef<Partial<Record<FeedTab, AbortController>>>({});
-  const [refreshing, setRefreshing] = useState<FeedTab | null>(null);
   const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [focused, setFocused] = useState(false);
   const scrollRefs = useRef(new Map<FeedTab, FlatList<FeedPost>>());
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 10, minimumViewTime: 60 }).current;
-  const visibility = useRef<VisibilityStore | null>(null);
-  visibility.current ??= createVisibilityStore();
-  const viewabilityHandlers = useRef<Partial<Record<FeedTab, (info: { viewableItems: ViewToken[] }) => void>>>({});
-  const getViewabilityHandler = (which: FeedTab) => {
-    if (!viewabilityHandlers.current[which]) {
-      viewabilityHandlers.current[which] = ({ viewableItems }) => {
-        const next = new Set<string>();
-        for (const token of viewableItems) {
-          if (token.isViewable && token.key) next.add(token.key);
-        }
-        visibility.current!.update(which, next);
-      };
+  const [viewabilityConfig] = useState({ itemVisiblePercentThreshold: 10, minimumViewTime: 60 });
+  const [visibility] = useState(createVisibilityStore);
+  const [viewabilityHandlers] = useState(() => new Map(tabs.map((which) => [which, ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const next = new Set<string>();
+    for (const token of viewableItems) {
+      if (token.isViewable && token.key) next.add(token.key);
     }
-    return viewabilityHandlers.current[which]!;
-  };
+    visibility.update(which, next);
+  }] as const)));
   const offsets = useRef<Record<FeedTab, number>>({ Following: 0, Global: 0, You: 0 });
   const chrome = useScrollChromeActions();
   const blockedVersion = useBlockedUsers();
 
+  const restart = useCallback(() => {
+    for (const request of Object.values(requests.current)) request?.abort();
+    requests.current = {};
+    const empty = initialFeeds();
+    held.current = empty;
+    setFeeds(empty);
+  }, []);
   const viewerRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const { subscription } = auth.onAuthStateChange((_event, session) => {
@@ -138,18 +137,21 @@ export default function Community() {
       if (viewerRef.current === next) return;
       viewerRef.current = next;
       // Another member's feeds (and their likes) must not stay on screen.
-      setFeeds(initialFeeds());
+      restart();
       setViewerId(next);
     }).data;
-    return () => subscription.unsubscribe();
-  }, []);
+    return () => {
+      subscription.unsubscribe();
+      for (const request of Object.values(requests.current)) request?.abort();
+    };
+  }, [restart]);
 
   useEffect(() => subscribeFeedsInvalidated(() => { for (const value of tabs) stale.current.add(value); }), []);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
     setNow(Date.now());
-    if (offsets.current[tab] <= 1 && chrome?.progress) chrome.progress.value = 0;
+    if (offsets.current[tab] <= 1 && chrome?.progress) chrome.progress.set(0);
     return () => setFocused(false);
   }, [tab, chrome]));
 
@@ -170,38 +172,40 @@ export default function Community() {
 
   const load = useCallback(async (which: FeedTab, page: number, mode: "open" | "refresh" | "more" = "open") => {
     if (which !== "Global" && !viewerId) { patch(which, { loaded: true, loading: false, hasMore: false }); return; }
+    if (mode !== "refresh" && requests.current[which]) return;
     requests.current[which]?.abort();
     const controller = new AbortController();
     requests.current[which] = controller;
     if (mode === "more") patch(which, { loadingMore: true, appendError: "" });
-    else patch(which, { loading: true, error: "" });
+    else patch(which, { loading: true, loadingMore: false, refreshing: mode === "refresh", error: "" });
     try {
       const result = forum
-        ? await fetchForumFeed(which === "Global" ? "global" : which === "Following" ? "subscribed" : "user", { userId: viewerId, categoryId: category, page, signal: controller.signal })
-        : which === "You" ? await fetchUserFeed(viewerId!, filter, page, controller.signal) : await fetchFeed(which === "Global" ? "global" : "following", filter, page, controller.signal, viewerId);
+        ? await fetchForumFeed(which === "Global" ? "global" : which === "Following" ? "subscribed" : "user", { userId: viewerId, categoryId: category, page, signal: controller.signal, force: mode === "refresh" })
+        : which === "You" ? await fetchUserFeed(viewerId!, filter, page, controller.signal, mode === "refresh") : await fetchFeed(which === "Global" ? "global" : "following", filter, page, controller.signal, viewerId, undefined, mode === "refresh");
       if (controller.signal.aborted) return;
       if (page === 1) writeFeed(viewerId, which, feedKey, result);
       stale.current.delete(which);
       patch(which, (state) => ({
         posts: page === 1 ? result.posts : [...state.posts, ...result.posts.filter((post) => !state.posts.some((known) => known.id === post.id))],
-        page, hasMore: result.hasMore, loaded: true, loading: false, loadingMore: false, error: "", appendError: "",
+        page, hasMore: result.hasMore, loaded: true, loading: false, loadingMore: false, refreshing: false, error: "", appendError: "",
       }));
     } catch (cause) {
       if (controller.signal.aborted) return;
       const message = messageOf(cause, "Could not load posts from AniList.");
-      patch(which, mode === "more" ? { loadingMore: false, appendError: message } : { loading: false, loaded: true, error: message });
+      patch(which, mode === "more" ? { loadingMore: false, appendError: message } : { loading: false, refreshing: false, loaded: true, error: message });
     } finally {
       if (requests.current[which] === controller) delete requests.current[which];
-      if (mode === "refresh") setRefreshing(null);
     }
   }, [viewerId, filter, forum, category, feedKey, patch]);
 
   // Open a feed from its saved first page, then refresh it if that copy is old.
-  const open = useCallback(async (which: FeedTab) => {
+  const open = useCallback(async (which: FeedTab, signal: AbortSignal) => {
     const state = held.current[which];
     if (state.loaded && !stale.current.has(which)) return;
     if (!state.posts.length) {
+      const pending = requests.current;
       const saved = await readCachedFeed(viewerId, which, feedKey);
+      if (signal.aborted || pending !== requests.current || requests.current[which] || held.current[which] !== state) return;
       if (saved && !held.current[which].posts.length) {
         patch(which, { posts: saved.posts, page: 1, hasMore: saved.hasMore, loaded: true });
         if (feedFresh(saved) && !stale.current.has(which)) return;
@@ -210,20 +214,20 @@ export default function Community() {
     void load(which, 1);
   }, [viewerId, feedKey, patch, load]);
 
-  useEffect(() => { if (focused) void open(tab); }, [focused, tab, open]);
-
   // A new filter or forum category starts every feed again (including when the saved filter finishes loading from disk).
-  const restart = useCallback(() => {
-    for (const request of Object.values(requests.current)) request?.abort();
-    requests.current = {};
-    setFeeds(initialFeeds());
-  }, []);
   const lastFeedKey = useRef(feedKey);
   useEffect(() => {
     if (lastFeedKey.current === feedKey) return;
     lastFeedKey.current = feedKey;
     restart();
   }, [feedKey, restart]);
+  useEffect(() => {
+    if (!focused) return;
+    const controller = new AbortController();
+    void open(tab, controller.signal);
+    return () => controller.abort();
+  }, [focused, tab, open]);
+
   const changeFilter = (next: FeedFilter) => {
     if (next === filter) return;
     lastFeedKey.current = next === "forum" ? `forum:${category ?? "all"}` : next;
@@ -293,16 +297,16 @@ export default function Community() {
     const state = feeds[which];
     const posts = visible[which];
     const showSkeleton = !state.error && !posts.length && (!state.loaded || state.loading);
-    return <PullToRefresh refreshing={refreshing === which} onRefresh={() => { setRefreshing(which); void load(which, 1, "refresh"); }} indicatorTop={top} enabled={which === tab && !needsAccount(which)}>
+    return <PullToRefresh refreshing={state.refreshing} onRefresh={() => void load(which, 1, "refresh")} indicatorTop={top} enabled={which === tab && !needsAccount(which)}>
       <Reanimated.FlatList
         ref={(instance) => { if (instance) scrollRefs.current.set(which, instance as unknown as FlatList<FeedPost>); else scrollRefs.current.delete(which); }}
         data={posts}
         keyExtractor={(post) => post.key}
         renderItem={({ item }) => (
-          <FeedPostItem post={item} which={which} active={focused && which === tab} now={now} onLike={like} onMenu={setMenuPost} visibility={visibility.current!} />
+          <FeedPostItem post={item} which={which} active={focused && which === tab} now={now} onLike={like} onMenu={setMenuPost} visibility={visibility} />
         )}
         viewabilityConfig={viewabilityConfig}
-        onViewableItemsChanged={getViewabilityHandler(which)}
+        onViewableItemsChanged={viewabilityHandlers.get(which)}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
         initialNumToRender={5}
@@ -318,7 +322,7 @@ export default function Community() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top + 10 }}
         ListHeaderComponent={<View style={{ gap: 10, paddingBottom: 4 }}>
           {viewerId && which !== "Global" && !forum && <PostComposer placeholder="What are you watching or reading?" onSubmit={publish} />}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <FilterMenu label="Show" icon="funnel-outline" values={FILTERS} value={filter} display={(value) => FILTER_LABELS[value as FeedFilter]} onChange={(value) => changeFilter(value as FeedFilter)} />
             {forum && <FilterMenu label="Category" values={FORUM_CATEGORIES.map((item) => item.name)} value={FORUM_CATEGORIES.find((item) => item.id === category)?.name ?? "All Categories"} onChange={(value) => changeCategory(FORUM_CATEGORIES.find((item) => item.name === value)?.id ?? null)} />}
             <View style={{ flex: 1 }} />

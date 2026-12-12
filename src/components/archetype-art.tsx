@@ -69,13 +69,13 @@ export function ArchetypePair({ primary, secondary, width, onReady, style }: { p
   const backHeight = Math.round(height * STATURE[secondary] / tallest);
   const loaded = useRef(new Set<string>());
   useEffect(() => { loaded.current = new Set(); }, [primary, secondary]);
-  const mark = (which: string) => () => {
+  const mark = (which: string) => {
     loaded.current.add(which);
     if (loaded.current.size === 2) onReady?.();
   };
   return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width, height }, style]}>
-    <ArchetypeArt id={secondary} height={backHeight} onReady={mark(`b:${secondary}`)} style={{ position: "absolute", left: 0, top: height - backHeight, opacity: 0.8 }} />
-    <ArchetypeArt id={primary} height={frontHeight} onReady={mark(`f:${primary}`)} style={{ position: "absolute", right: 0, top: height - frontHeight }} />
+    <ArchetypeArt id={secondary} height={backHeight} onReady={() => mark(`b:${secondary}`)} style={{ position: "absolute", left: 0, top: height - backHeight, opacity: 0.8 }} />
+    <ArchetypeArt id={primary} height={frontHeight} onReady={() => mark(`f:${primary}`)} style={{ position: "absolute", right: 0, top: height - frontHeight }} />
   </View>;
 }
 

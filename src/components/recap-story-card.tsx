@@ -1,3 +1,4 @@
+import { lift, StaticWash } from "../design/besto-wash";
 import { useEffect, useState, type Ref } from "react";
 import { Text, View, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
@@ -18,29 +19,9 @@ const INK = "#0B0B0D";
 const WHITE = "#FFFFFF";
 const MUTED = "#B4B7BF";
 const FALLBACK = ["#E5343F", "#4B5D73"] as const;
-const WASH = {
-  story: [require("../../assets/recap-wash/band-2-story.png"), require("../../assets/recap-wash/band-story.png"), require("../../assets/recap-wash/core-story.png")],
-  square: [require("../../assets/recap-wash/band-2-square.png"), require("../../assets/recap-wash/band-square.png"), require("../../assets/recap-wash/core-square.png")],
-};
 // Headlines and figures in the display face (design/fonts), tight, so the numbers read as the poster. The face carries
 // its own weight; a fontWeight on top would make Android fake a bolder one.
 const DISPLAY = { fontFamily: DISPLAY_FONT, letterSpacing: -0.6 };
-
-/** `hex` moved `amount` of the way to white. */
-function lift(hex: string, amount: number) {
-  const n = parseInt(hex.slice(1, 7), 16);
-  const ch = (shift: number) => Math.round(((n >> shift) & 255) + (255 - ((n >> shift) & 255)) * amount).toString(16).padStart(2, "0");
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
-}
-
-/** The light behind a card's content: the second colour's stretch of the arc, the first's, then the bright ridge. */
-function RecapWash({ first, second, format }: { first: string; second: string; format: RecapShareFormat }) {
-  const tints = [second, first, lift(first, 0.75)];
-  const opacity = [0.62, 0.66, 0.3];
-  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", inset: 0 }}>
-    {WASH[format].map((source, index) => <Image key={index} source={source} contentFit="fill" tintColor={tints[index]} transition={0} style={{ position: "absolute", inset: 0, opacity: opacity[index] }} />)}
-  </View>;
-}
 
 /** A fixed print canvas: the preview and the captured image use the same artwork and dimensions. */
 export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED", insights, milestones = [], username, avatarUrl, personaColor, personaSecond, personaName, kind = "summary", format = "story", captureRef, onReady }: {
@@ -122,7 +103,7 @@ export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED"
   ].slice(0, 4);
   return <View ref={captureRef} collapsable={false} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} accessibilityLabel={`${story.period} recap card: ${kind}`}
     style={{ width: "100%", aspectRatio: square ? 1 : 9 / 16, borderRadius: 20, overflow: "hidden", backgroundColor: INK }}>
-    <RecapWash first={first} second={second} format={format} />
+    <StaticWash first={first} second={second} shape={format === "story" ? "tall" : "square"} />
     <View style={[area(20, 20, 295, 24), { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }]}>
       <Wordmark color={c.heroText} size={13 * scale} />
       <Text allowFontScaling={false} style={[text(9, storyAccent), { fontWeight: "800", letterSpacing: 1 }]}>{label}</Text>

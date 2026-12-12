@@ -4,7 +4,6 @@ import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
 import { router } from "expo-router";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Header } from "../../components/header";
 import { MAIN_TAB_BAR_HEIGHT, MainTabBar, destinations } from "../../components/main-tab-bar";
@@ -140,7 +139,6 @@ function TabBar({ state, navigation }: TabBarProps) {
 
 /** Visibility changes update this small overlay, without rebuilding the tab navigator or its pages. */
 function NavigationBar(props: ComponentProps<typeof MainTabBar>) {
-  const { c } = useUI();
   const chrome = useScrollChromeState();
   const progress = chrome?.navigationProgress;
   const hidden = chrome?.navigationHidden;

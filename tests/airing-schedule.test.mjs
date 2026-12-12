@@ -13,14 +13,12 @@ const sandbox = {
     : { db: null },
 };
 vm.runInNewContext(source, sandbox);
-const { buildSchedule, groupByLocalDay, localDayTime, localTime } = sandbox.exports;
+const { buildSchedule, localDayTime, localTime } = sandbox.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 // Local noon today, so the days below do not depend on the machine's time zone.
 const now = new Date(); now.setHours(12, 0, 0, 0);
 const at = (days, hour, minute = 0) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(hour, minute, 0, 0); return d.toISOString(); };
-const row = (id, nextAt, extra = {}) => ({ mal_id: id, title: `Show ${id}`, episodes: 12, next_episode_at: nextAt, ...extra });
-const catalogFor = (ids, extra = {}) => new Map(ids.map((id) => [id, { mal_id: id, episodes_out: 4, ...extra }]));
 
 test("broadcast times localize once, including each side of daylight-saving changes", () => {
   const previous = process.env.TZ;

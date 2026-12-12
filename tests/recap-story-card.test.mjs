@@ -27,6 +27,7 @@ function card(kind, format, props = {}) {
   vm.runInNewContext(compile("src/data/rating-buckets.ts"), { exports: buckets });
   const c = { hero: "#25272F", heroText: "#F4F2EE", heroMuted: "#C3C4CB", heroAccent: "#FFCA4B" };
   const modules = {
+    "../design/besto-wash": { StaticWash: "StaticWash", lift: (color) => color },
     react, "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": { View: "View", Text: "Text" },
     "expo-image": { Image: "Image" }, "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "../design/ui": { useUI: () => ({ c, s: {} }) }, "../design/grain": { Grain: "Grain" }, "../design/aurora": { Aurora: "Aurora" }, "../data/recap-story": story, "../data/chart-colors": colors, "../data/rating-buckets": buckets,
@@ -49,6 +50,7 @@ test("all recap layouts wait for their visible artwork and can share when a cove
   for (const format of ["square", "story"]) for (const kind of ["summary", "favorites", "taste"]) {
     const s = card(kind, format); let tree = s.render();
     assert.equal(s.readiness.at(-1), false);
+    assert.equal(nodes(tree).find(node => node.type === "StaticWash").props.shape, format === "story" ? "tall" : "square");
     tree.props.onLayout({ nativeEvent: { layout: { width: 335 } } });
     const images = nodes(tree).filter((node) => node.type === "Image");
     assert.ok(!images.some((node) => String(node.props.source).includes("shooting-star")), "share card has no star image");

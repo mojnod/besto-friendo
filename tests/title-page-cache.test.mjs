@@ -6,7 +6,6 @@ import ts from "typescript";
 import { memoryDeviceCache } from "./helpers/recommendation-cache.mjs";
 import { loadKeyedCache } from "./helpers/keyed-cache.mjs";
 
-const plain = (value) => JSON.parse(JSON.stringify(value));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const detail = (id, over = {}) => ({ anime: { id, title: `Title ${id}` }, ratings: 10, communityScore: 8, ...over });
 

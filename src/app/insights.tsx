@@ -1,3 +1,4 @@
+import { AniListSignInButton } from "../components/anilist-sign-in-button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { router, Stack, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { Pressable, ScrollView, Share, Text, View } from "react-native";
@@ -283,7 +284,7 @@ export default function Insights() {
       <Stack.Screen options={{ title }} />
       <RecapControls mode={mode} season={season} year={year} onMode={setMode} onSeason={setSeason} onYear={setYear} disabled={shareBusy} />
       {signedIn === null && <LoadingSpinner label="Checking your account" />}
-      {!visiting && signedIn === false && <View style={{ backgroundColor: c.surface, padding: 20, borderRadius: 18, gap: 12 }}><Text style={s.cardTitle}>Sign in for recaps.</Text><Text style={s.body}>Sign in to see your season and year recaps.</Text><Button title="Continue with Google" icon="logo-google" onPress={signIn} /></View>}
+      {!visiting && signedIn === false && <View style={{ backgroundColor: c.surface, padding: 20, borderRadius: 18, gap: 12 }}><Text style={s.cardTitle}>Sign in for recaps.</Text><Text style={s.body}>Sign in to see your season and year recaps.</Text><AniListSignInButton onPress={signIn} /></View>}
       {canViewRecap && loading && <LoadingSpinner label="Gathering your anime history" minHeight={170} />}
       {!!accessError && <Text accessibilityRole="alert" style={s.body}>{accessError}</Text>}
       {!!error && <View accessibilityRole="alert" style={{ backgroundColor: c.surface, padding: 18, borderRadius: 14, gap: 12 }}><Text style={s.body}>{error}</Text>{canViewRecap && <Button title="Try Again" secondary onPress={() => setRevision((value) => value + 1)} />}</View>}

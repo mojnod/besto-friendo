@@ -252,3 +252,17 @@ test("details/summary collapsible sections and right-aligned blocks parse cleanl
   const right = plain(text.parseAniListText('<p align="right">signed</p>'));
   assert.deepEqual(right, [{ kind: "right", parts: [{ kind: "text", text: "signed" }] }]);
 });
+
+test("bio image markup handles relative hosts, CSS size, parentheses and Markdown titles", () => {
+  const html = text.parseAniListText('<img style="width: 50%" src="//i.example/a(1).png?a=1&amp;b=2">');
+  assert.deepEqual(plain(html), [{ kind: "image", url: "https://i.example/a%281%29.png?a=1&b=2", width: null, widthPercent: 50 }]);
+  const markdown = text.parseAniListText('![cover](https://i.example/1.jpg "Cover")');
+  assert.deepEqual(plain(markdown), [{ kind: "image", url: "https://i.example/1.jpg", width: null }]);
+  assert.equal(text.parseAniListText("img(//i.example/2.gif)")[0].url, "https://i.example/2.gif");
+});
+
+test("styled bio spans reuse the supported inline formats", () => {
+  const [part] = text.parseAniListText('<span style="font-weight:700;font-style:italic;text-decoration:underline">Hello</span>');
+  assert.equal(part.text, "Hello");
+  assert.ok(part.bold && part.italic && part.underline);
+});

@@ -4,9 +4,9 @@ The Besto Type card's wash (scripts/type-wash.py) is landscape; cropping it to a
 and cut the arc off. This draws the same kind of light (a broad arc with a sharp lit edge, a long spill and a bright
 ridge, shifting from one colour into another along its length) at the cards' own shapes. The card tints it with the
 member's Besto Type colours at run time (`tintColor`), the strongest family first:
-  assets/recap-wash/band-<shape>.png    the arc's first stretch, tinted with the strongest family's colour
-  assets/recap-wash/band-2-<shape>.png  the rest of the arc and a faint swell opposite, tinted with the second's
-  assets/recap-wash/core-<shape>.png    the bright ridge, tinted with a near-white version of the first colour
+  assets/recap-wash/band-<shape>.webp    the arc's first stretch, tinted with the strongest family's colour
+  assets/recap-wash/band-2-<shape>.webp  the rest of the arc and a faint swell opposite, tinted with the second's
+  assets/recap-wash/core-<shape>.webp    the bright ridge, tinted with a near-white version of the first colour
 Grain is baked into the alpha, so it is strongest where the light is and fades out with it.
 
   python scripts/recap-wash.py [--preview out.png]
@@ -72,7 +72,8 @@ def save(mask, name):
     img = Image.fromarray(index, "P")
     img.putpalette([255, 255, 255] * LEVELS)
     alphas = bytes(round(i / (LEVELS - 1) * 255) for i in range(LEVELS))
-    img.save(os.path.join(OUT, name), optimize=True, transparency=alphas)
+    img.info["transparency"] = alphas
+    img.convert("RGBA").save(os.path.join(OUT, name), lossless=True, method=6)
 
 
 # The four Besto Type family colours, in pairs; opacities as in recap-story-card.tsx.
@@ -103,7 +104,7 @@ if __name__ == "__main__":
         masks = fields(height, centre, radius)
         made[shape] = masks
         for name, mask in zip(("band", "band-2", "core"), masks):
-            save(mask, f"{name}-{shape}.png")
+            save(mask, f"{name}-{shape}.webp")
     if args.preview:
         story = np.concatenate([composite(made["story"], p) for p in PAIRS], 1)
         square = np.concatenate([composite(made["square"], p) for p in PAIRS], 1)

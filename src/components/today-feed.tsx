@@ -15,7 +15,8 @@ import { scheduleCalendarDays } from "../data/schedule-calendar";
 import { ScheduleCalendarPreview } from "./schedule-calendar";
 import { ReviewPreview } from "./review-preview";
 import { usePosterQuickAction } from "./poster-quick-actions";
-import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, nextQuickLogProgress, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
+import { logNextQuickLogEpisode, nextQuickLogProgress } from "../data/quick-log";
+import { useEventCallback } from "../design/use-event-callback";
 import { ContinueTrackingCard, ContinueTrackingHero, ContinueTrackingList, FollowShowsCard } from "./continue-tracking-card";
 import { raised, Icon, Section, useUI, type IconName } from "../design/ui";
 import { RecommendationRail } from "../components/recommendation-rail";
@@ -43,11 +44,6 @@ function openAnime(id: number) {
   router.push({ pathname: "/anime/[id]", params: { id: String(id) } });
 }
 const emptyTrending: Trending = { anime: [], manga: [], reviews: [] };
-const keepIfSameLibrary = (next: Anime[]) => (current: Anime[]) => {
-  if (current === next) return current;
-  if (current.length === 0 || next.length === 0) return current.length === next.length ? current : next;
-  return keepIfSameJson(next)(current);
-};
 
 const starterLinks = [
   { label: "Browse anime", icon: "search-outline", href: "/search" },
@@ -136,7 +132,8 @@ const TrendingReviewCard = memo(function TrendingReviewCard({ item, width }: { i
 });
 
 export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRefreshComplete }: { activePane: boolean; pageSwipeGesture: GestureType; refreshToken?: number; onRefreshComplete?: () => void }) {
-  const { library, updateQuickLog } = useLibraryData();
+  const { library, libraryUserId: viewerId, libraryLoading, libraryFailed, refreshLibrary } = useLibraryData();
+  const signedIn = libraryLoading ? null : Boolean(viewerId);
   const { showNotice } = useNoticeActions();
   const openPosterQuickAction = usePosterQuickAction();
   useBlockedUsers();
@@ -147,19 +144,14 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   const [stories, setStories] = useState<AiringStory[]>([]);
   const [followOpen, setFollowOpen] = useState(false);
   const [seenEpisodeKeys, setSeenEpisodeKeys] = useState<Set<string>>(new Set());
-  const [viewerId, setViewerId] = useState<string | null>(null);
   const [calendar, setCalendar] = useState<HomeCalendar | null>(null);
   const [calendarFollowing, setCalendarFollowing] = useState(false);
   const calendarLoaded = useRef(false);
-  const [savedLibrary, setSavedLibrary] = useState<Anime[]>([]);
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [airingLoading, setAiringLoading] = useState(true);
   const [calendarLoading, setCalendarLoading] = useState(true);
-  const [libraryLoading, setLibraryLoading] = useState(true);
   const [aroundLoading, setAroundLoading] = useState(true);
   const [airingFailed, setAiringFailed] = useState(false);
   const [calendarFailed, setCalendarFailed] = useState(false);
-  const [libraryFailed, setLibraryFailed] = useState(false);
   const [trackerError, setTrackerError] = useState("");
   const [pendingProgress, setPendingProgress] = useState<ReadonlyMap<number, number>>(() => new Map());
   const progressingRef = useRef(new Map<number, number>());
@@ -173,7 +165,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   // Made once, so the carousel's gesture is not rebuilt every time the feed updates.
   const storiesGesture = useMemo(() => sidewaysScrollerGesture(pageSwipeGesture), [pageSwipeGesture]);
   const visibleStories = useMemo(() => visibleAiringStories(stories, seenEpisodeKeys), [stories, seenEpisodeKeys]);
-  const candidates = useMemo(() => trackingCandidates(signedIn === null ? [] : signedIn ? savedLibrary : library), [signedIn, savedLibrary, library]);
+  const candidates = useMemo(() => trackingCandidates(library), [library]);
   const surface = c.surface;
   // Check every candidate before choosing the cards, so caught-up shows leave room for a next episode.
   const [airedInfo, setAiredInfo] = useState<ReadonlyMap<number, AiredInfo>>(() => new Map());
@@ -209,17 +201,6 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
     void fetchFollowedAiring().then((items) => { setStories(items); setAiringFailed(false); }).catch(() => undefined);
   }
 
-  // Past the latest aired episode of a show still airing: asked first, since it is almost always a mis-tap and the
-  // schedule is the only thing that can say so. "Log anyway" is there for a schedule that is late or wrong.
-  function addTrackerEpisode(anime: Anime) {
-    const info = airedInfo.get(anime.id);
-    if (!notYetAired(anime.watched, info)) { void logTrackerEpisode(anime); return; }
-    showDialog(`Episode ${anime.watched + 1} is not out yet`, `${anime.title} airs episode ${anime.watched + 1} in ${countdownFromNow(info!.nextAt)}.`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Log anyway", onPress: () => void logTrackerEpisode(anime) },
-    ]);
-  }
-
   async function logTrackerEpisode(anime: Anime) {
     if (progressingRef.current.has(anime.id)) return;
     progressingRef.current.set(anime.id, nextQuickLogProgress(anime));
@@ -230,9 +211,6 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       const result = await logNextQuickLogEpisode(anime);
       if (!result) return;
       const { entry } = result;
-      const status = entry.status === "completed" ? "completed" : "watching";
-      setSavedLibrary((current) => current.map((item) => item.id === anime.id ? { ...item, status, watched: entry.episodes } : item));
-      updateQuickLog(anime.id, { status, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: entry.score });
       showNotice(`Episode ${entry.episodes} logged`);
     } catch (cause) {
       setTrackerError(cause instanceof Error ? cause.message : "Episode progress could not be saved.");
@@ -241,6 +219,17 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       setPendingProgress(new Map(progressingRef.current));
     }
   }
+
+  // Past the latest aired episode of a show still airing: asked first, since it is almost always a mis-tap and the
+  // schedule is the only thing that can say so. "Log anyway" is there for a schedule that is late or wrong.
+  const addTrackerEpisode = useEventCallback((anime: Anime) => {
+    const info = airedInfo.get(anime.id);
+    if (!notYetAired(anime.watched, info)) { void logTrackerEpisode(anime); return; }
+    showDialog(`Episode ${anime.watched + 1} is not out yet`, `${anime.title} airs episode ${anime.watched + 1} in ${countdownFromNow(info!.nextAt)}.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Log anyway", onPress: () => void logTrackerEpisode(anime) },
+    ]);
+  });
 
   async function openScheduleStory(story: AiringStory) {
     if (story.kind !== "upcoming") {
@@ -260,13 +249,9 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   // Home keeps what it has.
   const homeRefreshedAt = useRef(0);
   const homeRefreshedToken = useRef(-1);
-  useEffect(() => subscribeQuickLogChanges((userId) => {
-    homeRefreshedAt.current = 0;
-    if (userId !== getActiveQuickLogUserId()) return;
-    const next = getCachedQuickLogLibrary(userId);
-    if (next && libraryIsFresh(userId)) setSavedLibrary(next);
-  }), []);
+  useEffect(() => { homeRefreshedAt.current = 0; }, [library, viewerId]);
   useFocusEffect(useCallback(() => {
+    if (viewerId === undefined) return;
     let active = true;
     // Each of these redraws the whole feed: the clock only moves when a minute has passed, and the settings only when
     // they changed. Coming back to Home redrew it twice for nothing.
@@ -300,28 +285,17 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       }).catch(() => { if (active) setCalendarFailed(true); })
         .finally(() => { calendarInFlight.current = false; if (active) setCalendarLoading(false); }));
     }
-    const homeLibrary = quickLogSession().then(async (id) => {
-      const seenKey = id ? `besto:airing-seen:${id}` : null;
-      const rawSeen = seenKey ? await AsyncStorage.getItem(seenKey).catch(() => null) : null;
+    const seenKey = viewerId ? `besto:airing-seen:${viewerId}` : null;
+    const readSeen = seenKey ? AsyncStorage.getItem(seenKey).catch(() => null) : Promise.resolve(null);
+    refreshTasks.push(readSeen.then((rawSeen) => {
       let seen = new Set<string>();
       try {
         const parsed: unknown = rawSeen ? JSON.parse(rawSeen) : [];
         if (Array.isArray(parsed)) seen = new Set(parsed.filter((key): key is string => typeof key === "string"));
       } catch { /* Ignore malformed local seen-state and use an empty set. */ }
-      if (active) {
-        setViewerId(id); setSeenEpisodeKeys(keepIfSame(seen));
-      }
-      if (!id) return { id, titles: [] as Anime[], failed: false };
-      const cached = await readCachedQuickLogLibrary(id);
-      if (active && cached) { setSignedIn(true); setSavedLibrary(keepIfSameLibrary(cached)); setLibraryLoading(false); }
-      if (!pulled && cached && libraryIsFresh(id)) return { id, titles: cached, failed: false };
-      try { return { id, titles: await loadQuickLogLibrary(id, { priority: cached ? "background" : "foreground", force: pulled }), failed: false }; }
-      catch { return { id, titles: cached ?? [] as Anime[], failed: true }; }
-    }).then(({ id, titles, failed }) => {
-      if (active) { setSignedIn(Boolean(id)); setSavedLibrary(keepIfSameLibrary(titles)); setLibraryFailed(failed); }
-    }).catch(() => {
-      if (active) { setSignedIn(false); setLibraryFailed(true); }
-    }).finally(() => { if (active) setLibraryLoading(false); finishAroundLoading(); });
+      if (active) setSeenEpisodeKeys(keepIfSame(seen));
+    }));
+    const homeLibrary = refreshLibrary(pulled).finally(finishAroundLoading);
     refreshTasks.push(homeLibrary);
     refreshTasks.push(homeLibrary.then(() => fetchFollowedAiring()).then((items) => {
       airingFresh = true;
@@ -331,12 +305,12 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
     if (refreshToken > 0) void Promise.all(refreshTasks).then(() => { if (active) onRefreshComplete?.(); });
     void Promise.allSettled(refreshTasks).then(() => { if (active) { homeRefreshedAt.current = Date.now(); homeRefreshedToken.current = refreshToken; } });
     return () => { active = false; clearInterval(timer); };
-  }, [refreshToken, onRefreshComplete]));
+  }, [refreshToken, onRefreshComplete, refreshLibrary, viewerId]));
 
 
   // Muted members apply at render, so muting someone hides their cards at once.
   const railReviews = trending.reviews.filter((post) => !isBlocked(post.userId)).slice(0, POSTS_PER_KIND);
-  const starting = signedIn === true && !libraryLoading && !libraryFailed && savedLibrary.every((anime) =>
+  const starting = signedIn === true && !libraryLoading && !libraryFailed && library.every((anime) =>
     anime.score == null && !anime.watched && (anime.status == null || anime.status === "planned"));
   // What one tracker entry needs, for the lead card and the rows alike.
   const trackingProps = (anime: Anime) => {

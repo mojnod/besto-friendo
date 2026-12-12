@@ -16,11 +16,24 @@ export function lift(hex: string, amount: number) {
 // and the bright ridge). "wide" is the Besto Type card's own (scripts/type-wash.py); "tall" and "square" are the same
 // light redrawn at 9:16 and 1:1 (scripts/recap-wash.py), so it is never stretched or cropped hard.
 const SWEEP = {
-  wide: [require("../../assets/wash/band-2.png"), require("../../assets/wash/band.png"), require("../../assets/wash/core.png")],
-  tall: [require("../../assets/recap-wash/band-2-story.png"), require("../../assets/recap-wash/band-story.png"), require("../../assets/recap-wash/core-story.png")],
-  square: [require("../../assets/recap-wash/band-2-square.png"), require("../../assets/recap-wash/band-square.png"), require("../../assets/recap-wash/core-square.png")],
+  wide: [require("../../assets/wash/band-2.webp"), require("../../assets/wash/band.webp"), require("../../assets/wash/core.webp")],
+  tall: [require("../../assets/recap-wash/band-2-story.webp"), require("../../assets/recap-wash/band-story.webp"), require("../../assets/recap-wash/core-story.webp")],
+  square: [require("../../assets/recap-wash/band-2-square.webp"), require("../../assets/recap-wash/band-square.webp"), require("../../assets/recap-wash/core-square.webp")],
 };
 export type WashShape = keyof typeof SWEEP;
+
+const WIDE_OPACITY = [0.5, 0.5, 0.22];
+const RECAP_OPACITY = [0.62, 0.66, 0.3];
+
+/** Static cards need the original crop without the animation’s 12% overscan. */
+export function StaticWash({ first, second, shape }: { first: string; second: string; shape: WashShape }) {
+  const tints = [second, first, lift(first, 0.75)];
+  const opacity = shape === "wide" ? WIDE_OPACITY : RECAP_OPACITY;
+  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+    {SWEEP[shape].map((source, index) => <Image key={index} source={source} contentFit={shape === "wide" ? "cover" : "fill"}
+      contentPosition="right center" tintColor={tints[index]} transition={0} style={[StyleSheet.absoluteFill, { opacity: opacity[index] }]} />)}
+  </View>;
+}
 
 // How each layer drifts over one cycle, as a share of the wash's width: the two colours move against each other, so
 // where they meet shifts, and the ridge moves least. Every layer is drawn a little larger than its box, so the drift
@@ -44,9 +57,9 @@ export function BestoWash({ first, second, shape = "wide", mirror = false, stren
   const drift = useSharedValue(0.5);
   // Only while the screen is focused: a wash on a screen underneath the stack should cost nothing.
   useFocusEffect(useCallback(() => {
-    if (!moving) { cancelAnimation(drift); drift.value = 0.5; return; }
-    drift.value = 0;
-    drift.value = withRepeat(withTiming(1, { duration: 16000, easing: Easing.inOut(Easing.sin) }), -1, true);
+    if (!moving) { cancelAnimation(drift); drift.set(0.5); return; }
+    drift.set(0);
+    drift.set(withRepeat(withTiming(1, { duration: 16000, easing: Easing.inOut(Easing.sin) }), -1, true));
     return () => cancelAnimation(drift);
   }, [drift, moving]));
   const tints = [second ?? lift(first, 0.4), first, lift(first, 0.75)];
@@ -56,7 +69,7 @@ export function BestoWash({ first, second, shape = "wide", mirror = false, stren
         <Image source={source} contentFit={shape === "wide" ? "cover" : "fill"} contentPosition="right center" tintColor={tints[index]} transition={0}
           onDisplay={onReady ? () => { displayed.current.add(index); if (displayed.current.size === SWEEP[shape].length) onReady(); } : undefined}
           onError={onError}
-          style={{ width: "100%", height: "100%", opacity: (shape === "wide" ? [0.5, 0.5, 0.22] : [0.62, 0.66, 0.3])[index] * strength }} />
+          style={{ width: "100%", height: "100%", opacity: (shape === "wide" ? WIDE_OPACITY : RECAP_OPACITY)[index] * strength }} />
       </DriftLayer>)}
   </View>;
 }

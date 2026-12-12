@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { loadModule } from "./helpers/chart-mocks.mjs";
 
 const { sameEntries, keepIfSame, keepIfSameJson } = loadModule("src/data/same-content.ts");

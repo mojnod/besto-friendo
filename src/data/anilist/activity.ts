@@ -144,7 +144,7 @@ function toPage(data: ActivityPage, page: number, excludeUserId?: string | null)
  * Following, so pass `viewerId` to leave it out client-side (avoiding AniList's slow `isFollowing` + `userId_not`
  * query path): Following is for the people you follow, and You already shows yours.
  */
-export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, viewerId?: string | null, priority?: GqlOptions["priority"]): Promise<FeedPage> {
+export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, viewerId?: string | null, priority?: GqlOptions["priority"], force = false): Promise<FeedPage> {
   const variables = {
     page, perPage: PAGE_SIZE,
     isFollowing: scope === "following" ? true : undefined,
@@ -158,13 +158,13 @@ export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", pa
       }
     }`,
     variables,
-    { signal, priority, cacheTags: ["activity"] },
+    { signal, priority, cacheMs: force ? 0 : undefined, cacheTags: ["activity"] },
   );
   return toPage(data, page, scope === "following" ? viewerId : null);
 }
 
 /** One member's own activity (their posts and list updates), newest first. */
-export async function fetchUserFeed(userId: string, filter: FeedFilter = "all", page = 1, signal?: AbortSignal): Promise<FeedPage> {
+export async function fetchUserFeed(userId: string, filter: FeedFilter = "all", page = 1, signal?: AbortSignal, force = false): Promise<FeedPage> {
   const data = await gql<ActivityPage>(
     `query ($userId: Int, $page: Int, $perPage: Int, $type: ActivityType, $type_in: [ActivityType]) {
       Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage }
@@ -172,7 +172,7 @@ export async function fetchUserFeed(userId: string, filter: FeedFilter = "all", 
       }
     }`,
     { userId: Number(userId), page, perPage: PAGE_SIZE, ...typeFilter(filter) },
-    { signal, cacheTags: ["activity"] },
+    { signal, cacheMs: force ? 0 : undefined, cacheTags: ["activity"] },
   );
   return toPage(data, page);
 }

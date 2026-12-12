@@ -166,7 +166,7 @@ export function mapThreadPost(row: NonNullable<FeedThreadRow>): ThreadPost {
 }
 
 /** One page of forum threads for Socials, as feed posts. */
-export async function fetchForumFeed(scope: ForumScope, options: { userId?: string | null; categoryId?: ForumCategoryId; page?: number; signal?: AbortSignal }): Promise<FeedPage> {
+export async function fetchForumFeed(scope: ForumScope, options: { userId?: string | null; categoryId?: ForumCategoryId; page?: number; signal?: AbortSignal; force?: boolean }): Promise<FeedPage> {
   const page = options.page ?? 1;
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; threads: FeedThreadRow[] } }>(
     `query ($page: Int, $perPage: Int, $categoryId: Int, $userId: Int, $subscribed: Boolean, $sort: [ThreadSort]) { Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage }
@@ -179,7 +179,7 @@ export async function fetchForumFeed(scope: ForumScope, options: { userId?: stri
       // Your own threads read newest first; everything else by its latest reply, as AniList's forum does.
       sort: scope === "user" ? ["ID_DESC"] : ["REPLIED_AT_DESC"],
     },
-    { signal: options.signal, auth: scope === "subscribed" ? true : undefined, cacheMs: FORUM_CACHE_MS, cacheTags: ["activity"] },
+    { signal: options.signal, auth: scope === "subscribed" ? true : undefined, cacheMs: options.force ? 0 : FORUM_CACHE_MS, cacheTags: ["activity"] },
   );
   return { posts: data.Page.threads.flatMap((row) => row?.id ? [mapThreadPost(row)] : []), hasMore: data.Page.pageInfo.hasNextPage, page };
 }

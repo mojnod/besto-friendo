@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Reanimated shared values, written from the gesture to move the page. */
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, type ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, { Easing, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
@@ -45,14 +45,17 @@ export function PullToRefresh({ refreshing, onRefresh, indicatorTop = 0, enabled
   const pulling = useSharedValue(false);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
-  const refresh = useEventCallback(() => onRefresh());
+  // Cached or skipped refreshes can batch true and false into a single render.
+  // Reconcile the gesture even when the parent never commits a busy state.
+  const [release, released] = useReducer((n: number) => n + 1, 0);
+  const refresh = useEventCallback(() => { onRefresh(); released(); });
 
   useEffect(() => {
     busy.value = refreshing;
     // A refresh started from elsewhere (a tab tap) shows here too; one that ends lets the page back up.
     if (!refreshing) dismissed.value = false;
     if (!refreshing || !dismissed.value) pull.value = withTiming(refreshing ? PULL_REST : 0, SETTLE);
-  }, [refreshing, busy, dismissed, pull]);
+  }, [refreshing, busy, dismissed, pull, release]);
 
   // Close the gap once when scrolling resumes. Feeding every scroll offset back into the
   // scroller's transform moved it under its own gesture and doubled the first part of the drag.

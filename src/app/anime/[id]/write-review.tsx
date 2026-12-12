@@ -26,14 +26,14 @@ export default function WriteReview() {
   const [title, setTitle] = useState(() => peekAnimeDetail(mediaId)?.anime.title ?? "");
   const [reviewId, setReviewId] = useState<string | undefined>();
   const [draft, setDraft] = useState<ReviewDraft>({ summary: "", body: "", score: 7, private: false });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(userId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
     void loadAnimeDetail(mediaId).then((detail) => { if (active && detail) setTitle(detail.anime.title); }).catch(() => undefined);
-    if (!userId) { setLoading(false); return; }
+    if (!userId) return () => { active = false; };
     void loadMyReview(userId, mediaId)
       .then((review) => { if (active && review) { setReviewId(review.id); setDraft({ summary: review.summary, body: review.content, score: review.score ?? 7, private: review.private }); } })
       .catch(() => { if (active) setError("Your review could not be loaded."); })

@@ -19,11 +19,11 @@ test("no file imports icons from the root of @expo/vector-icons", () => {
   assert.deepEqual(offenders, []);
 });
 
-test("interface icons use Octicons, with Ionicons reserved for the shared brand-logo renderer", () => {
+test("interface icons use only the Octicons font", () => {
   const offenders = [];
   for (const file of sources("src")) {
     for (const match of fs.readFileSync(file, "utf8").matchAll(/from\s+["']@expo\/vector-icons\/([^"']+)["']/g)) {
-      if (match[1] !== "Octicons" && !(match[1] === "Ionicons" && file.replaceAll("\\", "/") === "src/design/ui.tsx")) offenders.push(`${file}: ${match[1]}`);
+      if (match[1] !== "Octicons") offenders.push(`${file}: ${match[1]}`);
     }
   }
   assert.deepEqual(offenders, []);

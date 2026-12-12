@@ -51,7 +51,7 @@ export const peekProfileStats = (userId: string, kind: MediaKind) => profileStat
 
 /** The first page of a member's activity: `show` gets the saved page at once, then AniList's. */
 export function paintProfileActivity(userId: string, show: (page: FeedPage, fresh: boolean) => void, force = false) {
-  return profileActivityCache.paint(userId, () => fetchUserFeed(userId, "all", 1), show, { force });
+  return profileActivityCache.paint(userId, () => fetchUserFeed(userId, "all", 1, undefined, force), show, { force });
 }
 
 export const peekProfileActivity = (userId: string) => profileActivityCache.peek(userId)?.value;

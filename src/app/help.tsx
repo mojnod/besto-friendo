@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { router, type Href } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, useUI } from "../design/ui";
 import { HELP_ANSWERS, searchHelp, type HelpAnswer } from "../data/help";

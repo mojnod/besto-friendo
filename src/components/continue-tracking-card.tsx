@@ -6,7 +6,6 @@ import { heavy } from "../design/fonts";
 import { kindOf, wordsFor } from "../data/media-words";
 import { FadeImage } from "./fade-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { withAlpha } from "../data/chart-colors";
 
 export function FollowShowsCard({ title, subtitle, surface, onPress }: { title: string; subtitle: string; surface: string; onPress: () => void }) {
   const { c, s } = useUI();

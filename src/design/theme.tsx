@@ -7,7 +7,6 @@ import { createCustomThemeStore, themeStorageKey } from "../data/custom-theme-st
 import { customThemeRemote } from "../data/custom-themes";
 import { auth } from "../data/auth";
 import { messageOf } from "../data/error-message";
-import { themeRequest } from "../data/theme-request";
 export type { ThemeColors } from "./palettes";
 export { palettes, type Palette } from "./palettes";
 const PALETTE_KEY = "besto:palette:v1";
@@ -60,7 +59,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     }).finally(() => { if (refreshFlight.current?.promise === promise) refreshFlight.current = null; });
     refreshFlight.current = { target, discard: discardPending, promise };
     return promise;
-  }, [applyStore, userId]);
+  }, [applyStore]);
 
   useEffect(() => {
     let active = true;
@@ -149,7 +148,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     if (epoch !== generation.current) throw new Error("Your account changed. Your themes were kept with the previous account.");
     applyStore(target);
     setSyncError(result.error ? messageOf(result.error, "Saved on this device.") : null);
-  }, [applyStore, plus]);
+  }, [applyStore]);
   const setPalette = useCallback((next: Palette) => {
     const choice = ++paletteChoice.current;
     setPaletteState(next);

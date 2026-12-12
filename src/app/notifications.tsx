@@ -38,7 +38,7 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(viewerId));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [answering, setAnswering] = useState<string | null>(null);
@@ -46,26 +46,35 @@ export default function NotificationsScreen() {
   const request = useRef(0);
   useBlockedUsers();
 
-  const load = useCallback(async (next: number, refresh = false) => {
+  const requestPage = useCallback((next: number) => {
     const serial = ++request.current;
-    setLoading(true); setError(""); if (refresh) setRefreshing(true);
-    try {
-      // The first page clears AniList's unread count, so the bell empties too.
-      const result = await fetchNotifications(next, next === 1);
+    // The first page clears AniList's unread count, so the bell empties too.
+    return fetchNotifications(next, next === 1).then((result) => {
       if (serial !== request.current) return;
+      setError("");
       if (next === 1) setUnreadNotificationCount(0);
       setItems((current) => next === 1 ? result.items : [...current, ...result.items.filter((item) => !current.some((known) => known.id === item.id))]);
       setPage(next);
       setHasMore(result.hasMore);
       setNow(Date.now());
-    } catch (cause) {
+    }).catch((cause) => {
       if (serial === request.current) setError(messageOf(cause, "Could not load notifications from AniList."));
-    } finally {
+    }).finally(() => {
       if (serial === request.current) { setLoading(false); setRefreshing(false); }
-    }
+    });
   }, []);
 
-  useEffect(() => { if (viewerId) void load(1); }, [viewerId, load]);
+  useEffect(() => {
+    if (viewerId) void requestPage(1);
+    return () => { request.current += 1; };
+  }, [viewerId, requestPage]);
+
+  function load(next: number, refresh = false) {
+    setLoading(true);
+    setError("");
+    if (refresh) setRefreshing(true);
+    return requestPage(next);
+  }
 
   async function answer(item: AppNotification, accept: boolean) {
     if (!item.user) return;

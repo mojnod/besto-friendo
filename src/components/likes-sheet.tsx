@@ -32,30 +32,42 @@ export function LikesSheet({ target, onClose }: { target: Target | null; onClose
   const [people, setPeople] = useState<FeedUser[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(target));
   const [error, setError] = useState("");
   const request = useRef(0);
   useBlockedUsers();
 
-  const load = useCallback(async (next: Target, nextPage: number) => {
+  const [previousTarget, setPreviousTarget] = useState(target);
+  if (previousTarget !== target) {
+    setPreviousTarget(target);
+    if (target) {
+      setPeople([]); setPage(0); setHasMore(false);
+      setLoading(true); setError("");
+    }
+  }
+
+  const load = useCallback((next: Target, nextPage: number) => {
     const serial = ++request.current;
-    setLoading(true); setError("");
-    try {
-      const result = await fetchLikes(next.id, next.type, nextPage);
+    return fetchLikes(next.id, next.type, nextPage).then((result) => {
       if (serial !== request.current) return;
       setPeople((current) => nextPage === 1 ? result.users : [...new Map([...current, ...result.users].map((person) => [person.id, person])).values()]);
       setPage(nextPage);
       setHasMore(result.hasMore);
-    } catch { if (serial === request.current) setError("Could not load likes. Try again."); }
-    finally { if (serial === request.current) setLoading(false); }
+    }).catch(() => { if (serial === request.current) setError("Could not load likes. Try again."); })
+      .finally(() => { if (serial === request.current) setLoading(false); });
   }, []);
 
   useEffect(() => {
     if (!target) return;
-    setPeople([]); setPage(0); setHasMore(false);
     void load(target, 1);
     return () => { request.current += 1; };
   }, [target, load]);
+
+  function loadMore() {
+    if (!target || loading) return;
+    setLoading(true); setError("");
+    void load(target, page + 1);
+  }
 
   function openPerson(person: FeedUser) {
     rememberProfilePreview(person.id, { username: person.name, avatarUrl: person.avatar });
@@ -71,7 +83,7 @@ export function LikesSheet({ target, onClose }: { target: Target | null; onClose
         <Pressable accessibilityRole="button" accessibilityLabel="Close likes list" onPress={onClose} hitSlop={8} style={{ minHeight: 40, minWidth: 40, alignItems: "center", justifyContent: "center" }}><Icon name="close-outline" size={22} /></Pressable>
       </View>
       <FlatList removeClippedSubviews={false} data={visible} keyExtractor={(person) => person.id} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 20 }} showsVerticalScrollIndicator={false}
-        onEndReached={() => { if (target && hasMore && !loading && !error) void load(target, page + 1); }} onEndReachedThreshold={0.5}
+        onEndReached={() => { if (hasMore && !error) loadMore(); }} onEndReachedThreshold={0.5}
         renderItem={({ item: person }) => <Pressable accessibilityRole="link" accessibilityLabel={`Open ${person.name}'s profile`} onPress={() => openPerson(person)} style={({ pressed }) => ({ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.65 : 1 })}>
           <UserAvatar userId={person.id} url={person.avatar} name={person.name} size={40} />
           <Text numberOfLines={1} style={[s.cardTitle, { flex: 1 }]}>{person.name}</Text><Icon name="chevron-forward" size={18} color={c.muted} />
@@ -79,7 +91,7 @@ export function LikesSheet({ target, onClose }: { target: Target | null; onClose
         ListEmptyComponent={loading ? <LoadingSpinner label="Loading likes" /> : !error ? <Text style={[s.body, { paddingVertical: 24, textAlign: "center" }]}>No likes to show yet.</Text> : null}
         ListFooterComponent={<>
           {loading && people.length > 0 && <View style={{ padding: 16, alignItems: "center" }}><InlineSpinner color={c.accent} /></View>}
-          {!!error && target && <Pressable accessibilityRole="button" onPress={() => void load(target, page + 1)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={s.link}>{error}</Text></Pressable>}
+          {!!error && target && <Pressable accessibilityRole="button" onPress={loadMore} style={{ minHeight: 48, justifyContent: "center" }}><Text style={s.link}>{error}</Text></Pressable>}
         </>}
       />
     </View>

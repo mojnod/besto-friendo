@@ -30,16 +30,24 @@ export function PeopleSearchModal({ visible, onClose, onFollowed, autoFocusSearc
   const [people, setPeople] = useState<Row[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(visible);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const request = useRef(0);
   const term = query.trim();
 
+  const searchKey = visible ? JSON.stringify([viewerId, term]) : null;
+  const [previousSearch, setPreviousSearch] = useState(searchKey);
+  if (previousSearch !== searchKey) {
+    setPreviousSearch(searchKey);
+    if (visible) {
+      setError(""); setLoading(true); setPeople([]); setHasMore(false); setPage(1);
+    }
+  }
+
   useEffect(() => {
     if (!visible) return;
     const id = ++request.current;
-    setError(""); setLoading(true); setPeople([]); setHasMore(false); setPage(1);
     const load = () => {
       const work = term ? searchPeople(term, 1).then((result) => { if (id === request.current) { setPeople(result.items); setHasMore(result.hasMore); } })
         : viewerId ? followBackSuggestions(viewerId).then((rows) => { if (id === request.current) setPeople(rows); }) : Promise.resolve();

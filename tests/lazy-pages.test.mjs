@@ -16,11 +16,11 @@ function harness() {
     useMemo(factory, deps) { const at = cursor++; if (changed(slots[at], deps)) slots[at] = { deps, value: factory() }; return slots[at].value; },
     useEffect() { cursor++; },
   };
-  const { useMountedPages } = loadModule("src/design/lazy-pages.ts", { react, "./idle": { runWhenIdle: () => () => undefined } });
+  const { useMountedPages: renderHook } = loadModule("src/design/lazy-pages.ts", { react, "./idle": { runWhenIdle: () => () => undefined } });
   // Like React, a render that set state is thrown away and run again before anything sees its result.
   return (index, count) => {
     let result;
-    do { updatedDuringRender = false; cursor = 0; result = useMountedPages(index, count); } while (updatedDuringRender);
+    do { updatedDuringRender = false; cursor = 0; result = renderHook(index, count); } while (updatedDuringRender);
     return result;
   };
 }

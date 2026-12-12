@@ -51,19 +51,23 @@ export default function Post() {
   }, [id]);
 
   const fetching = useRef(0);
-  const loadReplies = useCallback(async (page: number) => {
+  const loadReplies = useCallback((page: number) => {
     if (fetching.current === page) return;
     fetching.current = page;
-    setRepliesLoading(true);
-    try {
-      const result = await fetchReplies(id, page);
+    return fetchReplies(id, page).then((result) => {
       setReplies((current) => page === 1 ? result.replies : [...current, ...result.replies]);
       setRepliesPage(page);
       setMoreReplies(result.hasMore);
-    } catch { /* The post still shows; the replies can be retried. */ }
-    finally { fetching.current = 0; setRepliesLoading(false); }
+    }).catch(() => { /* The post still shows; the replies can be retried. */ })
+      .finally(() => { fetching.current = 0; setRepliesLoading(false); });
   }, [id]);
   useEffect(() => { void loadReplies(1); }, [loadReplies]);
+
+  function loadMoreReplies() {
+    if (repliesLoading || !moreReplies) return;
+    setRepliesLoading(true);
+    void loadReplies(repliesPage + 1);
+  }
 
   function likePost(target: FeedPost) {
     if (!viewerId) { showNotice("Sign in with AniList to like posts."); return; }
@@ -115,7 +119,7 @@ export default function Post() {
       {/* Replies are a list that draws only what is near the screen: a busy post has hundreds, many with GIFs. */}
       <FlatList removeClippedSubviews={false} data={post ? shownReplies : []} keyExtractor={(row) => String(row.id)} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         initialNumToRender={8} maxToRenderPerBatch={8} windowSize={9}
-        onEndReached={() => { if (!repliesLoading && moreReplies) void loadReplies(repliesPage + 1); }} onEndReachedThreshold={0.8}
+        onEndReached={loadMoreReplies} onEndReachedThreshold={0.8}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}
         ListHeaderComponent={<>
           {state === "loading" && <PostSkeleton label="Loading post" style={{ paddingTop: 20 }} />}
@@ -148,7 +152,7 @@ export default function Post() {
         </FadeInOnce>}
         ListFooterComponent={post ? <>
           {repliesLoading && <View style={{ padding: 16, alignItems: "center" }}><InlineSpinner color={c.accent} /></View>}
-          {!repliesLoading && moreReplies && <Pressable accessibilityRole="button" onPress={() => void loadReplies(repliesPage + 1)} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Show More Replies</Text></Pressable>}
+          {!repliesLoading && moreReplies && <Pressable accessibilityRole="button" onPress={loadMoreReplies} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Show More Replies</Text></Pressable>}
           {!repliesLoading && !shownReplies.length && <Text style={[s.small, { paddingVertical: 8 }]}>No replies yet.</Text>}
           <View style={{ marginTop: 14 }}>
             {viewerId

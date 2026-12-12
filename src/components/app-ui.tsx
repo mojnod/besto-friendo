@@ -189,6 +189,15 @@ export function TabLabel({ label, selected, fontSize = 13 }: { label: string; se
   const { c } = useUI();
   return <Text numberOfLines={1} style={{ color: selected ? c.text : c.muted, fontSize, fontWeight: selected ? "800" : "600" }}>{label}</Text>;
 }
+// Delay building long option lists until their modal actually renders.
+function FilterOptions({ popover, values, value, display, select }: {
+  popover: boolean; values: readonly string[]; value: string; display: (option: string) => string; select: (option: string) => void;
+}) {
+  const { c, s } = useUI();
+  const Option = popover ? Pressable : SheetPressable;
+  return values.map((option) => <Option key={option} accessibilityRole="button" accessibilityState={{ selected: option === value }} onPress={() => select(option)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: c.border }}><Text style={[s.body, { color: option === value ? c.accent : c.text }]}>{display(option)}</Text>{option === value && <Icon name="checkmark" color={c.accent} size={18} />}</Option>);
+}
+
 /** `iconOnly` leaves just the funnel, for a header row that also holds other menus. */
 export function FilterButton({ open, active = false, label = "Filter", accessibilityLabel, iconOnly = false, onPress }: { open: boolean; active?: boolean; label?: string; accessibilityLabel?: string; iconOnly?: boolean; onPress: () => void }) {
   const { c } = useUI();
@@ -232,10 +241,9 @@ export function FilterMenu({ label, values, value, onChange, icon, display = (op
     if (!popover || reducedMotion) { setOpen(false); return; }
     Animated.timing(reveal, { toValue: 0, duration: 110, useNativeDriver: true }).start(() => setOpen(false));
   };
-  const trigger = variant === "header" ? <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${label}: ${display(value)}`} onPress={openMenu} hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => ({ minHeight: 36, alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.65 : 1 })}><Text accessibilityRole="header" numberOfLines={1} style={s.sectionTitle}>{display(value)}</Text><Icon name="chevron-down" size={18} color={c.muted} /></Pressable>
-    : <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${label}: ${display(value)}`} onPress={openMenu} style={({ pressed }) => ({ minHeight: 36, borderRadius: 18, backgroundColor: c.surface, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, opacity: pressed ? 0.65 : 1 })}>{icon && <Icon name={icon} size={15} color={c.muted} />}<Text numberOfLines={1} style={[s.small, { color: c.text, fontWeight: "700" }]}>{display(value)}</Text><Icon name="chevron-down" size={15} color={c.muted} /></Pressable>;
-  const Option = popover ? Pressable : SheetPressable;
-  const options = values.map((option) => <Option key={option} accessibilityRole="button" accessibilityState={{ selected: option === value }} onPress={() => { onChange(option); closeMenu(); }} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: c.border }}><Text style={[s.body, { color: option === value ? c.accent : c.text }]}>{display(option)}</Text>{option === value && <Icon name="checkmark" color={c.accent} size={18} />}</Option>);
+  const trigger = variant === "header" ? <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${label}: ${display(value)}`} accessibilityState={{ expanded: open }} onPress={openMenu} hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => ({ minHeight: 36, alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.65 : 1 })}><Text accessibilityRole="header" numberOfLines={1} style={s.sectionTitle}>{display(value)}</Text><Icon name="chevron-down" size={18} color={c.muted} /></Pressable>
+    : <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${label}: ${display(value)}`} accessibilityState={{ expanded: open }} onPress={openMenu} style={({ pressed }) => ({ minHeight: 36, maxWidth: "100%", flexShrink: 1, borderRadius: 18, backgroundColor: open ? c.accentSoft : c.surface, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, opacity: pressed ? 0.7 : 1 })}>{icon && <Icon name={icon} size={16} color={open ? c.accent : c.muted} />}<Text numberOfLines={1} style={{ color: c.text, fontSize: 13, fontWeight: "700", flexShrink: 1 }}>{display(value)}</Text><Icon name="chevron-down" size={14} color={c.muted} /></Pressable>;
+  const options = <FilterOptions popover={popover} values={values} value={value} display={display} select={(option) => { onChange(option); closeMenu(); }} />;
   if (popover && anchor) {
     const menuWidth = Math.min(220, windowWidth - 32);
     const left = Math.max(16, Math.min(windowWidth - menuWidth - 16, anchor.x + anchor.width / 2 - menuWidth / 2));

@@ -1,38 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { setPersonFavourite } from "../../data/anilist/library";
-import { fetchStudio, notePersonFavouriteChanged, peekStudio, type StudioPage } from "../../data/anilist/people";
+import { fetchStudio, notePersonFavouriteChanged, peekStudio } from "../../data/anilist/people";
 import { messageOf } from "../../data/error-message";
 import { currentUserId } from "../../data/session";
-import { AppearanceGrid, PersonScreen } from "../../components/person-screen";
+import { usePersonPage, AppearanceGrid, PersonScreen } from "../../components/person-screen";
 import { Icon, useUI } from "../../design/ui";
 
 /** A studio and everything it made, newest first. */
 export default function StudioScreen() {
-  const { c, s } = useUI();
   const id = Number(useLocalSearchParams<{ id: string }>().id);
+  return <StudioDetails key={id} id={id} />;
+}
+
+function StudioDetails({ id }: { id: number }) {
+  const { c, s } = useUI();
   const signedIn = Boolean(currentUserId());
-  const [page, setPage] = useState<StudioPage | null>(() => peekStudio(id));
-  const [error, setError] = useState<string | null>(null);
-  const [next, setNext] = useState(2);
+  const { page, setPage, next, setNext, loading, error, onRetry } = usePersonPage(
+    id, peekStudio, fetchStudio, 2,
+    "This studio is not on AniList.", "This studio could not be loaded.",
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const [favouriteBusy, setFavouriteBusy] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError(null);
-    fetchStudio(id).then((result) => { if (!active) return; if (result) { setPage(result); setNext(2); } else setError("This studio is not on AniList."); },
-      (cause) => { if (active) setError(messageOf(cause, "This studio could not be loaded.")); });
-    return () => { active = false; };
-  }, [id, retry]);
   const more = useCallback(() => {
     if (!page || loadingMore) return;
     setLoadingMore(true);
     fetchStudio(id, next).then((result) => {
       if (result) { setPage((current) => current && ({ ...current, titles: { items: [...current.titles.items, ...result.titles.items.filter((item) => !current.titles.items.some((old) => old.id === item.id))], hasMore: result.titles.hasMore } })); setNext(next + 1); }
     }, () => undefined).finally(() => setLoadingMore(false));
-  }, [id, next, page, loadingMore]);
+  }, [id, next, page, loadingMore, setNext, setPage]);
   const toggleFavourite = () => {
     if (!page || favouriteBusy) return;
     const targetId = page.id;
@@ -52,7 +49,7 @@ export default function StudioScreen() {
       Alert.alert("Favourite not saved", messageOf(cause, "AniList did not save that. Try again."));
     }).finally(() => setFavouriteBusy(false));
   };
-  return <PersonScreen title="Studio" loading={!page && !error} error={page ? null : error} onRetry={() => setRetry((value) => value + 1)}>
+  return <PersonScreen title="Studio" loading={loading} error={error} onRetry={onRetry}>
     {page && <>
       <View style={{ gap: 6 }}>
         <Text accessibilityRole="header" style={[s.title, { fontSize: 26, lineHeight: 31 }]}>{page.name}</Text>

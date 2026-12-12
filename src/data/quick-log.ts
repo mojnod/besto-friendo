@@ -1,4 +1,4 @@
-import { loadSession } from "./session";
+import { currentUserId, loadSession } from "./session";
 import { type Anime, type MediaKind } from "./anime";
 import { readDeviceCache, removeDeviceCache } from "./device-cache";
 import { readLibrarySnapshot, removeLibraryFiles, saveLibraryFile } from "./library-file";
@@ -16,6 +16,12 @@ import { gql, onAniListForget, type GqlOptions } from "./anilist/client";
 import { readLocal, updateLocal } from "./local-store";
 import { createKeyedCache } from "./keyed-cache";
 
+import {
+  emptyQuickLogEntry, isEmptyQuickLogEntry, libraryStatus, nextQuickLogProgress, quickLogDateChanges, quickLogDateError, quickWatchStep,
+  type QuickLogEntry, type QuickLogStatus, type QuickLogWatch, type QuickLogWatchSession,
+} from "./quick-log-rules";
+export * from "./quick-log-rules";
+
 /**
  * The member's library: their AniList anime and manga lists. Every save is a write to their AniList account; this
  * module keeps a copy in memory and on the phone so screens paint at once, and tells every screen when something
@@ -23,52 +29,8 @@ import { createKeyedCache } from "./keyed-cache";
  * kept on the phone (local-store.ts).
  */
 
-export type QuickLogStatus = "plan" | "watching" | "completed" | "paused" | "dropped" | null;
-export type QuickLogEntry = {
-  score: number | null;
-  status: QuickLogStatus;
-  favorite: boolean;
-  /** Episodes watched, or chapters read for manga. */
-  episodes: number;
-  following: boolean;
-};
-
-export function isQuickLogPickerEligible(anime: Anime) {
-  return anime.score == null || anime.status !== "completed";
-}
-
-export function quickLogPickerPriority(anime: Anime) {
-  if (anime.status === "watching") return 0;
-  if (anime.score == null) return 1;
-  return 2;
-}
-
-/** Library display status. A row without a status stays empty: it is neither planned nor completed. */
-export function libraryStatus(status: string | null | undefined): Anime["status"] {
-  if (status === "paused") return "on_hold";
-  if (status === "plan") return "planned";
-  if (status === "watching" || status === "completed" || status === "dropped") return status;
-  return null;
-}
-
-export const emptyQuickLogEntry: QuickLogEntry = { score: null, status: null, favorite: false, episodes: 0, following: false };
-/** No status, rating, progress or favorite: the title leaves the AniList list. */
-export function isEmptyQuickLogEntry(entry: QuickLogEntry) {
-  return entry.score == null && entry.status == null && !entry.favorite && entry.episodes === 0;
-}
 function hasLibraryContent(anime: Anime): boolean {
   return anime.score != null || anime.status != null || Boolean(anime.favorite) || anime.watched > 0;
-}
-/** The changes that take a title out of the library. */
-export const REMOVE_FROM_LIBRARY = { score: null, status: null, favorite: false, episodes: 0 } satisfies Partial<QuickLogEntry>;
-/** Undoing Watched also clears the progress filled by completion; ratings and favorites stay. */
-export const CLEAR_WATCH_STATUS = { status: null, episodes: 0 } satisfies Partial<QuickLogEntry>;
-
-export function quickWatchStep(status: QuickLogStatus | undefined, kind: MediaKind = "anime") {
-  const reading = kind === "manga";
-  if (status === "completed") return { label: "Completed", next: "rewatch", action: reading ? "Start a reread" : "Start a rewatch", notice: reading ? "Reread started" : "Rewatch started" } as const;
-  if (status === "watching") return { label: reading ? "Reading" : "Watching", next: "completed", action: "Mark completed", notice: "Marked completed" } as const;
-  return { label: status === "paused" ? "Paused" : status === "dropped" ? "Dropped" : "Not started", next: "watching", action: reading ? "Start reading" : "Start watching", notice: reading ? "Marked reading" : "Marked watching" } as const;
 }
 
 export async function cycleQuickWatchStatus(userId: string, anime: Anime, previous: QuickLogEntry): Promise<QuickLogEntry> {
@@ -95,7 +57,6 @@ const libraryCache = new Map<string, Anime[]>();
 const libraryRestores = new Map<string, Promise<Anime[] | null>>();
 const libraryLoads = new Map<string, Promise<Anime[]>>();
 const libraryRevisions = new Map<string, number>();
-let activeQuickLogUserId: string | null = null;
 let libraryGeneration = 0;
 const libraryCacheKey = (userId: string) => `library:${userId}`;
 function entryCacheKey(userId: string, mediaId: number) { return `${userId}:${mediaId}`; }
@@ -121,10 +82,12 @@ function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, ju
   entryCache.set(entryCacheKey(userId, mediaId), entry);
   const library = libraryCache.get(userId);
   if (!library) return;
-  const existing = library.find((anime) => anime.id === mediaId);
+  const index = library.findIndex((anime) => anime.id === mediaId);
+  const existing = library[index];
   if (isEmptyQuickLogEntry(entry)) {
     if (!existing) return;
-    const next = library.filter((anime) => anime.id !== mediaId);
+    const next = library.slice();
+    next.splice(index, 1);
     libraryCache.set(userId, next);
     persistLibrary(userId, next);
     return;
@@ -138,11 +101,12 @@ function rememberEntry(userId: string, mediaId: number, entry: QuickLogEntry, ju
     ...(base.kind === "manga" ? { volumesRead: entry.status === "completed" && (base.volumes ?? 0) > 0 ? base.volumes : volumesRead ?? base.volumesRead } : {}),
     favorite: entry.favorite, following: entry.following, listEntryId: meta?.listEntryId ?? base.listEntryId ?? null, rewatches: meta?.repeat ?? base.rewatches,
   };
-  const next = existing ? library.map((anime) => anime.id === mediaId ? updated : anime) : [updated, ...library];
-  if (justWatched && existing) {
-    const index = next.findIndex((anime) => anime.id === mediaId);
-    next.unshift(...next.splice(index, 1));
-  }
+  const next = library.slice();
+  if (!existing) next.unshift(updated);
+  else if (justWatched && index > 0) {
+    next.splice(index, 1);
+    next.unshift(updated);
+  } else next[index] = updated;
   libraryCache.set(userId, next);
   persistLibrary(userId, next);
 }
@@ -156,9 +120,10 @@ export function getFreshQuickLogEntry(userId: string, mediaId: number): QuickLog
   return at !== undefined && Date.now() - at < ENTRY_FRESH_MS ? entryCache.get(key) ?? null : null;
 }
 export function getCachedQuickLogEntryForActiveUser(mediaId: number): QuickLogEntry | null {
-  return activeQuickLogUserId ? getCachedQuickLogEntry(activeQuickLogUserId, mediaId) : null;
+  const userId = currentUserId();
+  return userId ? getCachedQuickLogEntry(userId, mediaId) : null;
 }
-export function getActiveQuickLogUserId() { return activeQuickLogUserId; }
+export { currentUserId as getActiveQuickLogUserId };
 /** The entry's AniList dates and rewatch count, from the list as it was last loaded (recaps). */
 export function quickLogEntryDates(userId: string, mediaId: number): { startedAt: string | null; completedAt: string | null; repeat: number; rewatching: boolean; updatedAt: number | null } | null {
   const meta = metaCache.get(entryCacheKey(userId, mediaId));
@@ -249,7 +214,6 @@ async function restoreQuickLogLibrary(userId: string): Promise<Anime[] | null> {
 /** Forget every member's library in memory and their saved files (sign-out). */
 export function forgetQuickLogLibraries() {
   libraryGeneration++;
-  activeQuickLogUserId = null;
   removeLibraryFiles();
   libraryCache.clear();
   libraryRestores.clear();
@@ -299,8 +263,7 @@ function announceChange(userId: string, mediaId: number) {
 
 export async function quickLogSession() {
   const session = await loadSession();
-  activeQuickLogUserId = session?.user.id ?? null;
-  return activeQuickLogUserId;
+  return session?.user.id ?? null;
 }
 
 export const QUICK_LOG_TIMEOUT_MESSAGE = "Saving took too long. Check your connection and try again.";
@@ -359,7 +322,7 @@ async function readQuickLogEntry(userId: string, mediaId: number, options: Entry
   const before = entryCache.get(key);
   const generation = libraryGeneration;
   const follows = await followedShows(userId);
-  const own = userId === activeQuickLogUserId || userId === (await loadSession())?.user.id;
+  const own = userId === currentUserId() || userId === (await loadSession())?.user.id;
   const saved = own && options.cacheMs !== 0 ? await savedEntries.read(key).catch(() => null) : null;
   if (generation !== libraryGeneration || options.signal?.aborted) throw new Error("The entry load was cancelled.");
   const snapshot = saved && savedEntries.isFresh(saved) && saved.at >= (libraryLoadedAt.get(userId) ?? 0) ? saved : null;
@@ -504,11 +467,6 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   return stored;
 }
 
-/** Log the next episode (or chapter) with the same capped progress and completion rules in every tracker. */
-export function nextQuickLogProgress(anime: Pick<Anime, "episodes" | "watched">) {
-  return anime.episodes > 0 ? Math.min(anime.watched + 1, anime.episodes) : anime.watched + 1;
-}
-
 const progressWrites = new Map<string, Promise<unknown>>();
 export async function logNextQuickLogEpisode(anime: Anime) {
   const userId = await quickLogSession();
@@ -532,15 +490,8 @@ export async function logNextQuickLogEpisode(anime: Anime) {
 
 // --- watch dates and rewatches ---------------------------------------------------------------------------------------------
 
-export type QuickLogWatch = { startDate: string; endDate: string; sequence: number; updatedAt: string | null; startedAt: string | null; completedAt: string | null };
-export type QuickLogWatchSession = QuickLogWatch & { id: string; createdAt?: string | null };
-
-export function quickLogWatchLabel(sequence: number) {
-  return sequence === 1 ? "Original watch" : `Rewatch ${sequence - 1}`;
-}
-
 /** Earlier watches' dates, kept on the phone when a rewatch starts (AniList only stores the current watch's). */
-type PastWatch = { sequence: number; startDate: string; endDate: string };
+type PastWatch = { sequence: number; progress?: number; volumes?: number; startDate: string; endDate: string };
 const PAST_WATCHES = "past-watches";
 async function pastWatches(userId: string, mediaId: number): Promise<PastWatch[]> {
   const all = await readLocal<Record<string, PastWatch[]>>(PAST_WATCHES, userId, {});
@@ -559,6 +510,7 @@ async function ensureMeta(userId: string, mediaId: number): Promise<EntryMeta> {
 
 function watchFromMeta(meta: EntryMeta): QuickLogWatch {
   return {
+    repeating: meta.aniStatus === "REPEATING",
     startDate: meta.startedAt ?? "", endDate: meta.completedAt ?? "", sequence: meta.repeat + (meta.aniStatus === "REPEATING" ? 2 : 1),
     updatedAt: meta.updatedAt ? new Date(meta.updatedAt * 1000).toISOString() : null, startedAt: meta.startedAt, completedAt: meta.completedAt,
   };
@@ -592,25 +544,11 @@ export async function saveQuickLogPastWatchDates(userId: string, mediaId: number
   if (validation) throw new Error(validation);
   if (startDate === previous.startDate && endDate === previous.endDate) return previous;
   const past = await pastWatches(userId, mediaId);
+  const saved = past.find((watch) => watch.sequence === previous.sequence);
   const others = past.filter((watch) => watch.sequence !== previous.sequence);
-  await setPastWatches(userId, mediaId, [...others, { sequence: previous.sequence, startDate, endDate }].sort((a, b) => a.sequence - b.sequence));
+  await setPastWatches(userId, mediaId, [...others, { ...saved, sequence: previous.sequence, startDate, endDate }].sort((a, b) => a.sequence - b.sequence));
   announceChange(userId, mediaId);
   return { ...previous, startDate, endDate, startedAt: startDate || null, completedAt: endDate || null };
-}
-
-/** Dates are calendar days. */
-export function quickLogDateError(startDate: string, endDate: string): string | null {
-  for (const [label, value] of [["Start", startDate], ["End", endDate]]) {
-    if (value && (value.startsWith("0000-") || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + "T00:00:00Z")) || new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value)) return `${label} date must be a valid date in YYYY-MM-DD format.`;
-  }
-  return startDate && endDate && endDate < startDate ? "End date must be on or after the start date." : null;
-}
-
-export function quickLogDateChanges(previous: QuickLogWatch, startDate: string, endDate: string): Pick<EntryChanges, "startedAt" | "completedAt"> {
-  const changes: Pick<EntryChanges, "startedAt" | "completedAt"> = {};
-  if (startDate !== previous.startDate) changes.startedAt = isoToFuzzy(startDate);
-  if (endDate !== previous.endDate) changes.completedAt = isoToFuzzy(endDate);
-  return changes;
 }
 
 export async function saveQuickLogWatchDates(userId: string, mediaId: number, previous: QuickLogWatch, startDate: string, endDate: string, _entry: QuickLogEntry, _librarySaved: boolean) {
@@ -626,10 +564,14 @@ export async function saveQuickLogWatchDates(userId: string, mediaId: number, pr
 async function beginQuickLogRewatch(userId: string, mediaId: number): Promise<void> {
   if (await quickLogSession() !== userId) throw new Error("Your session changed. Sign in again.");
   const meta = await ensureMeta(userId, mediaId);
+  if (meta.aniStatus !== "COMPLETED") throw new Error(LIBRARY_CHANGED_MESSAGE);
   const finished = watchFromMeta(meta);
+  const title = libraryCache.get(userId)?.find((item) => item.id === mediaId) ?? cachedMedia(mediaId);
+  const progress = getCachedQuickLogEntry(userId, mediaId)?.episodes || title?.episodes;
+  const manga = title?.kind === "manga";
   const past = await pastWatches(userId, mediaId);
-  await setPastWatches(userId, mediaId, [...past.filter((watch) => watch.sequence !== finished.sequence), { sequence: finished.sequence, startDate: finished.startDate, endDate: finished.endDate }]);
-  const row = await saveEntry(mediaId, { status: "REPEATING", progress: 0, startedAt: isoToFuzzy(today()), completedAt: null });
+  await setPastWatches(userId, mediaId, [...past.filter((watch) => watch.sequence !== finished.sequence), { sequence: finished.sequence, progress, volumes: manga ? title.volumesRead || title.volumes : undefined, startDate: finished.startDate, endDate: finished.endDate }]);
+  const row = await saveEntry(mediaId, { status: "REPEATING", progress: 0, ...(manga ? { progressVolumes: 0 } : {}), startedAt: isoToFuzzy(today()), completedAt: null });
   updateEntryFromSavedRow(userId, mediaId, row);
   announceChange(userId, mediaId);
   await markRecommendationsStale(userId);
@@ -646,13 +588,15 @@ export async function cancelQuickLogRewatch(userId: string, mediaId: number, pre
   if (previous.sequence < 2) throw new Error("The original watch cannot be cancelled.");
   if (await quickLogSession() !== userId) throw new Error("Your session changed. Sign in again.");
   const meta = await ensureMeta(userId, mediaId);
-  if (meta.aniStatus !== "REPEATING") throw new Error(LIBRARY_CHANGED_MESSAGE);
+  if (meta.aniStatus !== "REPEATING" || previous.id !== "current" || previous.sequence !== watchFromMeta(meta).sequence) throw new Error(LIBRARY_CHANGED_MESSAGE);
   const past = await pastWatches(userId, mediaId);
   const restored = past.find((watch) => watch.sequence === previous.sequence - 1);
-  const total = cachedMedia(mediaId)?.episodes ?? 0;
+  const title = libraryCache.get(userId)?.find((item) => item.id === mediaId) ?? cachedMedia(mediaId);
   const row = await saveEntry(mediaId, {
-    status: "COMPLETED", progress: total || undefined,
-    startedAt: isoToFuzzy(restored?.startDate), completedAt: isoToFuzzy(restored?.endDate),
+    status: "COMPLETED", repeat: meta.repeat, progress: restored?.progress || title?.episodes || undefined,
+    ...(title?.kind === "manga" ? { progressVolumes: restored?.volumes ?? title.volumes ?? undefined } : {}),
+    // A repeat started elsewhere has no local history. Do not erase dates we cannot restore.
+    ...(restored ? { startedAt: isoToFuzzy(restored.startDate), completedAt: isoToFuzzy(restored.endDate) } : {}),
   });
   await setPastWatches(userId, mediaId, past.filter((watch) => watch.sequence < previous.sequence - 1));
   updateEntryFromSavedRow(userId, mediaId, row);
@@ -678,7 +622,7 @@ function updateEntryFromSavedRow(userId: string, mediaId: number, row: ListEntry
  * while a load is already running share it.
  */
 export async function loadQuickLogLibrary(userId: string, options: { persist?: boolean; priority?: GqlOptions["priority"]; force?: boolean } = {}): Promise<Anime[]> {
-  if (options.persist === false && getActiveQuickLogUserId() !== userId) memoryOnlyLibraries.add(userId);
+  if (options.persist === false && currentUserId() !== userId) memoryOnlyLibraries.add(userId);
   const generation = libraryGeneration;
   if (!options.force) {
     const saved = getCachedQuickLogLibrary(userId) ?? (options.persist === false ? null : await readCachedQuickLogLibrary(userId));

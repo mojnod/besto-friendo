@@ -1,11 +1,11 @@
 import { chromeBlurMock } from "./helpers/chart-mocks.mjs";
-chromeBlurMock.setChromeBlurPaused = () => {};
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 
+chromeBlurMock.setChromeBlurPaused = () => {};
 const compile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 function FlatList({ data = [], renderItem, ListEmptyComponent }) {
   return { type: "FlatList", props: { children: data.length ? data.map((item, index) => renderItem({ item, index })) : ListEmptyComponent ?? null } };

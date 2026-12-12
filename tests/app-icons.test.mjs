@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { loadModule, reactMock, jsxRuntime } from "./helpers/chart-mocks.mjs";
 
 const assets = {
+  "../../assets/streaming/youtube.png": "YouTube",
   "../../assets/icons/octicons/paper-airplane-24.svg": "PaperAirplane24",
   "../../assets/icons/octicons/cursor-24.svg": "Cursor24",
   "../../assets/icons/octicons/library-24.svg": "Library24",
@@ -11,17 +12,16 @@ const assets = {
 };
 const icons = loadModule("src/design/icon-map.ts", assets);
 const octicons = JSON.parse(fs.readFileSync("node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Octicons.json", "utf8"));
-const brands = JSON.parse(fs.readFileSync("node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json", "utf8"));
 const colors = { icon: "#AABBCC", text: "#FFFFFF" };
 const { Icon } = loadModule("src/design/ui.tsx", {
   react: reactMock, "react/jsx-runtime": jsxRuntime,
   "react-native": { View: "View", StyleSheet: { create: value => value } },
   "expo-image": { Image: "Image" },
-  "@expo/vector-icons/Octicons": "Octicons", "@expo/vector-icons/Ionicons": "BrandIcon",
+  "@expo/vector-icons/Octicons": "Octicons",
   "./icon-map": icons, "./theme": { useTheme: () => ({ colors }) },
 });
 
-test("every interface icon resolves to Octicons artwork with its size, color and layout preserved", () => {
+test("every interface icon resolves to artwork with its size, color and layout preserved", () => {
   for (const [name, glyph] of Object.entries(icons.ICON_GLYPHS)) {
     assert.ok(Number.isInteger(octicons[glyph]), `${name} must map to a bundled glyph`);
     const style = { lineHeight: 26, includeFontPadding: false };
@@ -54,7 +54,7 @@ test("every interface icon resolves to Octicons artwork with its size, color and
 });
 
 test("SVG artwork is bundled at its native optical size", () => {
-  for (const file of Object.keys(assets)) {
+  for (const file of Object.keys(assets).filter(path => path.endsWith(".svg"))) {
     const svg = fs.readFileSync(`src/design/${file}`, "utf8");
     const size = file.endsWith("-16.svg") ? 16 : 24;
     assert.ok(svg.includes(`viewBox="0 0 ${size} ${size}"`));
@@ -88,12 +88,6 @@ test("vertical menus and swap controls retain their orientation", () => {
   assert.equal(Icon({ name: "ellipsis-horizontal" }).props.style, undefined);
 });
 
-test("provider and social brand logos retain their original glyphs", () => {
-  for (const name of Object.keys(icons.BRAND_ICONS)) {
-    const rendered = Icon({ name, color: "white" });
-    assert.equal(rendered.type, "BrandIcon");
-    assert.equal(rendered.props.name, name);
-    assert.ok(Number.isInteger(brands[name]));
-  }
-  assert.equal(icons.isBrandIcon("heart"), false);
+test("post composer reuses the streaming logo without an extra font", () => {
+  assert.equal(Icon({ name: "logo-youtube" }).props.children.props.source, "YouTube");
 });

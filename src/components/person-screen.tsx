@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,6 +20,33 @@ export const openCharacter = (id: number) => router.push({ pathname: "/character
 export const openStaff = (id: number) => router.push({ pathname: "/staff/[id]" as never, params: { id: String(id) } } as never);
 export const openStudio = (id: number) => router.push({ pathname: "/studio/[id]" as never, params: { id: String(id) } } as never);
 const openTitle = (anime: Anime) => router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } });
+
+/** A route keyed by id starts from its cached first page. Later pages belong to that route's grids. */
+export function usePersonPage<Page, Cursor>(
+  id: number, peek: (id: number) => Page | null, fetchPage: (id: number) => Promise<Page | null>,
+  initialCursor: Cursor, missing: string, failed: string,
+) {
+  const [page, setPage] = useState(() => peek(id));
+  const [error, setError] = useState<string | null>(null);
+  const [firstCursor] = useState(() => initialCursor);
+  const [next, setNext] = useState(() => firstCursor);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    fetchPage(id).then((result) => {
+      if (!active) return;
+      if (!result) { setError(missing); return; }
+      setPage(result);
+      setNext(() => firstCursor);
+    }, (cause) => { if (active) setError(messageOf(cause, failed)); });
+    return () => { active = false; };
+  }, [id, fetchPage, firstCursor, missing, failed, attempt]);
+  function retry() {
+    setError(null);
+    setAttempt((value) => value + 1);
+  }
+  return { page, setPage, next, setNext, loading: !page && !error, error: page ? null : error, onRetry: retry };
+}
 
 /** The frame every character, staff and studio page shares: header, then a loading form, an error, or the page. */
 export function PersonScreen({ title, loading, error, onRetry, children }: { title: string; loading: boolean; error: string | null; onRetry: () => void; children: ReactNode }) {

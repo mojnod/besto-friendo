@@ -1,29 +1,10 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
 import { Animated, Pressable, Text, View } from "react-native";
-import type { GestureType } from "react-native-gesture-handler";
 import type { Anime } from "../data/anime";
-import { SERIES_COLORS, withAlpha } from "../data/chart-colors";
-import { heatReadout } from "../data/heat-grid";
-/** How dark a day is drawn on the activity grid. */
-function activityLevel(points: number): 0 | 1 | 2 | 3 {
-  return points <= 0 ? 0 : points < 8 ? 1 : points < 20 ? 2 : 3;
-}
-import { calendarWeeks, dayKey, ratingBands, summarize, type ActivityPoints } from "../data/profile-stats";
+import { summarize } from "../data/profile-stats";
 import { formatBucketScore } from "../data/rating-buckets";
-import { Section, useUI } from "../design/ui";
-import { useTheme } from "../design/theme";
+import { useUI } from "../design/ui";
 import { Pop } from "../design/motion";
-import { Progress } from "./app-ui";
 import { introWindow, useIntro } from "./chart-motion";
-import { HeatGrid, type HeatCell } from "./heat-grid";
-import { ProfilePosterRow, type ProfilePoster } from "./profile-poster-row";
-import { ShowMore, StatGrid, StatsChapter } from "./recap-sections";
-
-const NO_ACTIVITY: ActivityPoints[] = [];
-// Anime Days' shading, so a day looks the same in both grids.
-const LEVEL_ALPHA = [0, 0.4, 0.67, 1] as const;
-
-type BreakdownRow = { name: string; count: number };
 
 /**
  * The bars rise from the baseline, left to right, once `active` (the page is in view). With `onSelect`, tapping a bar
@@ -63,12 +44,4 @@ export function ProfileRatingDistribution({ library, compact = false, monochrome
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: "#858A94" }} /><Text style={[s.small, { fontSize: 9 }]}>No status</Text></View>
     </View>}
   </View>;
-}
-
-function formatWatchTime(minutes: number) {
-  const hours = Math.round(minutes / 60);
-  if (hours < 1) return `${minutes} min`;
-  const wholeDays = Math.floor(hours / 24);
-  const remainingHours = hours % 24;
-  return wholeDays ? `${wholeDays}d ${remainingHours}h` : `${hours.toLocaleString()}h`;
 }

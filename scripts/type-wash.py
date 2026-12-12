@@ -1,10 +1,10 @@
 """Draw the Besto Type card's light wash: a sweeping band of light with heavy grain, as two alpha masks.
 
 The card tints them at run time (`tintColor`), so one set of files serves every pair of colours:
-  assets/wash/band.png    the upper half of the sweep, tinted with the strongest archetype's family colour
-  assets/wash/band-2.png  the lower half and the far swell, tinted with the second archetype's colour; the two
+  assets/wash/band.webp    the upper half of the sweep, tinted with the strongest archetype's family colour
+  assets/wash/band-2.webp  the lower half and the far swell, tinted with the second archetype's colour; the two
                           halves cross-fade along the arc, so the light shifts from one colour into the other
-  assets/wash/core.png    the bright ridge inside it, tinted with a near-white version of the first colour
+  assets/wash/core.webp    the bright ridge inside it, tinted with a near-white version of the first colour
 
 The grain is baked into the alpha rather than laid over the top, so it is strongest where the light is and fades
 out with it, the way it does in a printed or film gradient. The masks are drawn at the card's pixel size on a 3x
@@ -70,12 +70,12 @@ LEVELS = 24  # the grain already dithers between steps, so 24 alpha levels look 
 
 
 def save(mask, name):
-    # An indexed PNG: LEVELS entries, all white, each with its own transparency. A third the size of grey+alpha.
     index = np.round(mask * (LEVELS - 1)).astype(np.uint8)
     img = Image.fromarray(index, "P")
     img.putpalette([255, 255, 255] * LEVELS)
     alphas = bytes(round(i / (LEVELS - 1) * 255) for i in range(LEVELS))
-    img.save(os.path.join(OUT, name), optimize=True, transparency=alphas)
+    img.info["transparency"] = alphas
+    img.convert("RGBA").save(os.path.join(OUT, name), lossless=True, method=6)
 
 
 def preview(first, second, core, path):
@@ -103,8 +103,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     os.makedirs(OUT, exist_ok=True)
     first, second, core = fields()
-    save(first, "band.png")
-    save(second, "band-2.png")
-    save(core, "core.png")
+    save(first, "band.webp")
+    save(second, "band-2.webp")
+    save(core, "core.webp")
     if args.preview:
         preview(first, second, core, args.preview)

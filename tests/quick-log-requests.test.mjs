@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { loadModule } from "./helpers/chart-mocks.mjs";
 import { loadKeyedCache } from "./helpers/keyed-cache.mjs";
 import { memoryDeviceCache } from "./helpers/recommendation-cache.mjs";
 
@@ -19,6 +20,8 @@ const fuzzy = (date) => {
   return { year, month, day };
 };
 
+const rules = loadModule("src/data/quick-log-rules.ts", { "./anilist/media": { isoToFuzzy: fuzzy } });
+
 function harness({
   device = memoryDeviceCache(),
   library = null,
@@ -31,18 +34,23 @@ function harness({
   const exports = {};
   const requests = [];
   const keyed = loadKeyedCache(device);
+  const local = new Map();
   let row = initialRow ? { ...initialRow, startedAt: initialRow.startedAt ? { ...initialRow.startedAt } : null, completedAt: initialRow.completedAt ? { ...initialRow.completedAt } : null } : null;
   const statuses = { watching: "CURRENT", completed: "COMPLETED", plan: "PLANNING" };
   vm.runInNewContext(source, {
     exports,
     require(name) {
       switch (name) {
+        case "./quick-log-rules": return rules;
         case "./keyed-cache": return keyed;
         case "./library-file": return { readLibrarySnapshot: async () => library, saveLibraryFile: (...args) => onSaveLibraryFile?.(...args) };
         case "./device-cache": return device;
-        case "./session": return { loadSession: async () => ({ user: { id: "1" } }) };
+        case "./session": return { currentUserId: () => "1", loadSession: async () => ({ user: { id: "1" } }) };
         case "./release": return { titleIsUnreleased: async () => false };
-        case "./local-store": return { readLocal: async (_name, _id, fallback) => fallback };
+        case "./local-store": return {
+          readLocal: async (name, id, fallback) => local.get(name + id) ?? fallback,
+          updateLocal: async (name, id, fallback, update) => local.set(name + id, update(local.get(name + id) ?? fallback)),
+        };
         case "./feed-cache": return { invalidateFeeds() {} };
         case "./recommendation-cache": return { markRecommendationsStale: async () => undefined };
         case "./persona-progress": return { notePersonaProgress: async () => undefined };
@@ -59,7 +67,7 @@ function harness({
           saveEntry: async (_id, changes) => { requests.push({ write: { ...changes } }); row = { id: row?.id ?? 456, ...(row ?? {}), ...changes }; return row; },
           deleteEntry: async (id) => { requests.push({ delete: id }); row = null; },
           setFavourite: async (_kind, _id, want) => { requests.push({ favourite: want }); return want; },
-          appStatus: (value) => Object.keys(statuses).find((key) => statuses[key] === value) ?? null,
+          appStatus: (value) => value === "REPEATING" ? "watching" : Object.keys(statuses).find((key) => statuses[key] === value) ?? null,
           aniListStatus: (value, previous) => value === "watching" && previous === "REPEATING" ? "REPEATING" : statuses[value],
           entryScore: (value) => value ?? null,
         };
@@ -147,6 +155,24 @@ test("a fresh saved entry restores the editor's exact progress, note and dates a
   assert.equal(writeOptions[0].sealed, true);
   await restarted.loadQuickLogEditor("1", 42, { cacheMs: 0 });
   assert.deepEqual(restarted.requests, [{ read: true }]);
+});
+
+test("rating preserves order, progress moves the edited row first and removal keeps other rows intact", async () => {
+  const rows = [41, 42, 43].map(id => ({ ...title, id, score: 7, status: "watching" }));
+  const log = harness({ library: { rows, syncedAt: Date.now() } });
+  const original = await log.loadQuickLogLibrary("1");
+  const entry = log.getCachedQuickLogEntryForActiveUser(42);
+  const rated = await log.saveQuickLogEntry("1", 42, entry, { ...entry, score: 8 }, false, 12);
+  const ratedRows = log.getCachedQuickLogLibrary("1");
+  assert.equal(ratedRows[1].score, 8);
+  assert.equal(original[1].score, 7);
+  assert.equal(ratedRows[0], original[0]);
+  const progressed = await log.saveQuickLogEntry("1", 42, rated, { ...rated, episodes: 3 }, false, 12);
+  const next = log.getCachedQuickLogLibrary("1");
+  assert.deepEqual(Array.from(next, item => item.id), [42, 41, 43]);
+  await log.saveQuickLogEntry("1", 42, progressed, log.emptyQuickLogEntry, false, 12);
+  assert.deepEqual(Array.from(log.getCachedQuickLogLibrary("1"), item => item.id), [41, 43]);
+  assert.equal(next.length, 3);
 });
 
 test("deleting after restoring a fresh library fetches entry meta so deleteEntry runs", async () => {
@@ -505,4 +531,38 @@ test("manga completion fills all chapters and volumes for both explicit complete
   await Promise.resolve();
   resolveSave();
   await pending;
+});
+
+for (const kind of ["anime", "manga"]) test("cancelling an active repeat restores " + kind + " progress, dates and repeat count", async () => {
+  const media = { ...title, kind, episodes: 0, volumes: kind === "manga" ? 4 : null };
+  const log = harness({ media, initialRow: { id: 123, status: "COMPLETED", progress: 12, score: 8, repeat: 2,
+    startedAt: fuzzy("2025-01-02"), completedAt: fuzzy("2025-04-07") } });
+  const original = await log.loadQuickLogEditor("1", 42);
+  assert.equal(original.watch.repeating, false);
+  assert.equal(original.watch.sequence, 3);
+  const active = await log.startQuickLogRewatch("1", 42);
+  assert.equal(active.watch.repeating, true);
+  assert.equal(active.entry.episodes, 0);
+  const sessions = await log.loadQuickLogWatchSessions("1", 42);
+  await assert.rejects(log.cancelQuickLogRewatch("1", 42, sessions[0]));
+  const result = await log.cancelQuickLogRewatch("1", 42, sessions.at(-1));
+  assert.equal(result.entry.episodes, 12);
+  assert.equal(result.entry.score, 8);
+  assert.equal(result.watch.repeating, false);
+  assert.equal(result.watch.sequence, 3);
+  assert.equal(result.watch.startDate, "2025-01-02");
+  assert.equal(result.watch.endDate, "2025-04-07");
+  assert.equal(result.sessions.length, 1);
+  assert.equal(log.requests.at(-1).write.repeat, 2);
+  if (kind === "manga") {
+    assert.equal(log.requests[1].write.progressVolumes, 0);
+    assert.equal(log.requests.at(-1).write.progressVolumes, 4);
+  }
+});
+
+test("cancelling a repeat without local history does not explicitly erase dates", async () => {
+  const log = harness({ initialRow: { id: 123, status: "REPEATING", progress: 3, score: 8, repeat: 0 } });
+  const { sessions } = await log.loadQuickLogEditor("1", 42);
+  await log.cancelQuickLogRewatch("1", 42, sessions.at(-1));
+  assert.deepEqual(log.requests.at(-1).write, { status: "COMPLETED", progress: 12, repeat: 0 });
 });

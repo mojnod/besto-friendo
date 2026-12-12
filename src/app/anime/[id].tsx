@@ -24,7 +24,7 @@ import { TitleStats, TitleStatsSkeleton, TrailerCard } from "../../components/ti
 import { PeopleRail, openCharacter, openStaff, openStudio } from "../../components/person-screen";
 import { ServiceMark } from "../../components/service-mark";
 import {
-  ANIME_DETAIL_BANNER_HEIGHT, ANIME_DETAIL_SUGGESTION_HEIGHT, AnimeDetailSkeleton,
+  ANIME_DETAIL_BANNER_HEIGHT, AnimeDetailSkeleton,
   AnimeRatingSkeleton, AnimeReviewsSkeleton, AnimeStreamingSkeleton, animeDetailLayout,
 } from "../../components/anime-detail-skeleton";
 import { rememberReviewPreview } from "../../data/feed-preview";

@@ -159,8 +159,9 @@ export const ICON_GLYPHS = {
   "format-code": "code",
 } as const satisfies Record<string, ComponentProps<typeof Octicons>["name"]>;
 
-/** Primer artwork missing from the font, or supplied at a more suitable optical size. */
+/** Tinted artwork shared across the app. */
 export const ICON_ASSETS = {
+  "logo-youtube": require("../../assets/streaming/youtube.png"),
   library: require("../../assets/icons/octicons/library-24.svg"),
   "library-outline": require("../../assets/icons/octicons/library-24.svg"),
   cursor: require("../../assets/icons/octicons/cursor-24.svg"),
@@ -175,17 +176,6 @@ export const ICON_ASSETS = {
   "sad-outline": require("../../assets/icons/octicons/smiley-frown-16.svg"),
 } as const;
 
-/** Provider and social trademarks retain their existing brand glyphs. */
-export const BRAND_ICONS = {
-  "logo-apple": "logo-apple",
-  "logo-discord": "logo-discord",
-  "logo-google": "logo-google",
-  "logo-instagram": "logo-instagram",
-  "logo-tiktok": "logo-tiktok",
-  "logo-x": "logo-x",
-  "logo-youtube": "logo-youtube",
-} as const;
-
 export type FontIconName = keyof typeof ICON_GLYPHS;
 export type AssetIconName = keyof typeof ICON_ASSETS;
 export type AppIconName = FontIconName | AssetIconName;
@@ -195,7 +185,5 @@ export const ICON_ROTATIONS: Partial<Record<AppIconName, "90deg">> = {
   "swap-vertical": "90deg",
   "swap-vertical-outline": "90deg",
 };
-export type BrandIconName = keyof typeof BRAND_ICONS;
-export type IconName = AppIconName | BrandIconName;
-export const isBrandIcon = (name: IconName): name is BrandIconName => Object.prototype.hasOwnProperty.call(BRAND_ICONS, name);
+export type IconName = AppIconName;
 export const isAssetIcon = (name: IconName): name is AssetIconName => Object.prototype.hasOwnProperty.call(ICON_ASSETS, name);

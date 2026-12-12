@@ -264,8 +264,8 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     if (item === "Analytics") return <ProfileStatsTab key={`${userId}:${refreshKey}`} userId={userId} library={library.items} libraryLoading={library.loading} own={own} name={name} active={active} pageSwipeGesture={swipe} />;
     if (item === "Library") return <View style={{ paddingHorizontal: 20, paddingTop: 12 }}><ProfileLibrary library={library.items} loading={library.loading} ownProfile={own} signedIn={Boolean(viewerId)} error={library.error} userId={userId} refreshKey={refreshKey} offsets={offsets} scrollRef={scrollRef} viewportHeight={viewportHeight} active={active} /></View>;
     if (item === "Diary") return <ProfileDiary userId={userId} refreshKey={refreshKey} />;
-    if (item === "Activity") return <ActivityTab userId={userId} own={own} viewerId={viewerId ?? null} name={name} refreshKey={refreshKey} />;
-    return <ReviewsTab userId={userId} own={own} refreshKey={refreshKey} />;
+    if (item === "Activity") return <ActivityTab key={userId} userId={userId} own={own} viewerId={viewerId ?? null} name={name} refreshKey={refreshKey} />;
+    return <ReviewsTab key={userId} userId={userId} own={own} refreshKey={refreshKey} />;
   };
 
   const body = profileState === "missing" ? <Text style={[s.body, { padding: 20 }]}>This AniList member could not be found.</Text>
@@ -448,28 +448,42 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
   const [posts, setPosts] = useState<FeedPost[]>(() => saved?.posts ?? []);
   const [page, setPage] = useState(saved ? 1 : 0);
   const [hasMore, setHasMore] = useState(saved?.hasMore ?? true);
-  const [loading, setLoading] = useState(!saved?.posts.length);
+  const [loading, setLoading] = useState(true);
+  const [lastRefresh, setLastRefresh] = useState(refreshKey);
   const [error, setError] = useState("");
   const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
   const [now] = useState(() => Date.now());
-  const load = useCallback(async (next: number) => {
+  if (lastRefresh !== refreshKey) {
+    setLastRefresh(refreshKey);
     setLoading(true); setError("");
-    try {
-      if (next === 1) {
-        await paintProfileActivity(userId, (result, fresh) => {
+  }
+  const activityRequest = useRef(0);
+  const load = useCallback((next: number) => {
+    const serial = ++activityRequest.current;
+    const work = next === 1
+      ? paintProfileActivity(userId, (result, fresh) => {
+          if (serial !== activityRequest.current) return;
           setPosts(result.posts); setPage(1); setHasMore(result.hasMore);
           // A saved empty page is not proof there are none now: keep the skeleton until AniList says so.
           if (fresh || result.posts.length) setLoading(false);
-        }, takeProfileRefresh(userId, "activity"));
-      } else {
-        const result = await fetchUserFeed(userId, "all", next);
-        setPosts((current) => [...current, ...result.posts]);
-        setPage(next); setHasMore(result.hasMore);
-      }
-    } catch (cause) { setError(messageOf(cause, "Posts could not be loaded.")); }
-    finally { setLoading(false); }
+        }, takeProfileRefresh(userId, "activity"))
+      : fetchUserFeed(userId, "all", next).then((result) => {
+          if (serial !== activityRequest.current) return;
+          setPosts((current) => [...current, ...result.posts]);
+          setPage(next); setHasMore(result.hasMore);
+        });
+    return work.catch((cause) => {
+      if (serial === activityRequest.current) setError(messageOf(cause, "Posts could not be loaded."));
+    }).finally(() => { if (serial === activityRequest.current) setLoading(false); });
   }, [userId]);
-  useEffect(() => { void load(1); }, [load, refreshKey]);
+  useEffect(() => {
+    void load(1);
+    return () => { activityRequest.current += 1; };
+  }, [load, refreshKey]);
+  function loadNext() {
+    setLoading(true); setError("");
+    void load(posts.length ? page + 1 : 1);
+  }
   function like(post: FeedPost) {
     if (!viewerId) { showNotice("Sign in with AniList to like posts."); return; }
     const liked = !post.liked;
@@ -488,10 +502,10 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
       invalidateFeeds();
     }} />}
     {loading && !posts.length && <FeedSkeleton label="Loading posts" rows={3} />}
-    {!!error && <Pressable onPress={() => void load(posts.length ? page + 1 : 1)}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+    {!!error && <Pressable onPress={loadNext}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
     {!loading && !error && !posts.length && <Text style={[s.small, { paddingVertical: 12 }]}>No posts yet.</Text>}
     {posts.filter((post) => !isBlocked(post.user.id)).map((post) => <PostCard key={post.key} post={post} now={now} onLike={like} onMenu={setMenuPost} />)}
-    {hasMore && posts.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={() => void load(page + 1)} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
+    {hasMore && posts.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={loadNext} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
     <PostMenu post={menuPost} viewerId={viewerId} onClose={() => setMenuPost(null)}
       onDelete={(post) => { void deletePost(post.id).then(() => { setPosts((current) => current.filter((row) => row.id !== post.id)); patchProfileActivity(userId, (current) => current.filter((row) => row.id !== post.id)); invalidateFeeds(); }, (cause: unknown) => showNotice(messageOf(cause, "The post could not be deleted."))); }}
       onHide={(post) => { void blockUser(post.user.id); }} />
@@ -502,9 +516,13 @@ function ReviewsTab({ userId, own, refreshKey }: { userId: string; own: boolean;
   const { s } = useUI();
   const [reviews, setReviews] = useState<ProfileReview[] | null>(() => peekProfileReviews(userId)?.length ? peekProfileReviews(userId)! : null);
   const [error, setError] = useState("");
+  const [lastRefresh, setLastRefresh] = useState(refreshKey);
+  if (lastRefresh !== refreshKey) {
+    setLastRefresh(refreshKey);
+    setError("");
+  }
   useEffect(() => {
     let active = true;
-    setError("");
     // Saved reviews at once; an empty saved list waits for AniList before saying there are none.
     void paintProfileReviews(userId, (items, fresh) => { if (active && (fresh || items.length)) setReviews(items); }, takeProfileRefresh(userId, "reviews"))
       .catch((cause: unknown) => { if (active) setError(messageOf(cause, "Reviews could not be loaded.")); });
@@ -525,22 +543,33 @@ function PeopleSheet({ userId, kind, onClose }: { userId: string | null; kind: "
   const [people, setPeople] = useState<FeedUser[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const load = useCallback(async (id: string, next: number) => {
-    setLoading(true);
-    try {
-      const result = kind === "Followers" ? await fetchFollowers(id, next) : await fetchFollowing(id, next);
+  const [loading, setLoading] = useState(Boolean(userId));
+  const target = userId && userId + ":" + kind;
+  const [previousTarget, setPreviousTarget] = useState(target);
+  if (previousTarget !== target) {
+    setPreviousTarget(target);
+    if (target) { setPeople([]); setPage(0); setHasMore(false); setLoading(true); }
+  }
+  const request = useRef(0);
+  const load = useCallback((id: string, next: number) => {
+    const serial = ++request.current;
+    const fetchPeople = kind === "Followers" ? fetchFollowers : fetchFollowing;
+    return fetchPeople(id, next).then((result) => {
+      if (serial !== request.current) return;
       setPeople((current) => next === 1 ? result.users : [...current, ...result.users]);
       setPage(next); setHasMore(result.hasMore);
-    } catch { /* The sheet shows what loaded. */ }
-    finally { setLoading(false); }
+    }).catch(() => { /* The sheet shows what loaded. */ })
+      .finally(() => { if (serial === request.current) setLoading(false); });
   }, [kind]);
-  useEffect(() => { if (userId) { setPeople([]); void load(userId, 1); } }, [userId, load]);
+  useEffect(() => {
+    if (userId) void load(userId, 1);
+    return () => { request.current += 1; };
+  }, [userId, load]);
   return <SheetModal visible={Boolean(userId)} onClose={onClose} closeLabel={`Close ${kind.toLowerCase()}`} grabber>
     <View style={{ height: height * 0.7, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 18, paddingBottom: insets.bottom }}>
       <Text accessibilityRole="header" style={[s.sectionTitle, { paddingHorizontal: 18, paddingBottom: 8 }]}>{kind}</Text>
       <FlatList removeClippedSubviews={false} data={people.filter((person) => !isBlocked(person.id))} keyExtractor={(person) => person.id} contentContainerStyle={{ paddingHorizontal: 18 }}
-        onEndReached={() => { if (userId && hasMore && !loading) void load(userId, page + 1); }} onEndReachedThreshold={0.5}
+        onEndReached={() => { if (userId && hasMore && !loading) { setLoading(true); void load(userId, page + 1); } }} onEndReachedThreshold={0.5}
         renderItem={({ item }) => <Pressable accessibilityRole="link" onPress={() => { onClose(); setTimeout(() => openProfile(item), 140); }} style={({ pressed }) => ({ minHeight: 60, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.7 : 1 })}>
           <UserAvatar userId={item.id} url={item.avatar} name={item.name} size={38} />
           <Text numberOfLines={1} style={[s.cardTitle, { flex: 1 }]}>{item.name}</Text>

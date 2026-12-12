@@ -28,7 +28,7 @@ export default function BrowseScreen() {
   const [typed, setTyped] = useState("");
   const [vocab, setVocab] = useState<{ genres: string[]; tags: string[] } | null>(null);
   const [results, setResults] = useState<Results | null>(null);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
+  const [error, setError] = useState<{ filters: BrowseFilters; message: string } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const { columns, width } = usePosterGrid(3);
   const key = JSON.stringify(filters);
@@ -44,14 +44,13 @@ export default function BrowseScreen() {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setError(null);
     browseTitles(filters, 1, controller.signal).then((page) => { if (!controller.signal.aborted) setResults({ key, items: page.items, hasMore: page.hasMore, page: 1 }); },
-      (cause) => { if (!controller.signal.aborted) setError({ key, message: messageOf(cause, "Titles could not be loaded.") }); });
+      (cause) => { if (!controller.signal.aborted) setError({ filters, message: messageOf(cause, "Titles could not be loaded.") }); });
     return () => controller.abort();
   }, [filters, key]);
 
   const current = results?.key === key ? results : null;
-  const failed = !current && error?.key === key;
+  const failed = !current && error?.filters === filters;
   const more = useCallback(() => {
     if (!current?.hasMore || loadingMore) return;
     setLoadingMore(true);

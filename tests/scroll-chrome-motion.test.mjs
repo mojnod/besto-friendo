@@ -201,7 +201,7 @@ test("pull to refresh only claims a downward gesture that starts at the top", ()
   const timings = [];
   const gesture = new Proxy({}, { get: (_, name) => (callback) => { handlers[name] = callback; return gesture; } });
   const { PullToRefresh } = loadModule("src/components/pull-to-refresh.tsx", {
-    react: { useEffect() {}, useMemo: (fn) => fn() }, "react/jsx-runtime": jsxRuntime,
+    react: { useEffect() {}, useMemo: (fn) => fn(), useReducer: () => [0, () => {}] }, "react/jsx-runtime": jsxRuntime,
     "react-native": { ActivityIndicator: "ActivityIndicator", StyleSheet: { create: (styles) => styles } },
     "react-native-gesture-handler": { Gesture: { Pan: () => gesture } },
     "react-native-reanimated": { __esModule: true, default: {}, Easing: { out: (fn) => fn }, interpolate: () => 1, useAnimatedStyle: (fn) => { styles.push(fn); }, useAnimatedReaction: (prepare, react) => reactions.push(() => react(prepare())), useSharedValue: (value) => ({ value }), withTiming: (value) => { timings.push(value); return value; } },

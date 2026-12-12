@@ -9,6 +9,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { type Anime } from "./anime";
+import { keepIfSameJson } from "./same-content";
 import { fetchPublicCatalog } from "./catalog-api";
 import { forgetQuickLogLibraries, getCachedQuickLogEntry, getCachedQuickLogLibrary, isEmptyQuickLogEntry, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "./quick-log";
 
@@ -32,6 +33,10 @@ import { defaultOnboardingPreferences, ONBOARDING_PREFERENCES_KEY, type Onboardi
 
 type AppDataState = {
   library: Anime[];
+  libraryUserId: string | null | undefined;
+  libraryLoading: boolean;
+  libraryFailed: boolean;
+  refreshLibrary: (force?: boolean) => Promise<void>;
   catalog: Anime[];
   catalogLoading: boolean;
   catalogError: string | null;
@@ -45,7 +50,7 @@ type AppDataState = {
   onboardingPreferences: OnboardingPreferences;
   saveOnboardingPreferences: (preferences: OnboardingPreferences) => Promise<void>;
 };
-type LibraryData = Pick<AppDataState, "library" | "updateQuickLog">;
+type LibraryData = Pick<AppDataState, "library" | "libraryUserId" | "libraryLoading" | "libraryFailed" | "refreshLibrary" | "updateQuickLog">;
 type CatalogData = Pick<AppDataState, "catalog" | "catalogLoading" | "catalogError">;
 type Notices = Pick<AppDataState, "notice" | "noticeId" | "noticeUndo">;
 type NoticeActions = Pick<AppDataState, "showNotice" | "dismissNotice" | "pauseNotice">;
@@ -55,8 +60,44 @@ const CatalogContext = createContext<CatalogData | null>(null);
 const NoticesContext = createContext<Notices | null>(null);
 const NoticeActionsContext = createContext<NoticeActions | null>(null);
 const PreferencesContext = createContext<Preferences | null>(null);
+
+// Only compare complete snapshots on refresh. A local edit already preserves untouched row references.
+const keepIfSameLibrary = (rows: Anime[]) => (current: Anime[]) =>
+  current.length === rows.length ? keepIfSameJson(rows)(current) : rows;
+
 export function AppDataProvider({ children }: PropsWithChildren) {
   const [library, setLibrary] = useState<Anime[]>([]);
+  const [libraryUserId, setLibraryUserId] = useState<string | null>();
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryFailed, setLibraryFailed] = useState(false);
+  // Each sign-in gets its own object, even when the member signs back into the same account.
+  const libraryAccount = useRef<{ id: string; pending?: Promise<void> } | null>(null);
+  const refreshLibrary = useCallback((force = false): Promise<void> => {
+    const account = libraryAccount.current;
+    if (!account) return Promise.resolve();
+    if (account.pending && !force) return account.pending;
+    const isCurrent = (): boolean => libraryAccount.current === account && account.pending === pending;
+    const pending = readCachedQuickLogLibrary(account.id).catch(() => null).then(async (cached) => {
+      if (!isCurrent()) return;
+      if (cached) {
+        setLibrary(keepIfSameLibrary(cached));
+        setLibraryLoading(false);
+      }
+      const rows = await loadQuickLogLibrary(account.id, { priority: cached ? "background" : "foreground", force });
+      if (!isCurrent()) return;
+      setLibrary(keepIfSameLibrary(rows));
+      setLibraryFailed(false);
+    }).catch(() => {
+      if (isCurrent()) setLibraryFailed(true);
+    }).finally(() => {
+      if (isCurrent()) {
+        account.pending = undefined;
+        setLibraryLoading(false);
+      }
+    });
+    account.pending = pending;
+    return pending;
+  }, []);
   const [catalog, setCatalog] = useState<Anime[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -87,32 +128,14 @@ export function AppDataProvider({ children }: PropsWithChildren) {
   useEffect(() => () => noticeTimer.clear(), [noticeTimer]);
   useEffect(() => {
     let active = true;
-    let request = 0;
     let memberId: string | null | undefined;
-    const hydrate = async (userId: string, serial: number) => {
-      // The Profile tab's saved copies into memory now, so it opens with them on screen.
-      warmOwnProfile(userId);
-      // Paint the library this device last saw, then refresh it from the server.
-      const cached = await readCachedQuickLogLibrary(userId).catch(() => null);
-      if (!active || serial !== request) return;
-      if (cached) setLibrary(cached);
-      try {
-        const rows = await loadQuickLogLibrary(userId, { priority: cached ? "background" : "foreground" });
-        if (active && serial === request) setLibrary(rows);
-      } catch {
-        if (active && serial === request && !cached) setLibrary([]);
-      }
-    };
     const stopChanges = subscribeQuickLogChanges((userId, mediaId) => {
       if (!active || userId !== memberId) return;
       const saved = getCachedQuickLogLibrary(userId);
       if (saved) setLibrary(saved);
       const entry = getCachedQuickLogEntry(userId, mediaId);
       if (!saved || (entry && !isEmptyQuickLogEntry(entry) && !saved.some((anime) => anime.id === mediaId))) {
-        const serial = request;
-        void loadQuickLogLibrary(userId, { priority: "background" }).then((rows) => {
-          if (active && serial === request) setLibrary(rows);
-        }).catch(() => undefined);
+        void refreshLibrary();
       }
     });
     const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
@@ -122,7 +145,10 @@ export function AppDataProvider({ children }: PropsWithChildren) {
       if (next === memberId) return;
       const previous = memberId;
       memberId = next;
-      const serial = ++request;
+      libraryAccount.current = next ? { id: next } : null;
+      setLibraryUserId(next);
+      setLibraryLoading(Boolean(next));
+      setLibraryFailed(false);
       setLibrary([]);
       forgetTitleDetails();
       if (previous || event === "SIGNED_OUT") {
@@ -134,10 +160,13 @@ export function AppDataProvider({ children }: PropsWithChildren) {
         // The home screen widget showed the last account's shows; it redraws empty until the schedule loads again.
         void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget([], new Map(), false)).catch(() => undefined);
       }
-      if (next) void hydrate(next, serial);
+      if (next) {
+        warmOwnProfile(next);
+        void refreshLibrary();
+      }
     });
-    return () => { active = false; stopChanges(); subscription.unsubscribe(); };
-  }, [dismissNotice]);
+    return () => { active = false; libraryAccount.current = null; stopChanges(); subscription.unsubscribe(); };
+  }, [dismissNotice, refreshLibrary]);
   useEffect(() => {
     AsyncStorage.getItem(ONBOARDING_PREFERENCES_KEY).then((value) => {
       if (value) setOnboardingPreferences(JSON.parse(value) as OnboardingPreferences);
@@ -159,7 +188,10 @@ export function AppDataProvider({ children }: PropsWithChildren) {
     setOnboardingPreferences(preferences);
     await AsyncStorage.setItem(ONBOARDING_PREFERENCES_KEY, JSON.stringify(preferences));
   }, []);
-  const libraryValue = useMemo(() => ({ library, updateQuickLog }), [library, updateQuickLog]);
+  const libraryValue = useMemo(
+    () => ({ library, libraryUserId, libraryLoading, libraryFailed, refreshLibrary, updateQuickLog }),
+    [library, libraryUserId, libraryLoading, libraryFailed, refreshLibrary, updateQuickLog],
+  );
   const catalogValue = useMemo(() => ({ catalog, catalogLoading, catalogError }), [catalog, catalogLoading, catalogError]);
   const noticesValue = useMemo(() => ({ notice, noticeId, noticeUndo }), [notice, noticeId, noticeUndo]);
   const actionsValue = useMemo(() => ({ showNotice, dismissNotice, pauseNotice }), [showNotice, dismissNotice, pauseNotice]);

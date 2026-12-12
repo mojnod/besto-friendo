@@ -1,8 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import vm from "node:vm";
-import ts from "typescript";
 import { jsxRuntime, loadModule, textsOf } from "./helpers/chart-mocks.mjs";
 
 const data = loadModule("src/data/profile-library.ts", { "./media-words": loadModule("src/data/media-words.ts") });

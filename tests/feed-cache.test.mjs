@@ -6,7 +6,6 @@ import ts from "typescript";
 import { memoryDeviceCache } from "./helpers/recommendation-cache.mjs";
 import { loadKeyedCache } from "./helpers/keyed-cache.mjs";
 
-const plain = (value) => JSON.parse(JSON.stringify(value));
 const item = (key, over = {}) => ({ key, kind: "review", userId: "u1", username: "kai", avatar: null, membershipTier: "free", title: `post ${key}`, detail: "", action: "reviewed", reportId: key, activityKey: `review:${key}`, cover: null, mediaUrls: [], posters: [], malId: 1, at: "2026-01-01T00:00:00Z", likeCount: 0, liked: false, commentCount: 0, ...over });
 
 function setup(initial = {}) {

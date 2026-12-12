@@ -1,3 +1,4 @@
+import { AniListSignInButton } from "./anilist-sign-in-button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -165,7 +166,7 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
     <View style={{ width: "100%", maxWidth: 620, alignSelf: "center", paddingHorizontal: 22, paddingTop: 10, paddingBottom: 30, gap: 6 }}>
       {step === 2 && <Button title="Continue" onPress={() => move(CONNECT_STEP)} disabled={!selectedGoals.length} />}
       {step === CONNECT_STEP && <>
-        <Button title={busy ? "Waiting for AniList…" : "Continue with AniList"} onPress={() => void connect()} disabled={busy || !isAuthConfigured} />
+        <AniListSignInButton onPress={() => void connect()} busy={busy} disabled={!isAuthConfigured} />
         <View style={{ alignItems: "center" }}><Pressable accessibilityRole="link" onPress={() => void Linking.openURL(ANILIST_SIGNUP)} hitSlop={8} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12 }}><Text style={s.link}>New to AniList? Create a Free Account</Text></Pressable></View>
       </>}
     </View>

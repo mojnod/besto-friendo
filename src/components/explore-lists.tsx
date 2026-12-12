@@ -1,26 +1,16 @@
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are intentionally mutated by press handlers. */
-import { noteRatingSaved } from "../data/review-prompt";
-import { memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
-import { Pressable, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type RefreshControlProps, type ViewStyle } from "react-native";
-import { GestureDetector, type GestureType } from "react-native-gesture-handler";
-import { Image } from "expo-image";
+import { memo, useCallback, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { Pressable, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type RefreshControlProps, type ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import Reanimated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { CoverImage } from "./cover-image";
-import { RateLogSheet } from "./rate-log-sheet";
-import { LoadingGroup, SkeletonBlock } from "./home-skeletons";
+import { usePosterQuickAction } from "./poster-quick-actions";
 import { POSTER_GRID_GAP, usePosterGridWidth } from "./app-ui";
 import { Icon, useUI } from "../design/ui";
-import { Pop } from "../design/motion";
-import { dragLockHandlers, sidewaysScrollerGesture } from "../design/drag-lock";
-import { cacheAnimePreview } from "../data/anime-detail";
 import { cardMetaLine, genreLine, metaLine } from "../data/chart-meta";
-import { useNoticeActions } from "../data/app-data";
 import { MyTitleColumn, MyTitleLine, useMyTitle } from "./my-title-tag";
 import type { ChartAnime } from "../data/explore-boards";
-import { emptyQuickLogEntry, REMOVE_FROM_LIBRARY, quickWatchStep, getActiveQuickLogUserId, getCachedQuickLogEntry, getFreshQuickLogEntry, loadQuickLogEntry, quickLogSession, type QuickLogEntry } from "../data/quick-log";
-import { createEntryActionQueue } from "../data/entry-action-queue";
 
 /**
  * The long lists on Explore. Each is a virtualized list, so only the rows on (and just off)
@@ -54,79 +44,6 @@ function HoldPressable({ children, style, accessibilityLabel, accessibilityHint,
     {children}
     <Reanimated.View pointerEvents="none" style={[{ position: "absolute", top: 0, left: 0, height: 2, borderRadius: 1, backgroundColor: (c.accentFill ?? c.accent), zIndex: 5 }, cue]} />
   </Pressable>;
-}
-
-/** Long press on a title opens Quick Log, rating and watchlist actions; the sheet is `sheet`. */
-function useRankedActions(personalRatings?: Map<number, number>) {
-  const { showNotice } = useNoticeActions();
-  const [actionAnime, setActionAnime] = useState<ChartAnime | null>(null);
-  const [applyEntryChange] = useState(createEntryActionQueue);
-  const [statusError, setStatusError] = useState("");
-  const [loadedEntry, setLoadedEntry] = useState<{ animeId: number; userId: string | null; entry: QuickLogEntry | null } | null>(null);
-  const [entryLoading, setEntryLoading] = useState(false);
-  const [actionScore, setActionScore] = useState(7);
-  const actionScoreEdited = useRef(false);
-  const currentEntry = loadedEntry && loadedEntry.animeId === actionAnime?.id ? loadedEntry.entry : null;
-  const currentUserId = loadedEntry && loadedEntry.animeId === actionAnime?.id ? loadedEntry.userId : null;
-  useEffect(() => {
-    if (!actionAnime) return;
-    const animeId = actionAnime.id;
-    const member = getActiveQuickLogUserId();
-    if (member && getFreshQuickLogEntry(member, animeId)) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void (async () => {
-      let sessionId = member;
-      try {
-        sessionId = await quickLogSession();
-        if (signal.aborted) return;
-        const entry = sessionId
-          ? getFreshQuickLogEntry(sessionId, animeId) ?? await loadQuickLogEntry(sessionId, animeId, { signal })
-          : null;
-        if (!signal.aborted) {
-          setLoadedEntry({ animeId, userId: sessionId, entry });
-          if (!actionScoreEdited.current) setActionScore(entry?.score ?? 7);
-          setEntryLoading(false);
-        }
-      } catch (cause: unknown) {
-        if (!signal.aborted) {
-          const cached = sessionId ? getCachedQuickLogEntry(sessionId, animeId) : null;
-          setStatusError(cause instanceof Error ? cause.message : "Could not load your watch activity.");
-          setLoadedEntry(sessionId ? { animeId, userId: sessionId, entry: cached ?? null } : null);
-          setEntryLoading(false);
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [actionAnime]);
-  async function saveAction(changes: Partial<QuickLogEntry> | "cycle", notice?: string, ratingSource?: "predicted") {
-    if (!actionAnime || entryLoading) return;
-    if (!currentUserId) { setActionAnime(null); router.push({ pathname: "/quick-log", params: { id: String(actionAnime.id) } }); return; }
-    const previous = currentEntry ?? emptyQuickLogEntry;
-    const animeId = actionAnime.id, userId = currentUserId;
-    setStatusError("");
-    const confirmation = changes === "cycle" ? quickWatchStep(previous.status, actionAnime.kind).notice : notice;
-    try {
-      const stored = await applyEntryChange({ userId, anime: actionAnime, shown: previous, change: changes, ratingSource,
-        show: (entry) => setLoadedEntry((current) => current && current.animeId !== animeId ? current : { animeId, userId, entry }) });
-      if (confirmation) showNotice(confirmation);
-      noteRatingSaved(previous.score, stored.score);
-      return true;
-    } catch (cause) { setStatusError(cause instanceof Error ? cause.message : "This change could not be saved."); return false; }
-  }
-  function saveScore(override?: { score: number; ratingSource?: "predicted" }) { const rating = override?.score ?? actionScore; if (currentEntry?.score !== rating) void saveAction({ score: rating }, "Rating saved", override?.ratingSource); }
-  function openAction(item: ChartAnime) {
-    const userId = getActiveQuickLogUserId();
-    const cached = userId ? getCachedQuickLogEntry(userId, item.id) : null;
-    actionScoreEdited.current = false;
-    setLoadedEntry(cached ? { animeId: item.id, userId, entry: cached } : null);
-    setActionAnime(item); setActionScore(cached?.score ?? personalRatings?.get(item.id) ?? item.score ?? 7); setStatusError(""); setEntryLoading(!userId || !getFreshQuickLogEntry(userId, item.id));
-  }
-  function openQuickLog() { if (!actionAnime) return; const id = actionAnime.id; setActionAnime(null); router.push({ pathname: "/quick-log", params: { id: String(id) } }); }
-  function openDetails() { if (!actionAnime) return; const anime = actionAnime; cacheAnimePreview(anime); setActionAnime(null); router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } }); }
-  function openAddToList() { if (!actionAnime) return; const id = actionAnime.id; setActionAnime(null); router.push({ pathname: "/add-to-list" as never, params: { id: String(id) } }); }
-  const sheet = actionAnime ? <RateLogSheet visible anime={actionAnime} entry={currentEntry} score={actionScore} signedIn={Boolean(currentUserId)} loading={entryLoading} saving={false} error={statusError} onClose={() => setActionAnime(null)} onOpenDetails={openDetails} onScoreChange={(next) => { actionScoreEdited.current = true; setActionScore(next); }} onSaveRating={saveScore} onToggleWatched={() => void saveAction("cycle")} onToggleLike={() => void saveAction({ favorite: !currentEntry?.favorite }, currentEntry?.favorite ? "Like removed" : "Liked")} onToggleWatchlist={() => void saveAction({ status: currentEntry?.status === "plan" ? null : "plan" }, currentEntry?.status === "plan" ? "Removed from planned" : "Added to planned")} onLogOrReview={openQuickLog} onAddToList={openAddToList} onRemove={() => { setActionAnime(null); void saveAction(REMOVE_FROM_LIBRARY, "Removed from your library"); }} /> : null;
-  return { openAction, sheet };
 }
 
 export const RankedRow = memo(function RankedRow({ item, index, score, showRank, showYear, onHold, onOpen }: { item: ChartAnime; index: number; score: number | undefined; showRank: boolean; showYear: boolean; onHold: (item: ChartAnime) => void; onOpen?: () => void }) {
@@ -195,21 +112,21 @@ export function RankedList({ items, view, personalRatings, usePersonalRatings = 
   header: ReactNode; empty: ReactNode; layout: ExploreListLayout; listRef?: Ref<unknown>; refreshControl?: ReactElement<RefreshControlProps>;
 }) {
   const posterWidth = usePosterGridWidth(2);
-  const { openAction, sheet } = useRankedActions(personalRatings);
+  const openPoster = usePosterQuickAction();
+  const openAction = useCallback((item: ChartAnime) => {
+    openPoster?.(item, personalRatings?.get(item.id) ?? item.score ?? undefined);
+  }, [openPoster, personalRatings]);
   const cards = view === "Cards";
   // Any rated title shows its score, as its page does: the community score is already blended with site-average
   // ratings, so a title with few ratings sits near the average instead of showing a wild number.
   const scoreOf = (item: ChartAnime) => scoreOverride ? scoreOverride.get(item.id) : usePersonalRatings ? personalRatings?.get(item.id) : item.ratingCount > 0 ? item.community : undefined;
-  return <>
-    <Reanimated.FlatList<ChartAnime> showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} key={view} ref={listRef as never} {...layout} data={items} refreshControl={refreshControl} numColumns={cards ? 2 : 1}
-      columnWrapperStyle={cards ? { gap: POSTER_GRID_GAP, marginBottom: POSTER_GRID_GAP } : undefined}
-      extraData={scoreOverride ?? (usePersonalRatings ? personalRatings : null)}
-      keyExtractor={(item) => String(item.id)}
-      renderItem={({ item, index }) => cards
-        ? <RankedCard item={item} index={index} score={scoreOf(item)} showRank={showRank} showYear={showYear} showWatchers={showWatchers} posterWidth={posterWidth} onHold={openAction} />
-        : <RankedRow item={item} index={index} score={scoreOf(item)} showRank={showRank} showYear={showYear} onHold={openAction} />}
-      ListHeaderComponent={<View style={{ gap: 8, paddingBottom: 20 }}>{header}</View>}
-      ListEmptyComponent={<View>{empty}</View>} />
-    {sheet}
-  </>;
+  return <Reanimated.FlatList<ChartAnime> showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} key={view} ref={listRef as never} {...layout} data={items} refreshControl={refreshControl} numColumns={cards ? 2 : 1}
+    columnWrapperStyle={cards ? { gap: POSTER_GRID_GAP, marginBottom: POSTER_GRID_GAP } : undefined}
+    extraData={scoreOverride ?? (usePersonalRatings ? personalRatings : null)}
+    keyExtractor={(item) => String(item.id)}
+    renderItem={({ item, index }) => cards
+      ? <RankedCard item={item} index={index} score={scoreOf(item)} showRank={showRank} showYear={showYear} showWatchers={showWatchers} posterWidth={posterWidth} onHold={openAction} />
+      : <RankedRow item={item} index={index} score={scoreOf(item)} showRank={showRank} showYear={showYear} onHold={openAction} />}
+    ListHeaderComponent={<View style={{ gap: 8, paddingBottom: 20 }}>{header}</View>}
+    ListEmptyComponent={<View>{empty}</View>} />;
 }
