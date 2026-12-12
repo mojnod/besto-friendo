@@ -215,12 +215,12 @@ export function FilterButton({ open, active = false, label = "Filter", accessibi
  * `icon` goes before the value on the button; `display` words a value for people (the value itself stays what onChange receives).
  * `variant="header"` draws the value as the section's heading (the Library section-header size) with its arrow, instead of a pill.
  */
-export function FilterMenu({ label, values, value, onChange, icon, display = (option) => option, variant = "pill" }: { label: string; values: readonly string[]; value: string; onChange: (value: string) => void; icon?: IconName; display?: (value: string) => string; variant?: "pill" | "header" }) {
+export function FilterMenu({ label, values, value, onChange, icon, display = (option) => option, variant = "pill", preferPopover = false }: { preferPopover?: boolean; label: string; values: readonly string[]; value: string; onChange: (value: string) => void; icon?: IconName; display?: (value: string) => string; variant?: "pill" | "header" }) {
   const { c, s } = useUI();
   const reducedMotion = useReducedMotion();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [open, setOpen] = useState(false);
-  const popover = opensAsPopover(values.length);
+  const popover = preferPopover || opensAsPopover(values.length);
   const button = useRef<View>(null);
   // A short list opens as a menu right under its button, centred on it, so the choices are where the thumb already is; see menu-style.
   const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);

@@ -19,7 +19,7 @@ test("pull refresh bypasses cached activities and forum pages, normal navigation
   assert.deepEqual(calls.slice(3), [0, 0, 0]);
 });
 
-function renderComponent(file, name, props) {
+function renderComponent(file, name, props, opened = []) {
   const state = [];
   let cursor = 0;
   const modules = {
@@ -29,11 +29,15 @@ function renderComponent(file, name, props) {
       return [state[i], value => { state[i] = typeof value === "function" ? value(state[i]) : value; }];
     } },
     "react/jsx-runtime": jsxRuntime,
-    "react-native": { View: "View", Text: "Text", TextInput: "Input", Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },
+    "react-native": { Linking: { openURL: async url => opened.push(url) }, View: "View", Text: "Text", TextInput: "Input", Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }), Icon: "Icon" },
     "../data/anilist/activity": { POST_MAX_LENGTH: 1000 },
+    "../data/youtube": loadModule("src/data/youtube.ts"),
+    "./home-skeletons": { SkeletonBlock: "Skeleton" },
     "./fade-image": { FadeImage: "Image" },
   };
+  modules["./video-preview"] = loadModule("src/components/video-preview.tsx", modules);
+  modules["./anilist-text"] = loadModule("src/components/anilist-text.tsx", modules);
   const Component = loadModule(file, modules)[name];
   function expand(node) {
     if (!node || typeof node !== "object") return [];
@@ -72,4 +76,39 @@ test("Preview uses compact tools and keeps the counter and Post together in a wr
   const group = toolbar.props.children.at(-1);
   assert.equal(group.props.children.at(-1).props.accessibilityLabel, "Post");
   assert.equal(group.props.children[0].props.children, 92);
+});
+
+test("YouTube markup, links, Shorts and timestamps open externally even if the thumbnail fails", () => {
+  for (const [source, destination] of [
+    ["youtube(aBCdef-123_)", "https://youtu.be/aBCdef-123_"],
+    ["youtube(https://youtu.be/aBCdef-123_?t=13)", "https://youtu.be/aBCdef-123_?t=13"],
+    ["https://www.youtube.com/watch?list=xyz&v=aBCdef-123_", "https://www.youtube.com/watch?list=xyz&v=aBCdef-123_"],
+    ["[Clip](https://youtube.com/shorts/aBCdef-123_)", "https://youtube.com/shorts/aBCdef-123_"],
+  ]) {
+    const opened = [];
+    const render = renderComponent("src/components/anilist-text.tsx", "AniListText", { source }, opened);
+    const image = render().find(node => node.type === "Image");
+    assert.equal(image.props.source.uri, "https://i.ytimg.com/vi/aBCdef-123_/hqdefault.jpg");
+    image.props.onError();
+    const fallback = render();
+    assert.equal(fallback.some(node => node.type === "Image"), false);
+    const button = fallback.find(node => node.type === "Pressable");
+    assert.equal(button.props.style({ pressed: false }).aspectRatio, 16 / 9);
+    button.props.onPress();
+    assert.deepEqual(opened, [destination]);
+  }
+});
+
+test("channels, other hosts and hidden spoilers make no thumbnail requests", () => {
+  for (const source of ["https://youtube.com/@anilist", "https://youtube.com.example/watch?v=aBCdef-123_", "~!youtube(aBCdef-123_)!~", "https://youtube.com/watch?v=short"]) {
+    const render = renderComponent("src/components/anilist-text.tsx", "AniListText", { source });
+    assert.equal(render().some(node => node.type === "Image"), false);
+  }
+});
+
+test("a pasted YouTube URL enables the composer's shared preview", () => {
+  const render = renderComponent("src/components/post-composer.tsx", "PostComposer", { autoFocus: true });
+  render().find(node => node.type === "Input").props.onChangeText("https://youtu.be/aBCdef-123_");
+  render().find(node => node.props.accessibilityLabel === "Preview").props.onPress();
+  assert.ok(render().some(node => node.props.accessibilityLabel === "Play YouTube video"));
 });

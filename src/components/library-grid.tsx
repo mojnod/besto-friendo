@@ -2,7 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { CoverImage } from "./cover-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
-import { Animated, Platform, Pressable, ScrollView, SectionList, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Animated, Platform, Pressable, SectionList, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
 import { useLibraryData, useNoticeActions } from "../data/app-data";
@@ -13,7 +13,7 @@ import { KindSwitch } from "./kind-switch";
 import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, nextQuickLogProgress, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { loadCollapsedSections, loadLibraryColumns, saveCollapsedSections } from "../data/library-preferences";
 import { DEFAULT_LIBRARY_COLUMNS } from "../data/library-layout";
-import { FilterButton, FilterMenu, POSTER_GRID_GAP } from "./app-ui";
+import { POSTER_GRID_GAP } from "./app-ui";
 import { LibraryBulkBar } from "./library-bulk-bar";
 import { loadAiredInfo, notYetAired, type AiredInfo } from "../data/aired-episodes";
 import { airingCountdown } from "../data/home-feed";
@@ -26,7 +26,7 @@ import { LoadingGroup, PosterGridSkeleton, SkeletonBlock } from "./home-skeleton
 import { BackToTop, ScrollFloating } from "./scroll-floating";
 import { LibraryFastScroll } from "./library-fast-scroll";
 import { MAIN_TAB_BAR_HEIGHT } from "./main-tab-bar";
-import { dragLockHandlers } from "../design/drag-lock";
+import { LibraryControls } from "./library-controls";
 import { useChromeScroll, useRegisterScrollToTop, useScrollChromeActions } from "../design/scroll-chrome";
 import { ChromeBackdrop, ChromeBlurTarget } from "../design/chrome-blur";
 
@@ -247,14 +247,11 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
         </Pressable>}
       </View>}
       {!selecting && <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setFilterOpen(false); }} />}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 4, height: 36, borderRadius: 18, backgroundColor: c.surface }}><Icon name="search-outline" color={c.muted} size={17} /><TextInput accessibilityLabel={`Search your ${words.noun}`} placeholder={`Search your ${words.noun}`} placeholderTextColor={c.muted} value={query} onChangeText={setQuery} hitSlop={{ top: 6, bottom: 6 }} style={{ flex: 1, height: 36, paddingVertical: 0, color: c.text, fontSize: 14 }} />{!!query && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setQuery("")} style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}><Icon name="close-circle" color={c.muted} size={19} /></Pressable>}</View>
-        <FilterButton open={filterOpen} active={filter !== "All" || sort !== "Recent"} accessibilityLabel="Library Filters" onPress={() => setFilterOpen(!filterOpen)} />
-      </View>
-      {filterOpen && <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: "center", gap: 8, paddingRight: 8 }}>
-        <FilterMenu label="Status" values={filters.map((item) => filterLabel(item, kind))} value={filterLabel(filter, kind)} onChange={(value) => setFilter(filters.find((item) => filterLabel(item, kind) === value) ?? "All")} />
-        <FilterMenu label="Sort" values={["Recent", "Rating", "Title"]} value={sort} onChange={(value) => setSort(value as typeof sort)} />
-      </ScrollView>}
+      <LibraryControls query={query} onQuery={setQuery} placeholder={"Search your " + words.noun}
+        open={filterOpen} onToggle={() => setFilterOpen(!filterOpen)}
+        statuses={filters.map((item) => filterLabel(item, kind))} status={filterLabel(filter, kind)}
+        onStatus={(value) => setFilter(filters.find((item) => filterLabel(item, kind) === value) ?? "All")}
+        sort={sort} onSort={setSort} />
       {!!error && <Text accessibilityRole="alert" style={s.small}>{error}</Text>}
     </Reanimated.View>
     {/* The status bar keeps its glass while the header is away. */}

@@ -227,6 +227,7 @@ test("airing-alerts caches upcoming episodes per mediaId so adding a show reques
 
 test("anime-detail maps initialReviews from DETAIL_QUERY without a separate reviews query", () => {
   const detail = load("anime-detail", {
+    "./youtube": load("youtube", {}),
     "./anime": {},
     "./anilist/client": { gql: async () => ({ Media: null }) },
     "./anilist/media": {

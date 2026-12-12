@@ -1,18 +1,17 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable, type ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import type { Anime, MediaKind } from "../data/anime";
 import { kindOf, wordsFor } from "../data/media-words";
 import { KindSwitch } from "./kind-switch";
-import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, PROFILE_LIBRARY_SORTS, type ProfileLibrarySectionKey } from "../data/profile-library";
+import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, type ProfileLibrarySectionKey } from "../data/profile-library";
 import { formatBucketScore } from "../data/rating-buckets";
 import { loadRewatchingTitles } from "../data/library-rewatches";
 import { usePagePreference } from "../data/use-page-preference";
 import { ratingGridRange } from "../design/rating-grid-window";
 import type { createOffsetStore } from "../design/scroll-window";
 import { Icon, useUI } from "../design/ui";
-import { SheetModal } from "./sheet-modal";
+import { LibraryControls } from "./library-controls";
 import { CoverImage } from "./cover-image";
 import { PosterGridSkeleton } from "./home-skeletons";
 
@@ -28,7 +27,7 @@ const NO_REWATCHES: ReadonlySet<number> = new Set();
 export function ProfileLibrary({ library: everything, loading = false, ownProfile, signedIn, error, userId, refreshKey, ...grid }: GridProps & {
   library: Anime[]; loading?: boolean; ownProfile: boolean; signedIn: boolean; error: string; userId?: string | null; refreshKey?: number;
 }) {
-  const { c, s } = useUI();
+  const { s } = useUI();
   const [kind, setKind] = useState<MediaKind>("anime");
   const words = wordsFor(kind);
   const library = useMemo(() => everything.filter((anime) => kindOf(anime) === kind), [everything, kind]);
@@ -54,61 +53,36 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
     if (next.has(key)) next.delete(key); else next.add(key);
     return next;
   }), []);
-  const { bottom } = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
-  const activeFilters = Number(filter !== "all") + Number(sort !== "Recently updated");
-  const filterLabel = profileFilterLabel(filter, kind);
+  const { width } = useWindowDimensions();
   const term = useDeferredValue(query);
   const counts = useMemo(() => profileLibraryCounts(library), [library]);
+  const statuses = PROFILE_LIBRARY_FILTERS.filter(({ key }) => (key !== "unassigned" && key !== "liked") || counts[key] > 0 || filter === key);
   const items = useMemo(() => filterProfileLibrary(library, filter, term, sort), [library, filter, term, sort]);
   if (ownProfile && !signedIn) return <Text style={s.body}>Sign in to see your library.</Text>;
   return <View style={{ gap: 14 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-      <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setCollapsed(new Set()); }} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Library Filters" accessibilityHint={`${filterLabel}, sorted by ${sort.toLowerCase()}`} accessibilityState={{ expanded: filtersOpen, selected: activeFilters > 0 }} onPress={() => { Keyboard.dismiss(); setFiltersOpen(true); }} style={({ pressed }) => ({ minHeight: 40, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 20, backgroundColor: activeFilters ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
-        <Icon name="funnel-outline" size={16} color={activeFilters ? c.accent : c.muted} />
-        <Text style={{ color: activeFilters ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>Filters{activeFilters ? ` · ${activeFilters}` : ""}</Text>
-      </Pressable>
-    </View>
+    <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setCollapsed(new Set()); setFiltersOpen(false); }} />
+    <LibraryControls placeholder="Search this library" query={query} onQuery={(value) => { setQuery(value); if (value.trim()) setCollapsed(new Set()); }}
+      open={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)}
+      statuses={statuses.map((item) => item.key)} status={filter}
+      displayStatus={(value) => {
+        const key = value as typeof filter;
+        return profileFilterLabel(key, kind) + " · " + counts[key];
+      }}
+      onStatus={(value) => {
+        const key = value as typeof filter;
+        setFilter(key);
+        if (key !== "all" && key !== "liked") setCollapsed((current) => {
+          const next = new Set(current);
+          next.delete(key);
+          return next;
+        });
+      }}
+      sort={sort === "Recently updated" ? "Recent" : sort}
+      onSort={(value) => setSort(value === "Recent" ? "Recently updated" : value)} />
     {!!error && <Text accessibilityRole="alert" style={s.body}>{error}</Text>}
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: c.surface }}>
-      <Icon name="search-outline" size={17} color={c.muted} />
-      <TextInput value={query} onChangeText={(value) => { setQuery(value); if (value.trim()) setCollapsed(new Set()); }} accessibilityLabel="Search this library" placeholder="Search this library" placeholderTextColor={c.muted} autoCorrect={false} autoCapitalize="none" returnKeyType="search" underlineColorAndroid="transparent" selectionColor={c.accent} style={{ flex: 1, minHeight: 44, color: c.text, fontSize: 14 }} />
-      {!!query && <Pressable accessibilityRole="button" accessibilityLabel="Clear library search" onPress={() => setQuery("")} hitSlop={8} style={{ minWidth: 32, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Icon name="close" size={18} color={c.muted} /></Pressable>}
-    </View>
     {!loading && (!!query.trim() || filter !== "all") && <Text accessibilityLiveRegion="polite" style={s.small}>{items.length.toLocaleString()} {items.length === 1 ? "title" : "titles"}</Text>}
     {!loading && !items.length && !(error && !library.length) && <Text style={s.body}>{!library.length ? ownProfile ? "Your library is empty. Add a title to start tracking." : `No ${words.noun} in this library yet.` : query.trim() ? "No titles match this search and status." : `No titles with this ${kind === "manga" ? "reading" : "watch"} status yet.`}</Text>}
     {loading ? <PosterGridSkeleton label="Loading library" showTitles section columns={profileLibraryColumns(Math.min(width, 620) - 40)} active={grid.active} /> : <ProfileLibraryGrid kind={kind} items={items} collapsed={collapsed} onToggleSection={toggleSection} rewatching={rewatching} {...grid} />}
-    <SheetModal visible={filtersOpen} onClose={() => setFiltersOpen(false)} closeLabel="Close library filters" grabber>
-      <View style={{ maxHeight: height * 0.85, paddingTop: 24, paddingBottom: Math.max(bottom, 16), borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: c.background }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingBottom: 12 }}>
-          <Text accessibilityRole="header" style={s.sectionTitle}>Library Filters</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Reset library filters" onPress={() => { setFilter("all"); setSort("Recently updated"); }} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}><Text style={{ color: c.accent, fontWeight: "700", fontSize: 14 }}>Reset</Text></Pressable>
-        </View>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 20 }}>
-          <View style={{ gap: 10 }}>
-            <Text accessibilityRole="header" style={s.cardTitle}>{kind === "manga" ? "Reading Status" : "Watch Status"}</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {PROFILE_LIBRARY_FILTERS.filter((item) => (item.key !== "unassigned" && item.key !== "liked") || counts[item.key] > 0 || filter === item.key).map((item) => {
-                const selected = filter === item.key;
-                return <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`${profileFilterLabel(item.key, kind)}: ${counts[item.key]} titles`} accessibilityState={{ selected }} onPress={() => { setFilter(item.key); if (item.key !== "all" && item.key !== "liked") setCollapsed((current) => { const next = new Set(current); next.delete(item.key as ProfileLibrarySectionKey); return next; }); }} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, borderRadius: 22, justifyContent: "center", borderWidth: 1, borderColor: selected ? c.accent : c.border, backgroundColor: selected ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
-                  <Text style={{ color: selected ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{profileFilterLabel(item.key, kind)} · {counts[item.key]}</Text>
-                </Pressable>;
-              })}
-            </View>
-          </View>
-          <View style={{ gap: 10 }}>
-            <Text accessibilityRole="header" style={s.cardTitle}>Sort by</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {PROFILE_LIBRARY_SORTS.map((value) => <Pressable key={value} accessibilityRole="button" accessibilityLabel={`Sort library by ${value.toLowerCase()}`} accessibilityState={{ selected: sort === value }} onPress={() => setSort(value)} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, borderRadius: 22, justifyContent: "center", borderWidth: 1, borderColor: sort === value ? c.accent : c.border, backgroundColor: sort === value ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
-                <Text style={{ color: sort === value ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{value}</Text>
-              </Pressable>)}
-            </View>
-          </View>
-        </ScrollView>
-        <Pressable accessibilityRole="button" accessibilityLabel="Done filtering library" onPress={() => setFiltersOpen(false)} style={({ pressed }) => ({ minHeight: 46, marginHorizontal: 20, marginTop: 20, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.7 : 1 })}><Text style={{ color: c.accentText, fontSize: 14, fontWeight: "800" }}>Show {items.length.toLocaleString()} {items.length === 1 ? "title" : "titles"}</Text></Pressable>
-      </View>
-    </SheetModal>
   </View>;
 }
 

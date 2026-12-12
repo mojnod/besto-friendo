@@ -87,7 +87,7 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
   const [focusOnOpen, setFocusOnOpen] = useState(false);
   const touchingTools = useRef(false);
   const trimmed = text.trim();
-  const hasMarkup = /img[\d.]*%?\(|~!|youtube\(|webm\(|__|\*\*|~~|<(?:u|b|i|img|a|strong|em)\b|`|\]\(|^\s*(#|>|- |1\. )/im.test(text);
+  const hasMarkup = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)\/|img[\d.]*%?\(|~!|youtube\(|webm\(|__|\*\*|~~|<(?:u|b|i|img|a|strong|em)\b|`|\]\(|^\s*(#|>|- |1\. )/im.test(text);
 
   function format(before: string, after: string) {
     const result = applyMarkup(text, selection, before, after);

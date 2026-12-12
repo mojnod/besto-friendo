@@ -4,7 +4,7 @@ import { loadModule } from "./helpers/chart-mocks.mjs";
 
 const browse = loadModule("src/data/browse.ts");
 const people = loadModule("src/data/anilist/people.ts");
-const detail = loadModule("src/data/anime-detail.ts");
+const detail = loadModule("src/data/anime-detail.ts", { "./youtube": loadModule("src/data/youtube.ts") });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test("browse sends only the filters that are set, with AniList's enum values", () => {

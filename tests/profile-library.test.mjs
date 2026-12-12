@@ -1,3 +1,4 @@
+import { LibraryControls } from "./helpers/library-controls.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsxRuntime, loadModule, textsOf } from "./helpers/chart-mocks.mjs";
@@ -5,8 +6,10 @@ import { jsxRuntime, loadModule, textsOf } from "./helpers/chart-mocks.mjs";
 const data = loadModule("src/data/profile-library.ts", { "./media-words": loadModule("src/data/media-words.ts") });
 const stats = loadModule("src/data/profile-stats.ts");
 const anime = (id, status = "watching", extra = {}) => ({ id, title: `Anime ${String(id).padStart(4, "0")}`, status, score: null, watched: 3, episodes: 12, cover: `${id}.jpg`, ...extra });
-const all = (node) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...all(node.props?.children)];
+const all = (node) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(all) : node.type === LibraryControls ? all(LibraryControls(node.props)) : [node, ...all(node.props?.children)];
 const named = (tree, label) => all(tree).find((node) => node.props?.accessibilityLabel === label);
+
+const menu = (tree, label) => all(tree).find(node => node.type === "FilterMenu" && node.props.label === label)?.props;
 
 function setup(library, overrides = {}, readRewatches = async () => new Set()) {
   const states = new Map(), routes = [], pending = [];
@@ -22,6 +25,7 @@ function setup(library, overrides = {}, readRewatches = async () => new Set()) {
     useEffect(effect, deps) { const held = hooks, index = cursor++; if (!held[index] || deps.some((value, i) => value !== held[index].deps[i])) pending.push(() => { held[index]?.cleanup?.(); held[index] = { deps, cleanup: effect() }; }); }, useSyncExternalStore: (_subscribe, get) => get(),
   };
   const { ProfileLibrary } = loadModule("src/components/profile-library.tsx", {
+    "./library-controls": { LibraryControls },
     react, "react/jsx-runtime": jsxRuntime,
     "react-native": { View: "View", ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", Pressable: "Pressable", Keyboard: { dismiss() {} }, useWindowDimensions: () => window },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ bottom: 0 }) },
@@ -114,11 +118,12 @@ test("search and choosing a watch status reveal matches from folded sections", (
   rendered = world.render();
   assert.equal(rendered.posters.length, 1);
   assert.equal(rendered.posters[0].props.anime.id, 2);
-  named(rendered.tree, "Clear library search").props.onPress();
+  named(rendered.tree, "Clear search").props.onPress();
   rendered = world.render();
   named(rendered.gridTree, "Completed, 1 titles").props.onPress();
   rendered = world.render();
-  named(rendered.tree, "Completed: 1 titles").props.onPress();
+  named(rendered.tree, "Library Filters").props.onPress();
+  menu(world.render().tree, "Status").onChange("completed");
   rendered = world.render();
   assert.equal(rendered.posters.length, 1);
   assert.equal(named(rendered.gridTree, "Completed, 1 titles").props.accessibilityState.expanded, true);
@@ -141,52 +146,49 @@ test("visitors can filter, search, clear and sort the profile owner's full libra
   const world = setup(library);
   let { tree, items } = world.render();
   assert.equal(items.length, 4);
-  assert.equal(all(tree).find((node) => node.type === "SheetModal").props.visible, false);
+  assert.equal(menu(tree, "Status"), undefined);
   named(tree, "Library Filters").props.onPress();
-  ({ tree, items } = world.render());
-  assert.equal(all(tree).find((node) => node.type === "SheetModal").props.visible, true);
-  assert.ok(named(tree, "No status: 1 titles"));
-  named(tree, "Plan to watch: 2 titles").props.onPress();
+  ({ tree } = world.render());
+  assert.equal(all(tree).some(node => node.type === "SheetModal"), false);
+  assert.equal(menu(tree, "Status").display("unassigned"), "No status · 1");
+  assert.equal(menu(tree, "Status").display("planned"), "Plan to watch · 2");
+  menu(tree, "Status").onChange("planned");
   ({ tree, items } = world.render());
   assert.deepEqual(Array.from(items, (item) => item.id), [2, 3]);
-  assert.equal(named(tree, "Plan to watch: 2 titles").props.accessibilityState.selected, true);
-  named(tree, "Sort library by title").props.onPress();
+  menu(tree, "Sort").onChange("Title");
   ({ tree, items } = world.render());
   assert.deepEqual(Array.from(items, (item) => item.id), [3, 2]);
-  named(tree, "Done filtering library").props.onPress();
-  ({ tree, items } = world.render());
-  assert.equal(all(tree).find((node) => node.type === "SheetModal").props.visible, false);
-  assert.equal(named(tree, "Library Filters").props.accessibilityState.selected, true);
-  assert.match(textsOf(tree).join(" "), /Plan to watch.*Title/);
+  named(tree, "Library Filters").props.onPress();
+  ({ tree } = world.render());
+  assert.equal(menu(tree, "Sort"), undefined);
+  assert.equal(named(tree, "Library Filters").props.active, true);
   named(tree, "Search this library").props.onChangeText("zeta");
   ({ tree, items } = world.render());
   assert.deepEqual(Array.from(items, (item) => item.id), [2]);
-  named(tree, "Clear library search").props.onPress();
+  named(tree, "Clear search").props.onPress();
   assert.equal(world.render().items.length, 2);
-  const again = world.render();
-  assert.equal(named(again.tree, "Plan to watch: 2 titles").props.accessibilityState.selected, true, "rerenders retain the chosen status");
 });
 
-test("the combined menu retains selections on reopen and Reset clears status and sort together", () => {
-  const world = setup([anime(1), anime(2, "completed")]);
+test("all eight profile statuses stay in a dropdown and inline Reset clears status and sort", () => {
+  const world = setup([anime(1, null, { favorite: true }), anime(2, "completed")]);
+  const toggle = () => named(world.render().tree, "Library Filters").props.onPress();
+  toggle();
   let { tree } = world.render();
-  named(tree, "Library Filters").props.onPress();
+  assert.equal(menu(tree, "Status").values.length, 8);
+  assert.equal(menu(tree, "Status").preferPopover, true);
+  menu(tree, "Status").onChange("completed");
+  menu(tree, "Sort").onChange("Rating");
+  toggle();
+  toggle();
   ({ tree } = world.render());
-  named(tree, "Completed: 1 titles").props.onPress();
-  named(tree, "Sort library by rating").props.onPress();
-  ({ tree } = world.render());
-  named(tree, "Done filtering library").props.onPress();
-  ({ tree } = world.render());
-  named(tree, "Library Filters").props.onPress();
-  ({ tree } = world.render());
-  assert.equal(named(tree, "Completed: 1 titles").props.accessibilityState.selected, true);
-  assert.equal(named(tree, "Sort library by rating").props.accessibilityState.selected, true);
+  assert.equal(menu(tree, "Status").value, "completed");
+  assert.equal(menu(tree, "Sort").value, "Rating");
   named(tree, "Reset library filters").props.onPress();
   const reset = world.render();
   assert.equal(reset.items.length, 2);
-  assert.equal(named(reset.tree, "All: 2 titles").props.accessibilityState.selected, true);
-  assert.equal(named(reset.tree, "Sort library by recently updated").props.accessibilityState.selected, true);
-  assert.equal(named(reset.tree, "Library Filters").props.accessibilityState.selected, false);
+  assert.equal(menu(reset.tree, "Status").value, "all");
+  assert.equal(menu(reset.tree, "Sort").value, "Recent");
+  assert.equal(named(reset.tree, "Library Filters").props.active, false);
 });
 
 test("posters show progress, precise ratings and status, and open the title without editing a library", () => {
@@ -265,7 +267,8 @@ test("empty, failed and signed-out own libraries have distinct messages", () => 
   assert.equal(textsOf(failed).includes("No anime in this library yet."), false);
   assert.ok(textsOf(setup([], { ownProfile: true }).render().tree).includes("Sign in to see your library."));
   const world = setup([anime(1)]);
-  named(world.render().tree, "Completed: 0 titles").props.onPress();
+  named(world.render().tree, "Library Filters").props.onPress();
+  menu(world.render().tree, "Status").onChange("completed");
   assert.ok(textsOf(world.render().tree).includes("No titles with this watch status yet."));
 });
 

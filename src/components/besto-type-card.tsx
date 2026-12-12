@@ -23,7 +23,7 @@ export function TypeRadar({ axes, color, size = 240, compare, labels = true, ove
   const grid = overArtwork ? "rgba(235, 239, 251, 0.48)" : withAlpha(c.muted, 0.35);
   const source = useMemo(() => typeRadarSource(axes, color, grid, compare), [axes, color, grid, compare]);
   const scale = size / RADAR_VIEWBOX;
-  const labelFont = overArtwork ? size * 0.053 : 10;
+  const labelFont = overArtwork ? size * 0.046 : 10;
   const labelWidth = overArtwork ? size * 0.46 : 76;
   const ranked = AXES.map((axis) => `${AXIS_LABELS[axis]} ${Math.round(axes[axis])}`).join(", ");
   return <View accessible accessibilityRole="image" accessibilityLabel={`Taste radar: ${ranked}`} style={{ width: size, height: size, alignSelf: "center" }}>
@@ -32,11 +32,11 @@ export function TypeRadar({ axes, color, size = 240, compare, labels = true, ove
       const point = radarPoint(index, 100, overArtwork ? 99 : undefined);
       const score = axes[axis];
       const strong = score >= 60;
-      const muted = overArtwork ? withAlpha("#D1D2DA", 0.6 + score / 200) : c.muted;
+      const muted = overArtwork ? "#C9CAD3" : c.muted;
       return <Text key={axis} numberOfLines={1} allowFontScaling={!overArtwork} style={[
-        { position: "absolute", width: labelWidth, left: point.x * scale - labelWidth / 2, top: point.y * scale - labelFont * 0.8, textAlign: "center", fontSize: labelFont, fontWeight: strong ? "800" : "600", color: strong ? familyColor(ARCHETYPE_BY_AXIS[axis]) : muted },
-        overArtwork && { textShadowColor: "#05050A", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: labelFont * 0.35 },
-      ]}>{AXIS_LABELS[axis]}</Text>;
+        { position: "absolute", width: labelWidth, left: point.x * scale - labelWidth / 2, top: point.y * scale - labelFont * 0.8, textAlign: "center", fontSize: labelFont, fontWeight: overArtwork ? "400" : strong ? "800" : "600", color: strong ? familyColor(ARCHETYPE_BY_AXIS[axis]) : muted },
+        overArtwork && { textShadowColor: "#05050A", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
+      ]}>{axis === "experimental" ? "Offbeat" : AXIS_LABELS[axis]}</Text>;
     })}
   </View>;
 }

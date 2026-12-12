@@ -1,10 +1,9 @@
-import { useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { MediaKind } from "../data/anime";
 import type { Ranking, StatusCount, Trailer } from "../data/anime-detail";
 import { Icon, useUI } from "../design/ui";
 import { LoadingGroup, SkeletonBlock } from "./home-skeletons";
-import { FadeImage } from "./fade-image";
+import { VideoPreview } from "./video-preview";
 
 /** AniList's own colours for the five list statuses, so the bar reads the same as on the site. */
 const STATUS_COLORS: Record<StatusCount["status"], string> = {
@@ -18,23 +17,12 @@ export function statusLabel(status: StatusCount["status"], kind: MediaKind): str
 
 /** The trailer's thumbnail with a play button. It opens in YouTube (or Dailymotion), so the app needs no video player. */
 export function TrailerCard({ trailer, title }: { trailer: Trailer; title: string }) {
-  const { c, s } = useUI();
-  const [state, setState] = useState<"wait" | "ok" | "fail">(trailer.thumbnail ? "wait" : "fail");
+  const { s } = useUI();
   if (!trailer.url) return null;
   const site = trailer.site === "youtube" ? "YouTube" : "Dailymotion";
   return <View style={{ gap: 12 }}>
     <Text accessibilityRole="header" style={s.sectionTitle}>Trailer</Text>
-    <Pressable accessibilityRole="link" accessibilityLabel={`Play ${title} trailer`} accessibilityHint={`Opens in ${site}`}
-      onPress={() => { void Linking.openURL(trailer.url!).catch(() => undefined); }}
-      style={({ pressed }) => ({ aspectRatio: 16 / 9, borderRadius: 12, overflow: "hidden", backgroundColor: c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
-      {trailer.thumbnail && state !== "fail" && <FadeImage source={{ uri: trailer.thumbnail }} contentFit="cover" onLoad={() => setState("ok")} onError={() => setState("fail")}
-        style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />}
-      {state === "wait" && <SkeletonBlock style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderRadius: 0 }} />}
-      <View style={{ width: 64, height: 44, borderRadius: 12, backgroundColor: "#000000B3", alignItems: "center", justifyContent: "center" }}>
-        <Icon name="play-outline" size={22} color="#FFFFFF" />
-      </View>
-      <Text style={[s.small, { position: "absolute", right: 10, bottom: 8, color: "#FFFFFF", fontSize: 11, textShadowColor: "#000000", textShadowRadius: 4 }]}>{site}</Text>
-    </Pressable>
+    <VideoPreview key={trailer.url} url={trailer.url} thumbnail={trailer.thumbnail} site={site} label={`Play ${title} trailer`} />
   </View>;
 }
 

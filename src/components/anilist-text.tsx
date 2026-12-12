@@ -2,6 +2,8 @@ import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
 import { router } from "expo-router";
 import { useUI } from "../design/ui";
+import { youtubeThumbnail, youtubeVideoId } from "../data/youtube";
+import { VideoPreview } from "./video-preview";
 import { FadeImage } from "./fade-image";
 
 /** Shapes of pictures already loaded, by link, so a picture keeps its height when it is drawn again. */
@@ -709,13 +711,22 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true, 
       run.push(<Text key={index} style={[part.bold && { fontWeight: "800" }, part.italic && { fontStyle: "italic" }, decoration && { textDecorationLine: decoration },
         part.code && { fontFamily: "monospace", backgroundColor: c.border, fontSize: 13 }, part.heading && { fontWeight: "800", ...headingStyle }]}>{part.text}</Text>);
     }
-    else if (part.kind === "link") {
-      runHasContent = true;
-      run.push(<Text key={index} accessibilityRole="link" style={s.link} onPress={() => { openAniListUrl(part.url); }}>{part.text}</Text>);
-    }
-    else if (part.kind === "video") {
-      runHasContent = true;
-      run.push(<Text key={index} accessibilityRole="link" style={s.link} onPress={() => { void Linking.openURL(part.url).catch(() => undefined); }}>▶ {part.label}</Text>);
+    else if (part.kind === "link" || part.kind === "video") {
+      const id = youtubeVideoId(part.url);
+      if (id) {
+        flush();
+        const caption = part.kind === "link" && part.text !== part.url ? part.text : null;
+        blocks.push(<View key={`youtube:${index}:${id}`} style={{ width: "100%", marginVertical: 4, gap: 4 }}>
+          <VideoPreview url={part.url} thumbnail={youtubeThumbnail(id)} site="YouTube" visible={visible}
+            label={caption ? `Play ${caption} on YouTube` : "Play YouTube video"} />
+          {caption && <Text style={textStyle}>{caption}</Text>}
+        </View>);
+      } else {
+        runHasContent = true;
+        run.push(<Text key={index} accessibilityRole="link" style={s.link} onPress={() => openAniListUrl(part.url)}>
+          {part.kind === "link" ? part.text : "▶ " + part.label}
+        </Text>);
+      }
     }
     else if (part.kind === "break") run.push(<Fragment key={`b${index}`}>{"\n"}</Fragment>);
     else if (part.kind === "rule") { flush(); blocks.push(<View key={`r${index}`} style={{ alignSelf: "stretch", height: 1, backgroundColor: c.border, marginVertical: 8 }} />); }

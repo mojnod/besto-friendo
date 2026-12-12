@@ -115,7 +115,7 @@ export default function BestoTypeScreen() {
             </Text>
             <Text style={[s.body, { color: "#E4E5EA", textAlign: "center", marginTop: 2 }]}>{type.primary.blurb}</Text>
           </View>
-          <View style={{ backgroundColor: "#0B0B0D99", borderRadius: 999, padding: 14, alignSelf: "center" }}>
+          <View style={{ paddingVertical: 14 }}>
             <TypeRadar axes={type.axes} color={familyColor(type.primary)} size={Math.min(270, pairWidth - 28)} overArtwork />
           </View>
           <View style={{ alignItems: "center", gap: 4 }}>

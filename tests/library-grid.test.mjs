@@ -1,3 +1,4 @@
+import { LibraryControls } from "./helpers/library-controls.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,6 +17,7 @@ const jsx = (type, props) => ({ type, props });
 function nodes(node) {
   if (!node || typeof node !== "object") return [];
   if (Array.isArray(node)) return node.flatMap(nodes);
+  if (node.type === LibraryControls) return nodes(LibraryControls(node.props));
   return [node, ...nodes(node.props?.children)];
 }
 
@@ -42,6 +44,7 @@ function screen(width = 375, options = {}) {
   const anime = options.titles ?? Array.from({ length: 23 }, (_, id) => ({ id, title: `Show ${id}`, status: "planned", watched: 0, episodes: 12, score: null }));
   const native = Object.fromEntries(["View", "Text", "Pressable", "TextInput", "ScrollView", "SectionList"].map((name) => [name, name]));
   const modules = {
+    "./library-controls": { LibraryControls },
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { ...native, useWindowDimensions: () => ({ width }), Platform: { OS: "android" } },
     "react-native-reanimated": { __esModule: true, default: { createAnimatedComponent: (component) => component, View: "Reanimated.View" }, useAnimatedStyle: (worklet) => worklet() },

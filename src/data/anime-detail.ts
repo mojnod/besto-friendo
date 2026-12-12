@@ -1,3 +1,4 @@
+import { youtubeThumbnail } from "./youtube";
 import { type Anime, type MediaKind } from "./anime";
 import type { AnimeReview } from "./anime-community";
 import { gql } from "./anilist/client";
@@ -146,7 +147,7 @@ export function trailerFrom(row: DetailRow["trailer"]): Trailer | null {
   const url = site === "youtube" ? `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
     : site === "dailymotion" ? `https://www.dailymotion.com/video/${encodeURIComponent(id)}` : null;
   const thumbnail = row.thumbnail && /^https:\/\//i.test(row.thumbnail) ? row.thumbnail
-    : site === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg` : null;
+    : site === "youtube" ? youtubeThumbnail(id) : null;
   return { site, id, url, thumbnail };
 }
 
