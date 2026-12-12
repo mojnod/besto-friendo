@@ -45,25 +45,50 @@ function renderComponent(file, name, props, opened = []) {
     if (typeof node.type === "function") return expand(node.type(node.props));
     return [node, ...expand(node.props.children)];
   }
-  return () => { cursor = 0; return expand(Component(props)); };
+  const render = () => { cursor = 0; return expand(Component(props)); };
+  render.remount = () => { state.length = 0; return render(); };
+  return render;
 }
 
-test("a tall image in a feed retains its reserved space through loading and retry", () => {
+test("a tall feed image uses the height cap and keeps its measured space through retry", () => {
   const render = renderComponent("src/components/anilist-text.tsx", "AniListText", {
-    source: "img(https://example.org/tall.jpg)", fixedImages: true,
+    source: "img(https://example.org/tall.jpg)",
   });
   const picture = () => render().find(node => node.type === "Image").props;
-  const height = picture().style.height;
   picture().onLoad({ source: { width: 100, height: 400 } });
-  assert.equal(picture().style.height, height);
+  assert.equal(picture().style.height, 480);
   picture().onError();
   assert.equal(picture().source.headers, undefined);
   picture().onError();
   const retry = render().find(node => node.props.accessibilityLabel === "Retry image");
   retry.props.onPress();
-  assert.equal(picture().style.height, height);
+  assert.equal(picture().style.height, 480);
   assert.equal(picture().source.uri, "https://example.org/tall.jpg");
   assert.equal(picture().source.headers, undefined);
+});
+
+test("offscreen portraits reserve their natural height on remount and scale with the available width", () => {
+  const props = { source: "img(https://example.org/portrait.jpg)", visible: false };
+  const render = renderComponent("src/components/anilist-text.tsx", "AniListText", props);
+  const picture = () => render().find(node => node.type === "Image").props;
+  const width = picture().style.width;
+  assert.equal(picture().priority, "low");
+  picture().onLoad({ source: { width: 800, height: 1000 } });
+  assert.equal(picture().style.height, width * 1.25);
+  props.visible = true;
+  const mounted = render.remount();
+  assert.equal(mounted.find(node => node.type === "Image").props.style.height, width * 1.25);
+  mounted[0].props.onLayout({ nativeEvent: { layout: { width: 240 } } });
+  assert.equal(picture().style.height, 300);
+  assert.equal(picture().contentFit, "contain");
+});
+
+test("landscape images and GIFs respect the author width and measured aspect ratio", () => {
+  const render = renderComponent("src/components/anilist-text.tsx", "AniListText", { source: "img220(https://example.org/wide.gif)" });
+  const picture = () => render().find(node => node.type === "Image").props;
+  picture().onLoad({ source: { width: 600, height: 300 } });
+  assert.equal(picture().style.width, 220);
+  assert.equal(picture().style.height, 110);
 });
 
 test("Preview uses compact tools and keeps the counter and Post together in a wrapping row", () => {

@@ -312,6 +312,8 @@ export default function Community() {
         initialNumToRender={5}
         maxToRenderPerBatch={4}
         windowSize={5}
+        // Keep the visible post anchored when pictures in earlier rows finish loading.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 0 }}
         removeClippedSubviews={false}
         onEndReached={() => { if (state.loaded && state.hasMore && !state.loading && !state.loadingMore && !state.appendError && posts.length) void load(which, state.page + 1, "more"); }}
         onEndReachedThreshold={0.6}
