@@ -94,8 +94,9 @@ export function openAniListUrl(url: string) {
   else void Linking.openURL(url).catch(() => undefined);
 }
 
+// Allow parentheses in filenames like photo(1).png without ending the image early.
 // A linked picture ([img(url)](link)) or a bare one; groups 1-3 + 4 are the linked form, 5-7 the bare one.
-const MEDIA = /\[\s*(img)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*([^)\s]+)\s*\)\s*\]\(\s*(https?:\/\/[^)\s]+)\s*\)|(img|webm|youtube)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*([^)\s]+)\s*\)/gi;
+const MEDIA = /\[\s*(img)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*((?:[^()\s]|\([^()\s]*\))+)\s*\)\s*\]\(\s*(https?:\/\/[^)\s]+)\s*\)|(img|webm|youtube)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*((?:[^()\s]|\([^()\s]*\))+)\s*\)/gi;
 const CENTER = /~~~([\s\S]*?)~~~/g;
 const SPOILER = /~!([\s\S]*?)!~/g;
 const LINK_MD = /\[([^\]]+)\]\(\s*(https?:\/\/[^)\s]+)\s*\)/g;
@@ -480,9 +481,9 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
       return `img${sizeMatch?.[1] ?? ""}(${src})`;
     })
     // Markdown's own picture, ![alt](url), as AniList's img(url); [![](url)](link) then reads as a linked picture.
-    .replace(/!\[[^\]]*\]\(\s*<?((?:https?:)?\/\/[^)\s>]+)>?(?:\s+(?:"[^"]*"|\x27[^\x27]*\x27))?\s*\)/gi, "img($1)")
+    .replace(/!\[[^\]]*\]\(\s*<?((?:https?:)?\/\/(?:[^()\s>]|\([^()\s>]*\))+)>?(?:\s+(?:"[^"]*"|\x27[^\x27]*\x27))?\s*\)/gi, "img($1)")
     .replace(
-      /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>\s*(img(?:\d+(?:\.\d+)?(?:px|%)?)?\(\s*[^)\s]+\s*\))\s*<\/a>/gi,
+      /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>\s*(img(?:\d+(?:\.\d+)?(?:px|%)?)?\(\s*(?:[^()\s]|\([^()\s]*\))+\s*\))\s*<\/a>/gi,
       (whole, q1: string | undefined, q2: string | undefined, q3: string | undefined, imgPart: string) => {
         const href = decode((q1 ?? q2 ?? q3 ?? "").trim()).trim();
         return /^https?:\/\/\S+$/i.test(href) ? `[${imgPart}](${href})` : whole;
@@ -628,9 +629,8 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const max = Math.max(80, Math.min(maxWidth ?? (screen - 84), 560));
   // A picture's shape is only known once it loads; remembering it means it never changes height when it comes back.
   const [ratio, setRatio] = useState(() => RATIOS.get(url) ?? 4 / 3);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const source = useMemo(() => attempt ? { uri: url } : { uri: url, headers: EXTERNAL_IMAGE_HEADERS }, [url, attempt]);
+  const [attempt, setAttempt] = useState<"initial" | "retry" | "failed">("initial");
+  const source = useMemo(() => attempt === "retry" ? { uri: url } : { uri: url, headers: EXTERNAL_IMAGE_HEADERS }, [url, attempt]);
   // Percentage widths (e.g. img50%, <img width="33%">) scale against the container so multi-column bio galleries match the web.
   const target = widthPercent !== undefined
     ? Math.max(24, Math.floor(max * (widthPercent / 100)) - (inRow && widthPercent < 95 ? 4 : 0))
@@ -639,9 +639,8 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
   const frame = { width: shown, maxWidth: "100%" as const, height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 };
-  if (failed) return <Pressable accessibilityRole="button" accessibilityLabel="Retry image" onPress={() => { setFailed(false); setAttempt((value) => value + 1); }}
-    style={[frame, { alignItems: "center", justifyContent: "center", overflow: "hidden" }]}><Text numberOfLines={1} style={{ color: c.muted }}>Retry image</Text></Pressable>;
-  const image = <FadeImage key={attempt} source={source} onError={() => { if (attempt === 0) setAttempt(1); else setFailed(true); }} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
+  if (attempt === "failed") return null;
+  const image = <FadeImage key={attempt} source={source} onError={() => setAttempt(attempt === "initial" ? "retry" : "failed")} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
     onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={frame} />;
   if (!link) return image;

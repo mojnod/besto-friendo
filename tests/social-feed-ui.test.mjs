@@ -59,12 +59,24 @@ test("a tall feed image uses the height cap and keeps its measured space through
   assert.equal(picture().style.height, 480);
   picture().onError();
   assert.equal(picture().source.headers, undefined);
-  picture().onError();
-  const retry = render().find(node => node.props.accessibilityLabel === "Retry image");
-  retry.props.onPress();
   assert.equal(picture().style.height, 480);
-  assert.equal(picture().source.uri, "https://example.org/tall.jpg");
-  assert.equal(picture().source.headers, undefined);
+  picture().onError();
+  assert.ok(!render().some(node => node.type === "Image" || node.type === "Pressable"));
+});
+
+test("failed linked images disappear without swallowing text or leaving filename fragments", () => {
+  const url = "https://example.org/photo(1).png";
+  for (const markup of [`img(${url})`, `![photo](${url})`, `[img(${url})](https://example.org/page)`]) {
+    const render = renderComponent("src/components/anilist-text.tsx", "AniListText", { source: markup + " Caption" });
+    for (let i = 0; i < 2; i++) {
+      const picture = render().find(node => node.type === "Image").props;
+      assert.equal(picture.source.uri, url);
+      picture.onError();
+    }
+    const nodes = render();
+    assert.ok(!nodes.some(node => node.type === "Image" || node.type === "Pressable"));
+    assert.equal(nodes.filter(node => typeof node.props.children === "string").map(node => node.props.children).join("").trim(), "Caption");
+  }
 });
 
 test("offscreen portraits reserve their natural height on remount and scale with the available width", () => {
