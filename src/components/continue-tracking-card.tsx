@@ -1,3 +1,4 @@
+import { useChapterNote } from "../data/reported-chapter";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Anime } from "../data/anime";
@@ -15,7 +16,7 @@ export function FollowShowsCard({ title, subtitle, surface, onPress }: { title: 
 }
 
 type TrackingProps = {
-  anime: Anime; surface?: string; busy?: boolean; early?: boolean;
+  anime: Anime; active?: boolean; surface?: string; busy?: boolean; early?: boolean;
   /** How long until the next episode, when it is not out yet ("2d 4h"). */
   nextIn?: string;
   /** Episodes already out that the member has not logged. */
@@ -23,11 +24,12 @@ type TrackingProps = {
   onOpen: () => void; onLongPress: () => void; onLog: () => void;
 };
 
-function trackingNote(anime: Anime, early: boolean, nextIn: string | undefined, waiting: number) {
+function useTrackingNote(anime: Anime, active: boolean, early: boolean, nextIn: string | undefined, waiting: number) {
   const words = wordsFor(kindOf(anime));
   const unit = words.short === "ch" ? "Ch" : "Ep";
   const next = anime.watched + 1;
-  const note = early && nextIn ? `${unit} ${next} in ${nextIn}` : waiting > 1 ? `${waiting} new ${words.short === "ch" ? "chapters" : "episodes"} out` : waiting === 1 ? `${unit} ${next} is out` : null;
+  const chapter = useChapterNote(anime, active);
+  const note = chapter ?? (early && nextIn ? `${unit} ${next} in ${nextIn}` : waiting > 1 ? `${waiting} new ${words.short === "ch" ? "chapters" : "episodes"} out` : waiting === 1 ? `${unit} ${next} is out` : null);
   return { words, unit, next, note };
 }
 
@@ -35,9 +37,9 @@ function trackingNote(anime: Anime, early: boolean, nextIn: string | undefined, 
  * Home's tracker leads with one show: the one at the top of the list, drawn large over its banner art with a button
  * that logs the next episode. The rest follow as slim rows in one panel (ContinueTrackingList + ContinueTrackingCard).
  */
-export function ContinueTrackingHero({ anime, busy = false, early = false, nextIn, waiting = 0, onOpen, onLongPress, onLog }: TrackingProps) {
+export function ContinueTrackingHero({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, onOpen, onLongPress, onLog }: TrackingProps) {
   const { c } = useUI();
-  const { words, unit, next, note } = trackingNote(anime, early, nextIn, waiting);
+  const { words, unit, next, note } = useTrackingNote(anime, active, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
   const art = anime.banner ?? anime.cover;
   const status = [`${unit} ${anime.watched}${anime.episodes ? ` of ${anime.episodes}` : ""}`, busy ? null : note].filter(Boolean).join(" · ");
@@ -66,9 +68,9 @@ export function ContinueTrackingList({ surface, children }: { surface: string; c
   return <View style={{ borderRadius: 16, overflow: "hidden", backgroundColor: surface }}>{children}</View>;
 }
 
-export function ContinueTrackingCard({ anime, busy = false, early = false, nextIn, waiting = 0, last = false, onOpen, onLongPress, onLog }: TrackingProps & { last?: boolean }) {
+export function ContinueTrackingCard({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, last = false, onOpen, onLongPress, onLog }: TrackingProps & { last?: boolean }) {
   const { c, s } = useUI();
-  const { words, unit, next, note } = trackingNote(anime, early, nextIn, waiting);
+  const { words, unit, next, note } = useTrackingNote(anime, active, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
   return <View style={{ flexDirection: "row", alignItems: "center" }}>
     {!last && <View pointerEvents="none" style={{ position: "absolute", left: 58, right: 0, bottom: 0, height: 1, backgroundColor: c.border, opacity: 0.6 }} />}

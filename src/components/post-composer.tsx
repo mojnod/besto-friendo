@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon, useUI, type IconName } from "../design/ui";
 import { POST_MAX_LENGTH } from "../data/anilist/activity";
@@ -63,12 +63,13 @@ const LINKS: { kind: LinkKind; label: string; icon: IconName; placeholder: strin
  * same markup: __bold__, _italic_, <u>underline</u>, ~~strike~~, ~!spoiler!~, # header, links, img(), youtube(),
  * webm(), lists, ~~~center~~~, > quote and `code`. Pictures and GIFs are pasted as links (Tenor, Giphy, Imgur …).
  */
-export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, autoFocus = false, compact = false }: {
+export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, autoFocus = false, compact = false, scrolling = false }: {
   placeholder: string;
   submitLabel?: string;
   onSubmit: (text: string) => Promise<void>;
   autoFocus?: boolean;
   compact?: boolean;
+  scrolling?: boolean;
 }) {
   const { c, s } = useUI();
   const [text, setText] = useState("");
@@ -82,10 +83,14 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  // The full-size box (feeds, profiles) waits as one line until you tap it; reply boxes are always open.
-  const [open, setOpen] = useState(compact || autoFocus);
+  const [open, setOpen] = useState(autoFocus);
   const [focusOnOpen, setFocusOnOpen] = useState(false);
   const touchingTools = useRef(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(blurTimer.current), []);
+  if (scrolling && open) {
+    setOpen(false); setPreview(false); setFormatOpen(false);
+  }
   const trimmed = text.trim();
   const hasMarkup = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)\/|img[\d.]*%?\(|~!|youtube\(|webm\(|__|\*\*|~~|<(?:u|b|i|img|a|strong|em)\b|`|\]\(|^\s*(#|>|- |1\. )/im.test(text);
 
@@ -117,8 +122,8 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
   async function submit() {
     if (!trimmed || sending) return;
     setSending(true); setError("");
-    try { await onSubmit(trimmed); setText(""); setPreview(false); setFormatOpen(false); setLinkKind(null); setSelection({ start: 0, end: 0 }); if (!compact) setOpen(false); }
-    catch (cause) { setError(messageOf(cause, "That could not be posted. Try again.")); }
+    try { await onSubmit(trimmed); setText(""); setPreview(false); setFormatOpen(false); setLinkKind(null); setSelection({ start: 0, end: 0 }); setOpen(false); }
+    catch (cause) { setOpen(true); setError(messageOf(cause, "That could not be posted. Try again.")); }
     finally { setSending(false); }
   }
 
@@ -134,27 +139,26 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
       {!compact && !hasMarkup && <Text style={[s.small, { color: selected ? c.accent : c.muted }]}>{label}</Text>}
     </Pressable>;
 
-  // Leaving an empty box folds it back to one line. A tap on its own buttons also takes focus from the text, so wait a
-  // moment and stay open when that is what happened.
+  // A toolbar tap can blur the input. Give its action time to run before folding a reply.
   function blurred() {
-    if (compact) return;
-    setTimeout(() => {
+    clearTimeout(blurTimer.current);
+    blurTimer.current = setTimeout(() => {
       if (touchingTools.current) { touchingTools.current = false; return; }
-      setText((current) => { if (!current.trim()) { setOpen(false); setFormatOpen(false); setLinkKind(null); setPreview(false); setError(""); } return current; });
+      if (compact || !trimmed) { setOpen(false); setFormatOpen(false); setPreview(false); }
     }, 200);
   }
 
   if (!open) return <Pressable accessibilityRole="button" accessibilityLabel={placeholder} onPress={() => { setOpen(true); setFocusOnOpen(true); }}
-    style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
+    style={({ pressed }) => ({ minHeight: compact ? 42 : 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
     <Icon name="create-outline" size={18} color={c.muted} />
-    <Text numberOfLines={1} style={[s.body, { flex: 1, color: c.muted }]}>{placeholder}</Text>
+    <Text numberOfLines={1} style={[s.body, { flex: 1, color: trimmed ? c.text : c.muted }]}>{trimmed || placeholder}</Text>
   </Pressable>;
 
   return <View onTouchStart={() => { touchingTools.current = true; }} onTouchEnd={() => { setTimeout(() => { touchingTools.current = false; }, 250); }}
     style={{ gap: 8, padding: 12, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
     {preview && trimmed
       ? <View style={{ minHeight: 60 }}><AniListText source={trimmed} style={[s.body, { color: c.text }]} /></View>
-      : <TextInput value={text} onChangeText={setText} selection={placed} onSelectionChange={(event) => { setSelection(event.nativeEvent.selection); if (placed) setPlaced(undefined); }} placeholder={placeholder} placeholderTextColor={c.muted} multiline autoFocus={autoFocus || focusOnOpen} onBlur={blurred} maxLength={POST_MAX_LENGTH}
+      : <TextInput value={text} onChangeText={setText} selection={placed} onSelectionChange={(event) => { setSelection(event.nativeEvent.selection); if (placed) setPlaced(undefined); }} placeholder={placeholder} placeholderTextColor={c.muted} multiline autoFocus={autoFocus || focusOnOpen} onFocus={() => clearTimeout(blurTimer.current)} onBlur={blurred} maxLength={POST_MAX_LENGTH}
         accessibilityLabel={placeholder} style={[s.body, { color: c.text, minHeight: compact ? 40 : 64, maxHeight: 220, textAlignVertical: "top", padding: 0 }]} />}
     {formatOpen && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ alignItems: "center", gap: 2, paddingVertical: 2 }}
       style={{ marginHorizontal: -4, borderRadius: 12, backgroundColor: c.background }}>

@@ -26,7 +26,7 @@ import { blockUser, isBlocked, unblockUser, useBlockedUsers } from "../data/bloc
 import { invalidateFeeds } from "../data/feed-cache";
 import { messageOf } from "../data/error-message";
 import { useNoticeActions } from "../data/app-data";
-import { AniListText } from "./anilist-text";
+import { ProfileBio } from "./profile-bio";
 import { BestoTypeCard, TypeRadar, familyColor } from "./besto-type-card";
 import { ProfileLibrary } from "./profile-library";
 import { ProfileShareModal } from "./profile-share-card";
@@ -36,6 +36,7 @@ import { CoverImage } from "./cover-image";
 import { ProfilePosterRow } from "./profile-poster-row";
 import { ProfileReviewCard, ReviewCardsSkeleton } from "./profile-review-card";
 import { PostCard, PostMenu, openProfile, reportOnAniList } from "./post-card";
+import { PrivateMessageButton } from "./private-message";
 import { PostComposer } from "./post-composer";
 import { FeedSkeleton } from "./feed-skeleton";
 import { UserAvatar } from "./user-avatar";
@@ -244,6 +245,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
           style={({ pressed }) => ({ flex: 1, minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: profile.isFollowing ? c.surface : (c.accentFill ?? c.accent), borderWidth: profile.isFollowing ? 1 : 0, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
           {followBusy ? <InlineSpinner color={profile.isFollowing ? c.accent : "#FFFFFF"} /> : <Text style={{ color: profile.isFollowing ? c.text : "#FFFFFF", fontWeight: "800" }}>{profile.isFollowing ? "Following" : profile.followRequested ? "Requested" : "Follow"}</Text>}
         </Pressable>
+        {viewerId && !hidden && <PrivateMessageButton key={`${viewerId}:${profile.id}`} recipientId={profile.id} name={profile.name} />}
         {compatibility && <Pressable accessibilityRole="button" accessibilityLabel={`${compatibility.percent}% compatible. Open breakdown`} onPress={() => setCompareOpen(true)} style={({ pressed }) => ({ minHeight: 42, paddingHorizontal: 16, borderRadius: 21, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.8 : 1 })}>
           <Icon name="people-outline" size={17} color={c.accent} /><Text style={{ color: c.accent, fontWeight: "800" }}>{compatibility.percent}%</Text>
         </Pressable>}
@@ -320,34 +322,6 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
 
 const roundButton = (c: { surface: string }) => ({ width: 38, height: 38, borderRadius: 19, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: "#00000066", borderWidth: 0, borderColor: c.surface });
 
-/** Taller than this, a bio opens folded with Read More. */
-const ABOUT_FOLD = 420;
-
-/**
- * The member's AniList bio ("About"), drawn the way their AniList profile draws it: centred blocks, picture rows,
- * linked pictures, headings and spoilers. Bios are edited on AniList; Besto Friendo only shows them.
- */
-function AboutSection({ source, own }: { source: string; own: boolean }) {
-  const { c, s } = useUI();
-  const [open, setOpen] = useState(false);
-  const [height, setHeight] = useState(0);
-  const folds = height > ABOUT_FOLD;
-  return <View style={{ gap: 10 }}>
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1 }]}>About</Text>
-      {own && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL("https://anilist.co/settings").catch(() => undefined); }} hitSlop={8}><Text style={s.link}>Edit on AniList</Text></Pressable>}
-    </View>
-    <View style={{ borderRadius: 16, ...raised(c), padding: 14, gap: 8 }}>
-      <View style={{ maxHeight: open || !folds ? undefined : ABOUT_FOLD, overflow: "hidden" }}>
-        <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-          <AniListText source={source} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
-        </View>
-      </View>
-      {folds && <Pressable accessibilityRole="button" accessibilityLabel={open ? "Fold the bio" : "Read the whole bio"} onPress={() => setOpen(!open)} hitSlop={6}><Text style={s.link}>{open ? "Show Less" : "Read More"}</Text></Pressable>}
-    </View>
-  </View>;
-}
-
 /** A row of portraits: favourite characters or staff, as their AniList profile shows them. */
 function FavouritePeople({ title, people, detail, describe, onOpen, pageSwipeGesture }: {
   title: string; people: { id: number; name: string; image: string | null }[];
@@ -382,7 +356,7 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
   const { c, s } = useUI();
   return <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 22 }}>
     {profile?.about?.trim()
-      ? <AboutSection source={profile.about} own={own} />
+      ? <ProfileBio key={userId} source={profile.about} own={own} />
       : own && profile ? <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL("https://anilist.co/settings").catch(() => undefined); }} style={{ padding: 14, borderRadius: 16, ...raised(c), gap: 4 }}>
         <Text style={s.cardTitle}>Add an About section</Text>
         <Text style={s.small}>Your AniList bio shows here. Write it in AniList&apos;s settings.</Text>
@@ -495,8 +469,8 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
     void toggleLike(post.id, "ACTIVITY").then(update, () => update({ liked: post.liked, likeCount: post.likeCount }));
   }
   return <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
-    {viewerId && <PostComposer placeholder={own ? "What are you watching or reading?" : `Write on ${name}'s profile`} onSubmit={async (text) => {
-      const post = own ? await saveTextPost(text) : await sendMessage(userId, text);
+    {viewerId && <PostComposer placeholder={own ? "What are you watching or reading?" : `Write publicly on ${name}'s profile`} submitLabel={own ? "Post" : "Post publicly"} onSubmit={async (text) => {
+      const post = own ? await saveTextPost(text) : await sendMessage(userId, text, false);
       setPosts((current) => [post, ...current]);
       if (own) patchProfileActivity(userId, (current) => [post, ...current]);
       invalidateFeeds();

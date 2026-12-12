@@ -1,3 +1,5 @@
+import { useChapterNote } from "../data/reported-chapter";
+import { discussionRoute } from "../data/discussion";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CoverImage } from "./cover-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -351,6 +353,7 @@ const PosterCell = memo(function PosterCell({ anime, width, hint, showRatings, o
 const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, onTap, onHold, selected, onAdd, pending, confirmed, early }: CellActions & { kind: "anime" | "manga"; onAdd: (anime: Anime) => Promise<void>; pending: boolean; confirmed: boolean; early: boolean }) {
   const { c, s } = useUI();
   const words = wordsFor(kind);
+  const chapter = useChapterNote(anime);
   const reduced = useReducedMotion();
   const held = useRef(false);
   const [countMotion] = useState(() => new Animated.Value(1));
@@ -371,18 +374,17 @@ const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, 
   return <View style={{ minHeight: 98, marginBottom: 10, borderRadius: 14, overflow: "hidden", backgroundColor: c.surface, flexDirection: "row", borderWidth: selected ? 2 : 0, borderColor: c.accent, opacity: selected === false ? 0.7 : 1 }}>
     {/* Tap and long press split the rate/log menu and Quick Log, so the row has no separate edit icon; screen readers
         reach the long-press one through this action. */}
-    <Pressable accessibilityRole={selected == null ? "button" : "checkbox"} accessibilityState={selected == null ? undefined : { checked: selected }} accessibilityLabel={`${anime.title}, ${words.unit} ${anime.watched}`} accessibilityHint={hint} accessibilityActions={selected == null ? [{ name: "hold", label: "Long press action" }] : undefined} onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === "hold") onHold(anime); }} delayLongPress={350} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; onHold(anime); }} onPress={() => { if (held.current) { held.current = false; return; } onTap(anime); }} style={({ pressed }) => ({ flex: 1, flexDirection: "row", opacity: pressed ? 0.75 : 1 })}>
+    <Pressable accessibilityRole={selected == null ? "button" : "checkbox"} accessibilityState={selected == null ? undefined : { checked: selected }} accessibilityLabel={`${anime.title}, ${words.unit} ${anime.watched}${chapter ? ", " + chapter : ""}`} accessibilityHint={hint} accessibilityActions={selected == null ? [{ name: "hold", label: "Long press action" }] : undefined} onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === "hold") onHold(anime); }} delayLongPress={350} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; onHold(anime); }} onPress={() => { if (held.current) { held.current = false; return; } onTap(anime); }} style={({ pressed }) => ({ flex: 1, flexDirection: "row", opacity: pressed ? 0.75 : 1 })}>
       {selected != null && <View style={{ justifyContent: "center", paddingHorizontal: 12 }}><SelectMark selected={selected} onCard /></View>}
       <FadeImage source={anime.cover ? { uri: anime.cover } : undefined} contentFit="cover" accessibilityLabel={`${anime.title} poster`} style={{ width: 60, height: "100%", minHeight: 98, backgroundColor: c.surface }} />
       <View style={{ flex: 1, paddingHorizontal: 10, paddingVertical: 10, justifyContent: "space-between", gap: 5 }}>
         <Text style={[s.cardTitle, { fontSize: 14, lineHeight: 18 }]} numberOfLines={2}>{anime.title}</Text>
-        <Animated.Text accessibilityLiveRegion="polite" style={[s.small, { fontSize: 12, opacity: countMotion, transform: [{ translateY: countMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }]}>{confirmed ? "Logged · " : ""}<Text style={{ color: c.accent, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{words.Unit} {anime.watched}</Text>{anime.episodes ? ` of ${anime.episodes}` : ""}{showRatings && anime.score != null ? ` · ${anime.score.toFixed(1)}` : ""}</Animated.Text>
+        <Animated.Text accessibilityLiveRegion="polite" style={[s.small, { fontSize: 12, opacity: countMotion, transform: [{ translateY: countMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }]}>{confirmed ? "Logged · " : ""}<Text style={{ color: c.accent, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{words.Unit} {anime.watched}</Text>{anime.episodes ? ` of ${anime.episodes}` : ""}{chapter && ` · ${chapter}`}{showRatings && anime.score != null ? ` · ${anime.score.toFixed(1)}` : ""}</Animated.Text>
         {anime.episodes > 0 && <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: anime.episodes, now: anime.watched }} style={{ height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: c.border }}><Animated.View style={{ height: 5, backgroundColor: (c.accentFill ?? c.accent), transformOrigin: "left", transform: [{ scaleX: progress }] }} /></View>}
       </View>
     </Pressable>
-    {/* Beside logging the next episode, the chat for the one you just watched: where you go once you have seen it. */}
     <View style={{ justifyContent: "center" }}>
-      {selected == null && kind === "anime" && anime.watched > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Episode ${anime.watched} discussion for ${anime.title}`} onPress={() => router.push({ pathname: "/episode-chat", params: { animeId: String(anime.id), episode: String(anime.watched) } })}
+      {selected == null && anime.watched > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`${words.Unit} ${anime.watched} discussion for ${anime.title}`} onPress={() => router.push(discussionRoute(anime.id, anime.watched, kind))}
         style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : 1 })}><Icon name="chatbubble-outline" size={19} color={c.muted} /></Pressable>}
       {selected == null && <Pressable accessibilityRole="button" accessibilityLabel={pending ? `Saving ${words.unit} ${anime.watched} for ${anime.title}` : confirmed ? `${words.Unit} ${anime.watched} logged for ${anime.title}` : early ? `Episode ${anime.watched + 1} of ${anime.title} is not out yet` : `Log ${words.unit} ${anime.watched + 1} of ${anime.title}`} accessibilityState={{ disabled: pending || confirmed, busy: pending }} disabled={pending || confirmed} onPress={() => void onAdd(anime)} style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed || pending ? 0.65 : early ? 0.4 : 1 })}><Icon name={pending ? "hourglass-outline" : confirmed ? "checkmark-circle" : early ? "add-circle-outline" : "add-circle"} size={20} color={c.accent} /></Pressable>}
     </View>

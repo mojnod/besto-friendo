@@ -249,7 +249,7 @@ export async function saveTextPost(text: string, id?: string): Promise<TextPost>
 }
 
 /** Posts on a member's profile. Private ones are seen only by the two of you. */
-export async function sendMessage(recipientId: string, text: string, isPrivate = false, id?: string): Promise<MessagePost> {
+export async function sendMessage(recipientId: string, text: string, isPrivate: boolean, id?: string): Promise<MessagePost> {
   const data = await mutate<{ SaveMessageActivity: ActivityRow }>(
     `mutation ($id: Int, $recipientId: Int, $message: String, $private: Boolean) { SaveMessageActivity(id: $id, recipientId: $recipientId, message: $message, private: $private) { ${MESSAGE_ACTIVITY_FIELDS} } }`,
     { id: id ? Number(id) : undefined, recipientId: Number(recipientId), message: checkText(text), private: isPrivate },

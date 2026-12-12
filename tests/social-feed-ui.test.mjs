@@ -103,6 +103,27 @@ test("landscape images and GIFs respect the author width and measured aspect rat
   assert.equal(picture().style.height, 110);
 });
 
+test("discussion editors start on one line, preserve drafts while scrolling and fold after sending", async () => {
+  const sent = [];
+  const props = { placeholder: "Write a comment", compact: true, submitLabel: "Send", onSubmit: async text => sent.push(text) };
+  const render = renderComponent("src/components/post-composer.tsx", "PostComposer", props);
+  const control = name => render().find(node => node.props.accessibilityLabel === name)?.props;
+  assert.equal(control("Format"), undefined);
+  control(props.placeholder).onPress();
+  control(props.placeholder).onChangeText("draft");
+  assert.ok(control("Format"));
+  props.scrolling = true;
+  render();
+  props.scrolling = false;
+  assert.equal(control("Format"), undefined);
+  control(props.placeholder).onPress();
+  assert.equal(control(props.placeholder).value, "draft");
+  control("Send").onPress();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ["draft"]);
+  assert.equal(control("Format"), undefined);
+});
+
 test("Preview uses compact tools and keeps the counter and Post together in a wrapping row", () => {
   const render = renderComponent("src/components/post-composer.tsx", "PostComposer", { autoFocus: true });
   render().find(node => node.type === "Input").props.onChangeText("**bold**" + "x".repeat(900));

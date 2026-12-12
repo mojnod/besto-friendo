@@ -1,3 +1,4 @@
+import { discussionRoute } from "../data/discussion";
 import { keepIfSame, keepIfSameJson } from "../data/same-content";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { router, useFocusEffect } from "expo-router";
@@ -233,7 +234,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
 
   function openScheduleStory(story: AiringStory) {
     if (!story.episode) return openAnime(story.id);
-    router.push({ pathname: "/episode-chat", params: { animeId: String(story.id), episode: String(story.episode) } });
+    router.push(discussionRoute(story.id, story.episode));
     if (story.kind === "aired") {
       const nextSeen = new Set(seenEpisodeKeys);
       nextSeen.add(story.key);
@@ -317,7 +318,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   const trackingProps = (anime: Anime) => {
     const info = airedInfo.get(anime.id);
     const pending = pendingProgress.get(anime.id);
-    return { anime: pending === undefined ? anime : { ...anime, watched: pending }, busy: pending !== undefined, early: pending === undefined && notYetAired(anime.watched, info),
+    return { active: activePane, anime: pending === undefined ? anime : { ...anime, watched: pending }, busy: pending !== undefined, early: pending === undefined && notYetAired(anime.watched, info),
       nextIn: info?.nextAt ? countdownFromNow(info.nextAt) : undefined, waiting: Math.max(0, (info?.aired ?? 0) - anime.watched),
       onOpen: () => { if (openPosterQuickAction) openPosterQuickAction(anime); else router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } }); },
       onLongPress: () => router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }), onLog: () => addTrackerEpisode(anime) };

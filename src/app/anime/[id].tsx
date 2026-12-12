@@ -1,3 +1,5 @@
+import { discussionRoute, discussionStart } from "../../data/discussion";
+import { wordsFor } from "../../data/media-words";
 import { noteRatingSaved } from "../../data/review-prompt";
 import { isBlocked, useBlockedUsers } from "../../data/blocks";
 import { useCallback, useEffect, useState } from "react";
@@ -209,10 +211,9 @@ export default function AnimeDetail() {
   const providers = detail?.providers ?? [];
   const streamingLoading = !detail && !detailError;
   const streamingError = !detail && Boolean(detailError);
-  const unit = item.kind === "manga" ? "chapters" : "episodes";
-  // Episode chat opens where the member is, or at the newest episode out.
-  const chatLatest = item.unreleased ? 0 : item.nextEpisode ? Math.max(0, item.nextEpisode.episode - 1) : item.episodes;
-  const chatEpisode = Math.min(chatLatest, Math.max(1, entry?.episodes || chatLatest));
+  const words = wordsFor(item.kind ?? "anime");
+  const unit = words.units;
+  const chatEpisode = discussionStart(item, entry?.episodes ?? 0);
   const activeReviews = seededReviews ?? reviewsResult;
   const currentReviews = (activeReviews?.id === animeId && activeReviews.filter === requestedReviewFilter ? activeReviews.reviews : []).filter((review) => !isBlocked(review.userId));
   const reviewsLoading = activeReviews?.id !== animeId || activeReviews.filter !== requestedReviewFilter;
@@ -255,8 +256,8 @@ export default function AnimeDetail() {
         </View>
         {/* Once logged, the button says what you did with it ("Completed · You rated 8.75"), as Letterboxd's does. */}
         <Pressable accessibilityRole="button" accessibilityLabel={myLog ? `${myLog}. Rate, log, add to list, and more` : "Rate, log, add to list, and more"} onPress={() => setActionsOpen(true)} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}><Icon name={myLog ? "checkmark-circle" : "person-circle-outline"} color={myLog ? c.accent : c.muted} /><Text numberOfLines={2} style={[s.small, { flex: 1, color: c.text, fontSize: 14, fontWeight: myLog ? "700" : undefined }]}>{myLog ?? "Rate, Log, Add to List + More"}</Text><Icon name="ellipsis-horizontal" color={c.muted} /></Pressable>
-        {item.kind !== "manga" && chatLatest > 0 && <Pressable accessibilityRole="link" accessibilityLabel={`Episode ${chatEpisode} discussion`} onPress={() => router.push({ pathname: "/episode-chat", params: { animeId: String(item.id), episode: String(chatEpisode) } })} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}>
-          <Icon name="chatbubble-outline" color={c.muted} /><Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text, fontSize: 14 }]}>Discussion · Episode {chatEpisode}</Text><Icon name="chevron-forward" color={c.muted} />
+        {chatEpisode > 0 && <Pressable accessibilityRole="link" accessibilityLabel={`${words.Unit} ${chatEpisode} discussion`} onPress={() => router.push(discussionRoute(item.id, chatEpisode, item.kind))} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}>
+          <Icon name="chatbubble-outline" color={c.muted} /><Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text, fontSize: 14 }]}>Discussion · {words.Unit} {chatEpisode}</Text><Icon name="chevron-forward" color={c.muted} />
         </Pressable>}
         {item.kind !== "manga" && <WhereToWatch providers={providers} loading={streamingLoading} error={streamingError} active={focused} />}
           <View style={animeDetailLayout.section}>

@@ -1,10 +1,9 @@
+import type { MediaKind } from "./anime";
 import { gql } from "./anilist/client";
 import { mapReply, mapUser, saveReply, type FeedReply, type FeedUser } from "./anilist/activity";
 
 /**
- * Episode chat, built from AniList's own list activity. AniList has no per-episode threads, but every member who logs
- * a show gets a list activity ("watched episode 9 - 10 of …") that people reply to. AniList keeps ONE activity per
- * member per show and stretches its range as they log ("1 - 10"), while each reply keeps the time it was written. So
+ * Discussions use replies on AniList list activity. Manga requires explicit chapter tags. For anime,
  * a reply belongs to episode N when:
  *   - it names the episode at its start ("Ep 10: …", "Episode 10 was…", "watched episode 10"). Besto Friendo writes
  *     this tag on every message sent from the chat, which keeps it findable after the show stops airing; or
@@ -37,22 +36,24 @@ export type EpisodeChatPage = {
 };
 
 /** The episode a reply names at its start, if any: "Ep 10", "Episode 10:", "**EP 10**", "watched episode 10". */
-export function taggedEpisode(text: string): number | null {
-  const match = /^\s*(?:\*\*|__)?\s*(?:(?:re)?watched\s+)?ep(?:isode|s)?\.?\s*#?\s*(\d{1,4})\b/i.exec(text);
+export function taggedEpisode(text: string, kind: MediaKind = "anime"): number | null {
+  const match = kind === "manga"
+    ? /^\s*(?:\*\*|__)?\s*(?:(?:re)?read\s+)?ch(?:apters?|ap)?\.?\s*#?\s*(\d{1,4})\b(?!\s*[-–—~.,&/]\s*\d)/i.exec(text)
+    : /^\s*(?:\*\*|__)?\s*(?:(?:re)?watched\s+)?ep(?:isode|s)?\.?\s*#?\s*(\d{1,4})\b/i.exec(text);
   const value = match ? Number(match[1]) : NaN;
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
 /** The tag a chat message is sent with, unless the member already wrote one for this episode. */
-export function withEpisodeTag(text: string, episode: number): string {
+export function withEpisodeTag(text: string, episode: number, kind: MediaKind = "anime"): string {
   const trimmed = text.trim();
-  return taggedEpisode(trimmed) === episode ? trimmed : `Ep ${episode}: ${trimmed}`;
+  return taggedEpisode(trimmed, kind) === episode ? trimmed : `${kind === "manga" ? "Ch" : "Ep"} ${episode}: ${trimmed}`;
 }
 
 /** The message as the chat shows it: the tag is already the chat's own heading. */
-export function withoutEpisodeTag(text: string, episode: number): string {
-  if (taggedEpisode(text) !== episode) return text;
-  return text.replace(/^\s*(?:\*\*|__)?\s*ep(?:isode|s)?\.?\s*#?\s*\d{1,4}\s*(?:\*\*|__)?\s*[:\-–—·|]?\s*/i, "") || text;
+export function withoutEpisodeTag(text: string, episode: number, kind: MediaKind = "anime"): string {
+  if (taggedEpisode(text, kind) !== episode) return text;
+  return text.replace(/^\s*(?:\*\*|__)?\s*(?:ep(?:isode|s)?|ch(?:apters?|ap)?)\.?\s*#?\s*\d{1,4}\s*(?:\*\*|__)?\s*[:\-–—·|]?\s*/i, "") || text;
 }
 
 /** The last episode a list activity's progress reaches: "9 - 10" → 10, "7" → 7, none → null. */
@@ -67,10 +68,11 @@ export function replyEpisode(
   activity: { status: string | null; progress: string | null },
   episode: number,
   window: EpisodeWindow | null,
+  kind: MediaKind = "anime",
 ): number | null {
-  const tagged = taggedEpisode(reply.text);
+  const tagged = taggedEpisode(reply.text, kind);
   if (tagged != null) return tagged;
-  if (!window || /re(watch|read)/i.test(activity.status ?? "")) return null;
+  if (kind === "manga" || !window || /re(watch|read)/i.test(activity.status ?? "")) return null;
   if (reply.createdAt < window.from || (window.to != null && reply.createdAt >= window.to)) return null;
   const top = progressTop(activity.progress);
   return top != null && top >= episode ? episode : null;
@@ -107,7 +109,7 @@ export function loadEpisodeWindow(mediaId: number, episode: number, signal?: Abo
  * One page of the show's activities that have replies, sorted into episode N's messages. With a schedule, only
  * activities touched since episode N aired can hold its live talk, so the rest are not read.
  */
-export async function loadEpisodeChatPage(mediaId: number, episode: number, options: { page: number; following: boolean; window: EpisodeWindow | null; signal?: AbortSignal }): Promise<EpisodeChatPage> {
+export async function loadEpisodeChatPage(mediaId: number, episode: number, options: { kind?: MediaKind; page: number; following: boolean; window: EpisodeWindow | null; signal?: AbortSignal }): Promise<EpisodeChatPage> {
   const { page, following, window, signal } = options;
   const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; activities: ActivityRow[] } }>(
     // Note: asking for type ANIME_LIST together with mediaId makes AniList fail; a media's activities are list ones anyway.
@@ -125,7 +127,7 @@ export async function loadEpisodeChatPage(mediaId: number, episode: number, opti
     const thread = { activityId: String(activity.id), owner: mapUser(activity.user ?? null), progress: activity.progress ?? null };
     for (const row of activity.replies ?? []) {
       if (!row) continue;
-      const placed = replyEpisode({ text: row.text ?? "", createdAt: row.createdAt }, { status: activity.status ?? null, progress: activity.progress ?? null }, episode, window);
+      const placed = replyEpisode({ text: row.text ?? "", createdAt: row.createdAt }, { status: activity.status ?? null, progress: activity.progress ?? null }, episode, window, options.kind);
       const reply = placed === episode ? mapReply(row) : null;
       if (reply) messages.push({ ...reply, episode, thread });
     }
@@ -145,8 +147,8 @@ export async function findOwnActivity(userId: string, mediaId: number, signal?: 
 }
 
 /** Sends a chat message: a reply, tagged with the episode, on the given activity (the member's own, or the one they answer). */
-export async function sendEpisodeMessage(activityId: string, episode: number, text: string): Promise<FeedReply> {
-  return saveReply(activityId, withEpisodeTag(text, episode));
+export async function sendEpisodeMessage(activityId: string, episode: number, text: string, kind: MediaKind = "anime"): Promise<FeedReply> {
+  return saveReply(activityId, withEpisodeTag(text, episode, kind));
 }
 
 /** Newest first, or most liked first with the newest breaking ties. */

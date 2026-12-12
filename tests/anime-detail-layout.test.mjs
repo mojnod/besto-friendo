@@ -27,6 +27,8 @@ function detail({ preview, banner = null, focused = true } = {}) {
     "../../design/ui": ui,
     "../../data/app-data": { useLibraryData: () => ({ library: [] }), useCatalogData: () => ({ catalog: preview ? [preview] : [] }), useNoticeActions: () => ({}) },
     "../../data/anime-detail": { getCachedAnimePreview: () => null },
+    "../../data/discussion": loadModule("src/data/discussion.ts"),
+    "../../data/media-words": loadModule("src/data/media-words.ts"),
     "../../data/title-page-cache": { peekAnimeDetail: () => null, peekDistillation: () => null, peekRatingHistogram: () => null },
     "../../data/use-anime-banner": { useAnimeBanner: () => ({ image: banner, loading: !banner }) },
     "../../data/blocks": { useBlockedUsers() {} },
@@ -52,6 +54,11 @@ test("the cold anime loading route keeps the real back control and reserves the 
 
   const withBanner = nodes(detail({ banner: "first-banner.jpg" }).tree).find((node) => node.type === skeletons.AnimeDetailSkeleton);
   assert.equal(withBanner.props.banner.props.uri, "first-banner.jpg");
+});
+
+test("an ongoing manga offers chapter discussion even without a chapter count", () => {
+  const { tree } = detail({ preview: { ...preview, kind: "manga", episodes: 0 } });
+  assert.ok(nodes(tree).some(node => node.props?.accessibilityLabel === "Chapter 1 discussion"));
 });
 
 test("cached title content appears with matching placeholders for the remaining sections", () => {

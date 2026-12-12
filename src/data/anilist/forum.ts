@@ -1,3 +1,4 @@
+import type { MediaKind } from "../anime";
 import { gql, mutate } from "./client";
 import { mapUser, POST_MAX_LENGTH, type FeedPage, type FeedUser, type ThreadPost } from "./activity";
 
@@ -26,8 +27,11 @@ export type ForumComment = {
 };
 
 /** The episode an episode-discussion title is for: "… - Episode 10 Discussion" → 10. */
-export function threadEpisode(title: string): number | null {
-  const match = /\bepisodes?\s*#?\s*(\d{1,4})\b(?!\s*[-–~]\s*\d)/i.exec(title);
+export function threadEpisode(title: string, kind: MediaKind = "anime"): number | null {
+  const pattern = kind === "manga"
+    ? /\bch(?:apters?|ap)?\.?\s*#?\s*(\d{1,4})\b(?!\s*[-–—~.,&/]\s*\d)/i
+    : /\bepisodes?\s*#?\s*(\d{1,4})\b(?!\s*[-–~]\s*\d)/i;
+  const match = pattern.exec(title);
   return match && /discussion/i.test(title) ? Number(match[1]) : null;
 }
 
@@ -46,20 +50,20 @@ const THREAD_FIELDS = `id title body replyCount createdAt siteUrl user { ${USER}
  * Discussion threads come in one request and serve every episode of a season; a long runner's older episodes are
  * looked up by title.
  */
-export async function findEpisodeThread(mediaId: number, episode: number, signal?: AbortSignal): Promise<EpisodeThread | null> {
+export async function findEpisodeThread(mediaId: number, episode: number, signal?: AbortSignal, kind: MediaKind = "anime"): Promise<EpisodeThread | null> {
   const query = `query ($mediaId: Int, $category: Int, $search: String) { Page(perPage: 50) {
     threads(mediaCategoryId: $mediaId, categoryId: $category, search: $search, sort: [ID_DESC]) { ${THREAD_FIELDS} }
   } }`;
   const pick = (rows: ThreadRow[]) => {
     // Several can exist (a duplicate opened by someone else); the one with the most talk wins.
-    const matches = rows.filter((row): row is NonNullable<ThreadRow> => Boolean(row?.id) && threadEpisode(row?.title ?? "") === episode);
+    const matches = rows.filter((row): row is NonNullable<ThreadRow> => Boolean(row?.id) && threadEpisode(row?.title ?? "", kind) === episode);
     matches.sort((a, b) => (b.replyCount ?? 0) - (a.replyCount ?? 0));
     return matches[0] ? mapThread(matches[0]) : null;
   };
   const recent = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION }, { signal, auth: false, cacheMs: THREADS_CACHE_MS, cacheTags: [] });
   const found = pick(recent.Page.threads);
   if (found || recent.Page.threads.length < 50) return found;
-  const searched = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION, search: `Episode ${episode}` }, { signal, auth: false, cacheMs: THREADS_CACHE_MS, cacheTags: [] });
+  const searched = await gql<{ Page: { threads: ThreadRow[] } }>(query, { mediaId, category: RELEASE_DISCUSSION, search: kind === "manga" ? String(episode) : `Episode ${episode}` }, { signal, auth: false, cacheMs: THREADS_CACHE_MS, cacheTags: [] });
   return pick(searched.Page.threads);
 }
 

@@ -1,3 +1,5 @@
+import { ActionSheet } from "./action-sheet";
+import { useDiscussionComposer } from "./use-discussion-composer";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { FlatList, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon, useUI } from "../design/ui";
@@ -38,9 +40,9 @@ function openMember(user: ForumComment["user"], onMissing: () => void) {
 
 /**
  * An AniList forum thread: its opening post, then the comments with their replies. Used by episode chat (an episode's
- * discussion thread) and by any thread opened from Socials. `episode` names the episode in the comment box.
+ * discussion thread) and by any thread opened from Socials.
  */
-export function EpisodeForum({ thread, header, episode, order, signedIn, locked = false, openingOpen = false }: { thread: EpisodeThread; header: ReactElement; episode?: number; order: "recent" | "top"; signedIn: boolean; locked?: boolean; openingOpen?: boolean }) {
+export function EpisodeForum({ thread, header, discussionLabel, order, signedIn, locked = false, openingOpen = false }: { thread: EpisodeThread; header: ReactElement; discussionLabel?: string; order: "recent" | "top"; signedIn: boolean; locked?: boolean; openingOpen?: boolean }) {
   const { c, s } = useUI();
   const { showNotice } = useNoticeActions();
   const [comments, setComments] = useState<ForumComment[]>([]);
@@ -48,6 +50,8 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [more, setMore] = useState(false);
+  const [menu, setMenu] = useState<ForumComment | null>(null);
+  const composer = useDiscussionComposer();
   const [replyTo, setReplyTo] = useState<ForumComment | null>(null);
   const [bodyOpen, setBodyOpen] = useState(openingOpen);
   const [now, setNow] = useState(() => Date.now());
@@ -124,7 +128,9 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
             <Text numberOfLines={1} style={[s.cardTitle, { flexShrink: 1, fontSize: 14 }]} onPress={() => openMember(row.user, () => showNotice("That profile could not be opened."))}>{row.user.name}</Text>
             <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(row.createdAt, now)}</Text>
             <View style={{ flex: 1 }} />
-            {mine(row) && <Pressable accessibilityRole="button" accessibilityLabel="Delete your comment" onPress={() => remove(row)} hitSlop={8}><Icon name="trash-outline" size={16} color={c.muted} /></Pressable>}
+            {(mine(row) || !!thread.siteUrl) && <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${row.user.name}’s comment`} onPress={() => setMenu(row)} hitSlop={10} style={{ width: 26, height: 24, alignItems: "center", justifyContent: "center" }}>
+              <Icon name="ellipsis-horizontal" size={17} color={c.muted} />
+            </Pressable>}
           </View>
           <AniListText source={row.text} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -134,10 +140,7 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
               </Pressable>
               <LikeCount id={row.id} type="THREAD_COMMENT" count={row.likeCount} showLabel={false} compact />
             </View>
-            {!mine(row) && !!thread.siteUrl && <Pressable accessibilityRole="button" accessibilityLabel={`Report ${row.user.name}'s comment on AniList`} onPress={() => reportOnAniList(`${thread.siteUrl}/comment/${row.id}`, "comment")} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
-              <Text style={s.small}>Report</Text>
-            </Pressable>}
-            {signedIn && !locked && <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${row.user.name}`} onPress={() => setReplyTo(row)} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
+            {signedIn && !locked && <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${row.user.name}`} onPress={() => { composer.show(); setReplyTo(row); }} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
               <Text style={[s.small, { fontWeight: "700" }]}>Reply</Text>
             </Pressable>}
           </View>
@@ -156,14 +159,17 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
     {!!thread.siteUrl && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(thread.siteUrl ?? "").catch(() => undefined); }} hitSlop={6}><Text style={s.link}>Open on AniList</Text></Pressable>}
   </View>;
 
-  return <>
-    <FlatList removeClippedSubviews={false}
+  return <View style={{ flex: 1 }}>
+    <ActionSheet visible={!!menu} title={menu?.user.name} onClose={() => setMenu(null)} items={!menu ? [] : mine(menu)
+      ? [{ label: "Delete comment", icon: "trash-outline", destructive: true, onPress: () => remove(menu) }]
+      : [{ label: "Report on AniList", icon: "flag-outline", onPress: () => reportOnAniList(`${thread.siteUrl}/comment/${menu.id}`, "comment") }]} />
+    <FlatList {...composer.scroll} removeClippedSubviews={false}
       data={status === "ready" ? shown : []}
       keyExtractor={(row) => row.id}
       renderItem={({ item }) => renderComment(item, 0)}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16, maxWidth: 620, width: "100%", alignSelf: "center" }}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 + composer.height, maxWidth: 620, width: "100%", alignSelf: "center" }}
       ListHeaderComponent={<>{header}{opening}</>}
       ListEmptyComponent={status === "loading" ? <PostSkeleton label="Loading forum comments" style={{ paddingTop: 12 }} />
         : status === "error" ? <Pressable accessibilityRole="button" onPress={() => { setStatus("loading"); load(1); }} style={{ paddingTop: 12 }}><Text style={s.body}>The comments could not be loaded. <Text style={s.link}>Try again</Text></Text></Pressable>
@@ -172,14 +178,14 @@ export function EpisodeForum({ thread, header, episode, order, signedIn, locked 
         {more ? <InlineSpinner color={c.accent} /> : <Text style={s.link}>Show More Comments</Text>}
       </Pressable> : null}
     />
-    <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, maxWidth: 620, width: "100%", alignSelf: "center", gap: 8 }}>
+    <View onLayout={composer.onLayout} style={{ position: "absolute", bottom: 0, backgroundColor: c.background, display: composer.hidden ? "none" : "flex", paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, maxWidth: 620, width: "100%", alignSelf: "center", gap: 8 }}>
       {!!replyTo && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>Replying to {replyTo.user.name}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)} hitSlop={8}><Icon name="close" size={18} color={c.muted} /></Pressable>
       </View>}
       {locked ? <Text style={s.small}>This thread is locked on AniList.</Text> : signedIn
-        ? <PostComposer key={replyTo?.id ?? "thread"} placeholder={replyTo ? `Reply to ${replyTo.user.name}` : episode ? `Comment on episode ${episode}` : "Write a comment"} submitLabel="Send" compact autoFocus={Boolean(replyTo)} onSubmit={send} />
+        ? <PostComposer key={replyTo?.id ?? "thread"} placeholder={replyTo ? `Reply to ${replyTo.user.name}` : discussionLabel ? `Comment on ${discussionLabel}` : "Write a comment"} submitLabel="Send" compact scrolling={composer.hidden} autoFocus={Boolean(replyTo)} onSubmit={send} />
         : <Text style={s.small}>Sign in with AniList to comment.</Text>}
     </View>
-  </>;
+  </View>;
 }
