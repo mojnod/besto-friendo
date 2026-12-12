@@ -68,7 +68,10 @@ function useViewerId() {
 const PROFILE_LIBRARY_FRESH_MS = 5 * 60_000;
 
 function useLibrary(userId: string | null, own: boolean, refreshKey = 0) {
-  const [state, setState] = useState<{ userId: string | null; items: Anime[]; loading: boolean; error: string }>(() => ({ userId, items: userId ? getCachedQuickLogLibrary(userId) ?? [] : [], loading: Boolean(userId), error: "" }));
+  const [state, setState] = useState<{ userId: string | null; items: Anime[]; loading: boolean; error: string }>(() => {
+    const cached = userId ? getCachedQuickLogLibrary(userId) : null;
+    return { userId, items: cached ?? [], loading: Boolean(userId && !cached), error: "" };
+  });
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribeQuickLogChanges((changed) => { if (changed === userId) setRevision((value) => value + 1); }), [userId]);
   useEffect(() => {
@@ -162,10 +165,13 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
   }, [targetId, byName]);
   useFocusEffect(useCallback(() => { void loadProfile(); }, [loadProfile]));
 
+  // Undefined means calculating. Null means there is no comparison to show.
   const compatibility = useMemo(() => {
-    if (own || !viewerId || !myLibrary.items.length || !library.items.length) return null;
+    if (own || !viewerId || !userId) return null;
+    if ((!myLibrary.loading && !myLibrary.items.length) || (!library.loading && !library.items.length)) return null;
+    if (myLibrary.loading || library.loading || myBesto === undefined || besto === undefined) return undefined;
     return computeCompatibility({ titles: myLibrary.items, type: myBesto?.overall ?? null }, { titles: library.items, type: besto?.overall ?? null });
-  }, [own, viewerId, myLibrary.items, library.items, myBesto, besto]);
+  }, [own, viewerId, userId, myLibrary.loading, library.loading, myLibrary.items, library.items, myBesto, besto]);
   const [compareOpen, setCompareOpen] = useState(compareOnOpen);
 
   async function toggleFollow() {
@@ -246,8 +252,8 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
           {followBusy ? <InlineSpinner color={profile.isFollowing ? c.accent : "#FFFFFF"} /> : <Text style={{ color: profile.isFollowing ? c.text : "#FFFFFF", fontWeight: "800" }}>{profile.isFollowing ? "Following" : profile.followRequested ? "Requested" : "Follow"}</Text>}
         </Pressable>
         {viewerId && !hidden && <PrivateMessageButton key={`${viewerId}:${profile.id}`} recipientId={profile.id} name={profile.name} />}
-        {compatibility && <Pressable accessibilityRole="button" accessibilityLabel={`${compatibility.percent}% compatible. Open breakdown`} onPress={() => setCompareOpen(true)} style={({ pressed }) => ({ minHeight: 42, paddingHorizontal: 16, borderRadius: 21, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.8 : 1 })}>
-          <Icon name="people-outline" size={17} color={c.accent} /><Text style={{ color: c.accent, fontWeight: "800" }}>{compatibility.percent}%</Text>
+        {compatibility !== null && <Pressable accessibilityRole="button" disabled={!compatibility} accessibilityState={{ busy: !compatibility, disabled: !compatibility }} accessibilityLabel={compatibility ? `${compatibility.percent}% compatible. Open breakdown` : "Calculating compatibility"} onPress={() => setCompareOpen(true)} style={({ pressed }) => ({ minHeight: 42, minWidth: 88, justifyContent: "center", paddingHorizontal: 10, borderRadius: 21, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.8 : 1 })}>
+          {compatibility ? <><Icon name="people-outline" size={17} color={c.accent} /><Text style={{ color: c.accent, fontWeight: "800" }}>{compatibility.percent}%</Text></> : <InlineSpinner />}
         </Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="More options" onPress={() => setMenuOpen(true)} style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}><Icon name="ellipsis-horizontal" size={20} /></Pressable>
       </View>}
@@ -349,8 +355,19 @@ function FavouritePeople({ title, people, detail, describe, onOpen, pageSwipeGes
 }
 
 /** Who they are on AniList: their bio, their Besto Type and everything they have favourited. The numbers live in Analytics. */
+const TYPE_CARD_HEIGHT = 144;
+const COMPATIBILITY_CARD_HEIGHT = 100;
+
+function CalculatingCard({ label, minHeight }: { label: string; minHeight: number }) {
+  const { c, s } = useUI();
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }}
+    style={{ minHeight, borderRadius: 18, ...raised(c), flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10 }}>
+    <InlineSpinner /><Text style={s.small}>{label}…</Text>
+  </View>;
+}
+
 function Overview({ profile, libraryError, besto, compatibility, own, userId, name, onCompare, myBestoColor, pageSwipeGesture }: {
-  profile: UserProfile | null; libraryError: string; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null;
+  profile: UserProfile | null; libraryError: string; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null | undefined;
   own: boolean; userId: string; name: string; onCompare: () => void; myBestoColor?: string; pageSwipeGesture?: GestureType;
 }) {
   const { c, s } = useUI();
@@ -361,18 +378,20 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
         <Text style={s.cardTitle}>Add an About section</Text>
         <Text style={s.small}>Your AniList bio shows here. Write it in AniList&apos;s settings.</Text>
       </Pressable> : null}
-    {besto && besto.overall.confidence !== "none"
+    {besto === undefined || (besto && besto.overall.confidence !== "none")
       ? <View style={{ gap: 10 }}>
         <Text accessibilityRole="header" style={s.sectionTitle}>{own ? "Your Besto Type" : `${name}'s Besto Type`}</Text>
-        <BestoTypeCard compact profile={besto} onPress={() => router.push({ pathname: "/besto-type", params: own ? {} : { id: userId, name } } as never)} />
+        <View style={{ minHeight: TYPE_CARD_HEIGHT, justifyContent: "center" }}>
+          {besto === undefined ? <CalculatingCard label="Calculating Besto Type" minHeight={TYPE_CARD_HEIGHT} />
+            : <BestoTypeCard compact profile={besto} onPress={() => router.push({ pathname: "/besto-type", params: own ? {} : { id: userId, name } } as never)} />}
+        </View>
       </View>
-      : besto === undefined ? <LoadingSpinner label="Working out Besto Type" />
-        : <View style={{ padding: 16, borderRadius: 18, ...raised(c), gap: 6 }}>
+      : <View style={{ padding: 16, borderRadius: 18, ...raised(c), gap: 6 }}>
           <Text style={s.cardTitle}>{own ? "Your Besto Type is still forming" : `${name}'s Besto Type is still forming`}</Text>
           <Text style={s.small}>{libraryError || "It appears once there are at least ten rated, finished or favourited titles on the AniList list."}</Text>
           {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")}><Text style={s.link}>Rate Some Titles</Text></Pressable>}
         </View>}
-    {compatibility && <Pressable accessibilityRole="button" onPress={onCompare} style={({ pressed }) => ({ padding: 16, borderRadius: 18, ...raised(c), overflow: "hidden", gap: 8, opacity: pressed ? 0.8 : 1 })}>
+    {compatibility === undefined ? <CalculatingCard label="Calculating compatibility" minHeight={COMPATIBILITY_CARD_HEIGHT} /> : compatibility && <Pressable accessibilityRole="button" onPress={onCompare} style={({ pressed }) => ({ minHeight: COMPATIBILITY_CARD_HEIGHT, justifyContent: "center", padding: 16, borderRadius: 18, ...raised(c), overflow: "hidden", gap: 8, opacity: pressed ? 0.8 : 1 })}>
       {/* Their colour shading into yours: the one wash that carries two people. */}
       <BestoWash first={besto ? familyColor(besto.overall.primary) : c.accent} second={myBestoColor} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>

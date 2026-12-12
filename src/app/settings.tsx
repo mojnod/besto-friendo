@@ -9,6 +9,7 @@ import { auth, currentViewer, signInWithAniList } from "../data/auth";
 import { ONBOARDING_KEY } from "../data/onboarding";
 import { DISCORD_URL, supportMailto, type LegalPage } from "../data/legal";
 import { LegalViewer } from "../components/legal-viewer";
+import { AppUpdates } from "../components/app-updates";
 import { ScreenHeader } from "../components/screen-header";
 
 type Row = { label: string; detail: string; icon: IconName; href?: Href; legal?: LegalPage; support?: boolean; url?: string };
@@ -109,7 +110,8 @@ export default function Settings() {
     </Pressable>);
   }
 
-  const hasResults = showSignIn || visibleAccountRows.length > 0 || visibleGroups.length > 0 || showLogOut;
+  const showUpdates = !query || "app updates eas update check for updates version build channel restart download".includes(query);
+  const hasResults = showUpdates || showSignIn || visibleAccountRows.length > 0 || visibleGroups.length > 0 || showLogOut;
 
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
     <ScreenHeader title="Settings and Activity" />
@@ -135,6 +137,8 @@ export default function Settings() {
         <View>{renderRows(group.rows)}</View>
       </View>)}
 
+      {showUpdates && <AppUpdates version={version} />}
+
       {showLogOut && <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: signingOut }}
@@ -149,7 +153,6 @@ export default function Settings() {
       {signedIn && !query && <Text style={[s.small, { paddingTop: 12 }]}>To delete your list, posts or account, use AniList&apos;s settings. Logging out clears the list, feeds and profiles cached on this phone.</Text>}
       {!hasResults && <Text style={[s.body, { textAlign: "center", paddingVertical: 26 }]}>No settings found for “{search.trim()}”.</Text>}
       {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error, textAlign: "center" }]}>{error}</Text>}
-      {!!version && <Text style={[s.small, { textAlign: "center", paddingTop: 24 }]}>Besto Friendo {version}</Text>}
     </ScrollView>
   <LegalViewer page={legalPage} onClose={() => setLegalPage(null)} />
   </SafeAreaView>;

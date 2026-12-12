@@ -20,7 +20,7 @@ import * as Updates from "expo-updates";
 export const CHECK_BUDGET_MS = 3000;
 export const DOWNLOAD_BUDGET_MS = 15000;
 export const AWAY_MS = 30 * 60 * 1000;
-const RELOAD_SCREEN = { reloadScreenOptions: { backgroundColor: "#101112", fade: true } };
+export const RELOAD_SCREEN = { reloadScreenOptions: { backgroundColor: "#101112", fade: true } };
 
 type UpdatesApi = Pick<typeof Updates, "isEnabled" | "isEmergencyLaunch" | "checkForUpdateAsync" | "fetchUpdateAsync" | "reloadAsync">;
 type LaunchOptions = { checkMs?: number; downloadMs?: number; dev?: boolean; onDownloading?: () => void };
