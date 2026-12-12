@@ -20,6 +20,11 @@ async function save(userId: string) {
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify([...blocked])).catch(() => undefined);
 }
 
+export async function readHiddenIds(userId: string) {
+  const parsed: unknown = JSON.parse(await AsyncStorage.getItem(storageKey(userId)) ?? "[]");
+  return new Set<string>(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []);
+}
+
 async function loadFor(userId: string | null) {
   if (userId === loadedFor) return;
   loadedFor = userId;
@@ -27,8 +32,8 @@ async function loadFor(userId: string | null) {
   changed();
   if (!userId) return;
   try {
-    const parsed: unknown = JSON.parse(await AsyncStorage.getItem(storageKey(userId)) ?? "[]");
-    if (Array.isArray(parsed) && loadedFor === userId) { blocked = new Set(parsed.filter((id): id is string => typeof id === "string")); changed(); }
+    const ids = await readHiddenIds(userId);
+    if (loadedFor === userId) { blocked = ids; changed(); }
   } catch { /* An unreadable list starts empty. */ }
 }
 

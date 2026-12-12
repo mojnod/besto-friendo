@@ -1,7 +1,11 @@
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useEffect } from "react";
-import { AppState } from "react-native";
+import { currentUserId } from "../data/session";
+import { SOCIAL_CHANNEL, syncSocialTask } from "../data/social-alerts";
+import type { NotificationRoute } from "../data/anilist/notifications";
+import { openNotification } from "../design/open-notification";
+import { AppState, Platform } from "react-native";
 import { askForNotifications, readAiringAlertPreferences, rescheduleAiringAlerts } from "../data/airing-alerts";
 import { followedAiringTitles } from "../data/home-feed";
 import { quickLogSession, subscribeFollowChanges } from "../data/quick-log";
@@ -16,6 +20,7 @@ Notifications.setNotificationHandler({
  */
 export function AiringAlerts() {
   useEffect(() => {
+    void syncSocialTask().catch(() => undefined);
     let active = true;
     let asked = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -39,10 +44,22 @@ export function AiringAlerts() {
     refresh();
     const stopChanges = subscribeFollowChanges(refresh);
     const appState = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
-    const tapped = Notifications.addNotificationResponseReceivedListener((response) => {
-      const mediaId = Number(response.notification.request.content.data?.mediaId);
+    let lastTap: string | undefined;
+    const handleTap = (response: Notifications.NotificationResponse) => {
+      const { identifier, content: { data } } = response.notification.request;
+      if (lastTap === identifier) return;
+      lastTap = identifier;
+      Notifications.clearLastNotificationResponse();
+      if (data?.kind === SOCIAL_CHANNEL) {
+        if (data.owner === currentUserId()) openNotification(data.route as NotificationRoute | null);
+        return;
+      }
+      const mediaId = Number(data?.mediaId);
       if (Number.isInteger(mediaId) && mediaId > 0) router.push(`/anime/${mediaId}`);
-    });
+    };
+    const tapped = Notifications.addNotificationResponseReceivedListener(handleTap);
+    const launch = Platform.OS === "android" && Notifications.getLastNotificationResponse();
+    if (launch) handleTap(launch);
     return () => {
       active = false;
       if (timer) clearTimeout(timer);

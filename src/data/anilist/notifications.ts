@@ -32,8 +32,7 @@ export type AppNotification = {
 
 const USER = `id name avatar { large medium }`;
 const MEDIA = `media { ${MEDIA_CARD} }`;
-const NOTIFICATION = `
-  ... on AiringNotification { id type episode contexts createdAt ${MEDIA} }
+const SOCIAL = `
   ... on FollowingNotification { id type context createdAt user { ${USER} } }
   ... on FollowRequestNotification { id type context pending createdAt user { ${USER} } }
   ... on FollowRequestAcceptedNotification { id type context createdAt user { ${USER} } }
@@ -48,6 +47,10 @@ const NOTIFICATION = `
   ... on ThreadCommentSubscribedNotification { id type context createdAt user { ${USER} } thread { siteUrl } }
   ... on ThreadCommentLikeNotification { id type context createdAt user { ${USER} } thread { siteUrl } }
   ... on ThreadLikeNotification { id type context createdAt user { ${USER} } thread { siteUrl } }
+`;
+const NOTIFICATION = `
+  ${SOCIAL}
+  ... on AiringNotification { id type episode contexts createdAt ${MEDIA} }
   ... on RelatedMediaAdditionNotification { id type context createdAt ${MEDIA} }
   ... on MediaDataChangeNotification { id type context reason createdAt ${MEDIA} }
   ... on MediaMergeNotification { id type context reason createdAt ${MEDIA} }
@@ -110,6 +113,17 @@ export async function fetchNotifications(page = 1, reset = false, signal?: Abort
     { signal, auth: true },
   );
   return { items: data.Page.notifications.flatMap((row) => mapNotification(row) ?? []), hasMore: data.Page.pageInfo.hasNextPage, page };
+}
+
+/** Read the unread prefix before filtering out non-social rows. Never reset the inbox. */
+export async function unreadSocialNotifications(): Promise<AppNotification[]> {
+  const data = await gql<{ Viewer: { unreadNotificationCount: number }; Page: { notifications: Row[] } }>(
+    `query {
+      Viewer { unreadNotificationCount }
+      Page(page: 1, perPage: 50) { notifications(resetNotificationCount: false) { ${SOCIAL} } }
+    }`, {}, { auth: true, priority: "background", cacheMs: 0, keep: false },
+  );
+  return data.Page.notifications.slice(0, data.Viewer.unreadNotificationCount).flatMap((row) => mapNotification(row) ?? []);
 }
 
 /** How many unread notifications AniList holds for the member. */

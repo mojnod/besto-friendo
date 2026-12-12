@@ -19,8 +19,7 @@ const withGradleMemory = (config) => withGradleProperties(config, (mod) => {
  * Test builds (the "preview" profile in eas.json sets SMALL_APK) are also made for one chip
  * type only (arm64, which covers nearly every current Android phone). Store builds support every device.
  *
- * The only notifications are episode alerts the phone schedules
- * for itself (expo-notifications, local only).
+ * Episode and social notifications are scheduled on this phone.
  */
 module.exports = ({ config }) => {
   const android = {

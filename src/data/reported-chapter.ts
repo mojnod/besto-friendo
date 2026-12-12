@@ -3,7 +3,7 @@ import { useFocusEffect } from "expo-router";
 import type { Anime } from "./anime";
 import { gql } from "./anilist/client";
 
-type ActivityPage = { activities: ({ progress?: string | null } | null)[] };
+type ActivityPage = { activities: ({ userId?: number | null; progress?: string | null } | null)[] };
 type Result = number | null;
 const cache = new Map<number, { value: Result; expires: number }>();
 const requests = new Map<number, Promise<Result>>();
@@ -11,12 +11,17 @@ const pending = new Map<number, (value: Result) => void>();
 
 /** A sample of recent public logs, never a completion target or a limit on logging. */
 export function highestChapter(page: ActivityPage): Result {
+  // A single typo or repeated logs by the same reader should not set the estimate.
+  const readers = new Map<number, number>();
   let highest = 0;
   for (const row of page.activities) {
     const match = /^(?:(\d+)\s*[-–]\s*)?(\d+)$/.exec(row?.progress?.trim() ?? "");
-    if (!match) continue;
+    if (!match || !row?.userId) continue;
     const end = Number(match[2]);
-    if (Number.isSafeInteger(end) && end >= Number(match[1] ?? 0)) highest = Math.max(highest, end);
+    if (!Number.isSafeInteger(end) || end < Number(match[1] ?? 0)) continue;
+    const first = readers.get(end);
+    if (first && first !== row.userId) highest = Math.max(highest, end);
+    else readers.set(end, row.userId);
   }
   return highest || null;
 }
@@ -28,7 +33,7 @@ async function flush() {
   for (let offset = 0; offset < rows.length; offset += 6) {
     const batch = rows.slice(offset, offset + 6);
     const fields = batch.map(([id], i) => `m${i}: Page(perPage: 50) {
-      activities(mediaId: ${id}, sort: [ID_DESC]) { ... on ListActivity { progress } }
+      activities(mediaId: ${id}, sort: [ID_DESC]) { ... on ListActivity { userId progress } }
     }`);
     const pages = await gql<Record<string, ActivityPage | null>>(`query { ${fields.join("\n")} }`, {},
       { auth: false, priority: "background", keep: false }).catch(() => null);
@@ -67,5 +72,5 @@ export function useChapterNote(anime: Anime, active = true) {
     return () => { current = false; };
   }, [id]));
   const chapter = id && result?.id === id ? result.value : null;
-  return chapter && chapter >= anime.watched ? `Reported Ch ${chapter}` : null;
+  return chapter && chapter > anime.watched ? `Ch ${chapter}` : null;
 }

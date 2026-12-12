@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 import { Button, useUI } from "../design/ui";
 import { currentUserId } from "../data/auth";
 import { DEFAULT_AIRING_ALERTS, askForNotifications, notificationsAllowed, readAiringAlertPreferences, rescheduleAiringAlerts, saveAiringAlertPreferences, type AiringAlertPreferences } from "../data/airing-alerts";
 import { followedAiringTitles } from "../data/home-feed";
+import { changeSocialCategory, readSocialPrefs, saveSocialPrefs, SOCIAL_CHANNEL, SOCIAL_LABELS, type Category, type SocialPrefs } from "../data/social-alerts";
 import { ScreenHeader } from "../components/screen-header";
 
 const DELAYS = [0, 15, 30, 60] as const;
 type Permission = "granted" | "undetermined" | "denied";
 
-/**
- * Besto Friendo has no push server, so the only notifications it sends are new-episode alerts the phone schedules
- * for itself from AniList's airing times. Likes, replies and follows are in the notifications inbox.
- */
 export default function NotificationSettings() {
   const { c, s } = useUI();
   const userId = currentUserId();
@@ -22,9 +19,18 @@ export default function NotificationSettings() {
   const [ready, setReady] = useState(false);
   const [permission, setPermission] = useState<Permission | null>(null);
 
+  const [episodeAllowed, setEpisodeAllowed] = useState(false);
+  const [socialAllowed, setSocialAllowed] = useState(true);
   const [schedule, setSchedule] = useState("");
   const checkPermission = useCallback(() => Notifications.getPermissionsAsync()
-    .then(async (result) => setPermission(result.granted ? (await notificationsAllowed() ? "granted" : "denied") : result.canAskAgain ? "undetermined" : "denied"))
+    .then(async (result) => {
+      setPermission(result.granted ? "granted" : result.canAskAgain ? "undetermined" : "denied");
+      setEpisodeAllowed(await notificationsAllowed());
+      if (Platform.OS === "android") {
+        const channel = await Notifications.getNotificationChannelAsync(SOCIAL_CHANNEL);
+        setSocialAllowed(channel?.importance !== Notifications.AndroidImportance.NONE);
+      }
+    })
     .catch(() => setPermission("denied")), []);
 
   useEffect(() => {
@@ -37,7 +43,7 @@ export default function NotificationSettings() {
   }, [userId, checkPermission]);
 
   useEffect(() => {
-    if (!ready || !userId || !prefs.enabled || permission !== "granted") return;
+    if (!ready || !episodeAllowed || !userId || !prefs.enabled || permission !== "granted") return;
     let active = true;
     void followedAiringTitles(userId).then(async (shows) => {
       if (!active) return;
@@ -45,7 +51,7 @@ export default function NotificationSettings() {
       if (active) setSchedule(count ? count + (count === 1 ? " episode alert scheduled." : " episode alerts scheduled.") : "No upcoming episodes scheduled in the next 14 days.");
     }).catch(() => { if (active) setSchedule("Could not schedule all alerts. Check your connection and phone settings."); });
     return () => { active = false; };
-  }, [ready, prefs, permission, userId]);
+  }, [ready, episodeAllowed, prefs, permission, userId]);
 
   function change(next: AiringAlertPreferences) {
     setSchedule("");
@@ -60,21 +66,20 @@ export default function NotificationSettings() {
     if (permission === "denied") { void Linking.openSettings().catch(() => undefined); return; }
     await askForNotifications();
     await checkPermission();
-    if (!prefs.enabled) change({ ...prefs, enabled: true });
   }
 
   const allowed = permission === "granted";
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
     <ScreenHeader title="Notifications" />
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-      <Text style={s.body}>Besto Friendo can tell you when a new episode of a show you follow airs. It works these out on this phone from AniList&apos;s schedule, so nothing is sent through a server.</Text>
-      <Text style={s.small}>Likes, replies, new followers and messages show in your notifications inbox and on the bell.</Text>
+      <Text style={s.body}>This phone checks AniList for new episodes and social activity. You can choose which alerts to receive.</Text>
       {permission !== null && !allowed && <View style={{ gap: 12, backgroundColor: c.surface, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16 }}>
         <Text style={s.cardTitle}>Notifications are off for Besto Friendo</Text>
         <Text style={s.small}>{permission === "denied" ? "Turn them on in your phone's settings." : "Allow notifications so episode alerts can reach you."}</Text>
         <Button title={permission === "denied" ? "Open phone settings" : "Turn on notifications"} icon="notifications-outline" onPress={() => void turnOn()} />
       </View>}
-      {allowed && prefs.enabled && <Text style={s.small}>{schedule || "Checking episode alerts…"}</Text>}
+      {allowed && (!episodeAllowed || !socialAllowed) && <Button title="Check blocked notification channels" onPress={() => void Linking.openSettings()} />}
+      {allowed && episodeAllowed && prefs.enabled && <Text style={s.small}>{schedule || "Checking episode alerts…"}</Text>}
       <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
         <View style={styles.row}>
           <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>New episodes</Text><Text style={s.small}>Airing anime on your Watching and Planning lists</Text></View>
@@ -94,8 +99,47 @@ export default function NotificationSettings() {
           <Text style={s.small}>Streaming sites often post an episode a little after broadcast.</Text>
         </View>
       </View>
+      {userId && Platform.OS === "android" && <SocialSettings key={userId} id={userId} allowed={allowed && socialAllowed} />}
     </ScrollView>
   </SafeAreaView>;
+}
+
+function SocialSettings({ id, allowed }: { id: string; allowed: boolean }) {
+  const { c, s } = useUI();
+  const [prefs, setPrefs] = useState<SocialPrefs | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => { void readSocialPrefs(id).then(setPrefs); }, [id]);
+
+  async function toggle(key: Category, enabled: boolean) {
+    if (!prefs || busy) return;
+    const next = changeSocialCategory(prefs, key, enabled);
+    setBusy(true);
+    setError(false);
+    try {
+      await saveSocialPrefs(id, next);
+      setPrefs(next);
+    } catch {
+      setError(true);
+      await saveSocialPrefs(id, prefs).catch(() => undefined);
+    } finally { setBusy(false); }
+  }
+
+  return <>
+    <Text style={s.sectionTitle}>Social alerts</Text>
+    <Text style={s.small}>Android checks for unread activity about every 15 minutes or later. Battery settings can delay alerts. Message contents stay private.</Text>
+    <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
+      {(Object.keys(SOCIAL_LABELS) as Category[]).map((key, index) => (
+        <View key={key} style={[styles.row, { minHeight: 54, borderTopWidth: index ? StyleSheet.hairlineWidth : 0, borderTopColor: c.border }]}>
+          <Text style={[s.cardTitle, { flex: 1 }]}>{SOCIAL_LABELS[key]}</Text>
+          <Switch accessibilityLabel={SOCIAL_LABELS[key]} disabled={!prefs || busy || (!allowed && !prefs[key])}
+            value={Boolean(prefs?.[key])} onValueChange={(enabled) => void toggle(key, enabled)}
+            trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
+        </View>
+      ))}
+    </View>
+    {error && <Text accessibilityRole="alert" style={s.body}>Could not change background alerts. Check Android background restrictions and try again.</Text>}
+  </>;
 }
 
 const styles = StyleSheet.create({

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { openNotification } from "../design/open-notification";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, useUI } from "../design/ui";
 import { useBackToHome } from "../design/back-home";
@@ -18,15 +18,6 @@ import { CoverImage } from "../components/cover-image";
 import { LoadingSpinner, InlineSpinner } from "../components/loading-spinner";
 import { openProfile } from "../components/post-card";
 import { FadeInOnce } from "../design/motion";
-
-function open(item: AppNotification) {
-  const route = item.route;
-  if (!route) return;
-  if (route.kind === "post") router.push({ pathname: "/post/[key]", params: { key: route.id } } as never);
-  else if (route.kind === "profile") { if (item.user) openProfile(item.user); }
-  else if (route.kind === "title") router.push({ pathname: "/anime/[id]", params: { id: String(route.id) } });
-  else void Linking.openURL(route.url).catch(() => undefined);
-}
 
 /** AniList notifications. Opening this screen marks them read on AniList. */
 export default function NotificationsScreen() {
@@ -103,7 +94,7 @@ export default function NotificationsScreen() {
         onEndReached={() => { if (hasMore && !loading && !error && items.length) void load(page + 1); }}
         onEndReachedThreshold={0.5}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 + insets.bottom }}
-        renderItem={({ item }) => <FadeInOnce id={`notification:${item.id}`}><Pressable accessibilityRole="button" accessibilityLabel={`${item.user?.name ?? ""} ${item.text}`.trim()} disabled={!item.route} onPress={() => open(item)}
+        renderItem={({ item }) => <FadeInOnce id={`notification:${item.id}`}><Pressable accessibilityRole="button" accessibilityLabel={`${item.user?.name ?? ""} ${item.text}`.trim()} disabled={!item.route} onPress={() => openNotification(item.route, item.user)}
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
           {item.user
             ? <Pressable accessibilityRole="link" accessibilityLabel={`Open ${item.user.name}'s profile`} onPress={() => openProfile(item.user!)}><UserAvatar userId={item.user.id} url={item.user.avatar} name={item.user.name} size={40} /></Pressable>

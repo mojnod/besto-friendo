@@ -24,7 +24,7 @@ const groups: { title: string; rows: Row[] }[] = [
     title: "How You Use Besto Friendo",
     rows: [
       { label: "Appearance", detail: "Color, theme, motion and haptics", icon: "color-palette-outline", href: "/appearance" },
-      { label: "Notifications", detail: "New-episode alerts for shows you follow", icon: "notifications-outline", href: "/notification-settings" },
+      { label: "Notifications", detail: "Episode and social alerts", icon: "notifications-outline", href: "/notification-settings" },
       { label: "Home layout", detail: "Choose sections and set their order", icon: "options-outline", href: "/home-settings" },
       { label: "Library & search", detail: "Poster size, your score/status and titles", icon: "star-outline", href: "/library-settings" },
       { label: "Quick Rate", detail: "Rate watched shows one card at a time", icon: "flash-outline", href: "/quick-rate" },
