@@ -5,8 +5,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Icon, useUI } from "../design/ui";
 import { useNoticeActions } from "../data/app-data";
 import { loadQuickLogEntry, quickLogSession, saveQuickLogEntry } from "../data/quick-log";
-import { loadBestoProfile } from "../data/besto-type";
-import { holdPersonaReveal, takePendingPersonaReveal } from "../data/persona-progress";
 import { fetchQuickRateCandidates, QUICK_RATE_REASON_LABEL, suppressQuickRate, type QuickRateCandidate, type QuickRateSkip } from "../data/quick-rate";
 import { RatingScale } from "../components/rating-scale";
 import { LoadingSpinner } from "../components/loading-spinner";
@@ -30,7 +28,6 @@ export default function QuickRate() {
   const [busy, setBusy] = useState(false);
   const [rated, setRated] = useState(0);
   const [error, setError] = useState("");
-  const [hadPersona, setHadPersona] = useState<boolean | null>(null);
   // False once a fetch comes back empty: nothing is left to rate.
   const [more, setMore] = useState(true);
   const actionInFlight = useRef(false);
@@ -47,16 +44,12 @@ export default function QuickRate() {
     finally { setLoading(false); }
   }, [onlyLibrary]);
 
-  // A rating here can be the one that unlocks the Besto Type; the reveal waits for the end of the session instead of interrupting it.
-  useEffect(() => holdPersonaReveal(), []);
-
   useEffect(() => {
     let active = true;
     void quickLogSession().then(async (accountId) => {
       if (!active) return;
       setUserId(accountId);
       if (!accountId) { setLoading(false); return; }
-      void loadBestoProfile(accountId, { own: true }).then((profile) => { if (active) setHadPersona(Boolean(profile && profile.overall.confidence !== "none")); }).catch(() => undefined);
       await refill();
     }).catch(() => { if (active) { setUserId(null); setLoading(false); } });
     return () => { active = false; };
@@ -93,15 +86,9 @@ export default function QuickRate() {
     finally { actionInFlight.current = false; setBusy(false); }
   }
 
-  async function finish() {
+  function finish() {
     if (rated > 0) showNotice(`${rated} ${rated === 1 ? "rating" : "ratings"} saved`);
-    // A session can be what unlocks the Besto Type; then its reveal opens.
-    const profile = rated > 0 && userId ? await loadBestoProfile(userId, { own: true, force: true }).catch(() => null) : null;
-    const persona = profile && profile.overall.confidence !== "none";
-    // Taken here so the reveal held back during the session does not open a second time on the way out.
-    const unlocked = takePendingPersonaReveal();
-    if (unlocked || (persona && hadPersona === false)) router.replace("/besto-type-reveal" as never);
-    else router.back();
+    router.back();
   }
 
   const title = onlyLibrary ? "Rate your shows" : "Quick rate";

@@ -41,10 +41,6 @@ export function usePosterGrid(phoneColumns: number) {
   return { columns, width: Math.floor((content - POSTER_GRID_GAP * (columns - 1)) / columns) };
 }
 
-export function usePosterGridWidth(phoneColumns: number) {
-  return usePosterGrid(phoneColumns).width;
-}
-
 function SegmentItem({ label, selected, onPress, fill = false }: { label: string; selected: boolean; onPress: () => void; fill?: boolean }) {
   const { c, s } = useUI();
   const reduced = useReducedMotion();

@@ -138,7 +138,7 @@ export function BestoTypeHomeCard() {
     <Text accessibilityRole="header" style={s.sectionTitle}>Your Besto Type</Text>
     <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")} style={({ pressed }) => ({ padding: 16, gap: 10, borderRadius: 20, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
       <Text style={s.cardTitle}>{profile === undefined ? "Working out your type…" : `${left} more ${left === 1 ? "title" : "titles"} to unlock`}</Text>
-      <Text style={s.small}>Rate, finish or favourite anime and manga. Your Besto Type is worked out on this phone from your AniList list.</Text>
+      <Text style={s.small}>Rate {BESTO_TYPE_MIN_TITLES} anime or manga on AniList. Your type appears automatically.</Text>
       <View style={{ height: 8, borderRadius: 4, backgroundColor: c.border, overflow: "hidden" }}>
         <View style={{ width: `${Math.round((Math.min(count, BESTO_TYPE_MIN_TITLES) / BESTO_TYPE_MIN_TITLES) * 100)}%`, height: 8, borderRadius: 4, backgroundColor: (c.accentFill ?? c.accent) }} />
       </View>

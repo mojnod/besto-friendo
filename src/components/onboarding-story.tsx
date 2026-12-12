@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Icon, useUI } from "../design/ui";
 import { useMotionReady, useReducedMotion } from "../design/motion";
 import { ARCHETYPE_BY_AXIS, ARCHETYPE_BY_ID, AXIS_LABELS, FAMILY_BY_ID, type ArchetypeId } from "../data/besto-type/taxonomy";
+import { BESTO_TYPE_MIN_TITLES } from "../data/besto-type/engine";
 import { withAlpha } from "../data/chart-colors";
 import { easeOutBack, easeOutCubic, keyframeRanges, topIndex, type Keyframe } from "../data/onboarding-demo";
 import { FadeImage } from "./fade-image";
@@ -64,39 +65,6 @@ function Frame({ title, caption, bottomSpace = 90, children }: { title: string; 
   </View>;
 }
 
-// ─── Scene 1: rate a show, and it is on AniList ─────────────────────────────────────────────
-
-const RATING = 8.5;
-const readRating = (t: number) => Math.round(RATING * easeOutCubic(Math.max(0, Math.min(1, (t - 0.12) / 0.4))) * 2) / 2;
-
-function RateScene({ shows }: { shows: StoryShow[] }) {
-  const { p } = useClock();
-  const { c, s } = useUI();
-  const featured = shows[0];
-  const score = useDerived(readRating);
-  return <Frame title="Rate It. Sync It." caption="Your anime and manga list lives on your AniList account.">
-    <Animated.View accessible accessibilityLabel={`Example: ${featured.title} rated ${RATING} and saved to AniList`} style={{ borderRadius: 18, padding: 14, gap: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: tween(p, 0, 0.08), transform: [{ scale: tween(p, 0, 0.1, [0.96, 1]) }] }}>
-      <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
-        <Poster show={featured} width={72} height={100} radius={10} />
-        <View style={{ flex: 1, gap: 6 }}>
-          <Text numberOfLines={2} style={[s.cardTitle, { fontSize: 17 }]}>{featured.title}</Text>
-          <Text style={s.meta}>COMPLETED</Text>
-          <Text style={{ color: c.accent, fontSize: 34, fontWeight: "900" }}>{score.toFixed(1)}</Text>
-        </View>
-      </View>
-      <View style={{ height: 6, borderRadius: 3, backgroundColor: c.border, overflow: "hidden" }}>
-        <Animated.View style={{ height: 6, borderRadius: 3, backgroundColor: (c.accentFill ?? c.accent), transformOrigin: "left center", transform: [{ scaleX: tween(p, 0.12, 0.52, [0, RATING / 10]) }] }} />
-      </View>
-      <Animated.View style={{ flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: c.accentSoft, opacity: tween(p, 0.6, 0.68), transform: [{ scale: tween(p, 0.6, 0.72, [0.6, 1], easeOutBack) }] }}>
-        <Icon name="cloud-outline" size={15} color={c.accent} />
-        <Text style={{ color: c.accent, fontWeight: "800", fontSize: 13 }}>Saved to AniList</Text>
-      </Animated.View>
-    </Animated.View>
-  </Frame>;
-}
-
-// ─── Scene 2: Besto Type ────────────────────────────────────────────────────────────────────
-
 const TYPE_BARS = [
   { axis: "action", value: 0.92 },
   { axis: "romance", value: 0.74 },
@@ -113,7 +81,7 @@ function TypeScene() {
   const { height, fontScale } = useWindowDimensions();
   const compact = height < 660 || fontScale > 1.3;
   const family = FAMILY_BY_ID[PRIMARY.family];
-  return <Frame title="Meet Your Besto Type" caption="12 archetypes, worked out from what you watch and read." bottomSpace={compact ? 24 : 60}>
+  return <Frame title="Meet Your Besto Type" caption={"Rate " + BESTO_TYPE_MIN_TITLES + " anime or manga to reveal your type automatically."} bottomSpace={compact ? 24 : 60}>
     <View style={{ gap: compact ? 12 : 20 }}>
       <View style={{ gap: 10 }}>
         {TYPE_BARS.map((bar, index) => {
@@ -282,7 +250,6 @@ function CommunityScene({ shows }: { shows: StoryShow[] }) {
 // ─── The player ─────────────────────────────────────────────────────────────────────────────
 
 const SCENES: readonly { id: string; duration: number; render: (shows: StoryShow[]) => ReactNode }[] = [
-  { id: "rate", duration: 5200, render: (shows) => <RateScene shows={shows} /> },
   { id: "type", duration: 5600, render: () => <TypeScene /> },
   { id: "match", duration: 6400, render: () => <CompatibilityScene /> },
   { id: "compare", duration: 6000, render: (shows) => <CompareScene shows={shows} /> },

@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Sheet shared values are updated by transitions. */
+import { deferRevealWhileEditing } from "../data/persona-progress";
 import { noteRatingSaved } from "../data/review-prompt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WatchDates } from "../components/watch-dates";
@@ -54,6 +55,7 @@ function ScoreSlider({ value, onChange }: { value: number | null; onChange: (sco
 }
 
 export default function QuickLog() {
+  useEffect(deferRevealWhileEditing, []);
   const { library, updateQuickLog } = useLibraryData();
   const { catalog } = useCatalogData();
   const { showNotice } = useNoticeActions();

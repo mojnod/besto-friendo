@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import Reanimated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { CoverImage } from "./cover-image";
 import { usePosterQuickAction } from "./poster-quick-actions";
-import { POSTER_GRID_GAP, usePosterGridWidth } from "./app-ui";
+import { POSTER_GRID_GAP, usePosterGrid } from "./app-ui";
 import { Icon, useUI } from "../design/ui";
 import { cardMetaLine, genreLine, metaLine } from "../data/chart-meta";
 import { MyTitleColumn, MyTitleLine, useMyTitle } from "./my-title-tag";
@@ -103,7 +103,7 @@ export function exploreListLayout(paddingTop: number, paddingBottom: number, onS
   };
 }
 
-/** Seasonal and Charts titles: two posters across, or one row each, as a virtualized list. */
+/** Seasonal and Charts titles: adaptive poster grid, or one row each, as a virtualized list. */
 export function RankedList({ items, view, personalRatings, usePersonalRatings = false, scoreOverride, showRank = true, showYear = true, showWatchers = false, header, empty, layout, listRef, refreshControl }: {
   items: ChartAnime[]; view: "List" | "Cards"; personalRatings?: Map<number, number>; usePersonalRatings?: boolean;
   /** A score for each title, in place of the community's: the viewer's Persona's average, when the list is sorted by it. A title not in it shows none. */
@@ -111,7 +111,7 @@ export function RankedList({ items, view, personalRatings, usePersonalRatings = 
   showRank?: boolean; showYear?: boolean; showWatchers?: boolean;
   header: ReactNode; empty: ReactNode; layout: ExploreListLayout; listRef?: Ref<unknown>; refreshControl?: ReactElement<RefreshControlProps>;
 }) {
-  const posterWidth = usePosterGridWidth(2);
+  const { columns, width: posterWidth } = usePosterGrid(2);
   const openPoster = usePosterQuickAction();
   const openAction = useCallback((item: ChartAnime) => {
     openPoster?.(item, personalRatings?.get(item.id) ?? item.score ?? undefined);
@@ -120,7 +120,7 @@ export function RankedList({ items, view, personalRatings, usePersonalRatings = 
   // Any rated title shows its score, as its page does: the community score is already blended with site-average
   // ratings, so a title with few ratings sits near the average instead of showing a wild number.
   const scoreOf = (item: ChartAnime) => scoreOverride ? scoreOverride.get(item.id) : usePersonalRatings ? personalRatings?.get(item.id) : item.ratingCount > 0 ? item.community : undefined;
-  return <Reanimated.FlatList<ChartAnime> showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} key={view} ref={listRef as never} {...layout} data={items} refreshControl={refreshControl} numColumns={cards ? 2 : 1}
+  return <Reanimated.FlatList<ChartAnime> showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} key={cards ? "cards-" + columns : view} ref={listRef as never} {...layout} data={items} refreshControl={refreshControl} numColumns={cards ? columns : 1}
     columnWrapperStyle={cards ? { gap: POSTER_GRID_GAP, marginBottom: POSTER_GRID_GAP } : undefined}
     extraData={scoreOverride ?? (usePersonalRatings ? personalRatings : null)}
     keyExtractor={(item) => String(item.id)}

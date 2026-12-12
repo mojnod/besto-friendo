@@ -36,8 +36,7 @@ function TabLayoutInner() {
   useEffect(() => runSettledTasks(PREFETCHED_TABS.map((href) => () => {
       try { router.prefetch(href); } catch { /* A screen that cannot be prefetched is built on the tap, as before. */ }
   })), []);
-  // The rating that unlocks the Besto Type, from any screen, opens its reveal (persona-progress). A reveal
-  // earned during onboarding, before these tabs existed, arrives as soon as they do.
+  // Listen across all tabs so the twentieth rating can reveal the type anywhere.
   useEffect(() => subscribePersonaUnlocked(() => router.push("/besto-type-reveal" as never)), []);
   // Stable between renders, so nothing here rebuilds the navigator's options except a theme or inset change.
   const screenOptions = useMemo(() => ({

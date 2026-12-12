@@ -1,3 +1,4 @@
+import { rememberProgressJump } from "./activity-progress";
 import { currentUserId, loadSession } from "./session";
 import { type Anime, type MediaKind } from "./anime";
 import { readDeviceCache, removeDeviceCache } from "./device-cache";
@@ -243,13 +244,7 @@ export function subscribeQuickLogChanges(listener: QuickLogChangeListener): () =
   changeListeners.add(listener);
   return () => { changeListeners.delete(listener); };
 }
-const showFollowListeners = new Set<(mediaId: number) => void>();
 const followChangeListeners = new Set<() => void>();
-/** Hears when the member starts following a show's episodes (for asking notification permission). */
-export function subscribeShowFollows(listener: (mediaId: number) => void): () => void {
-  showFollowListeners.add(listener);
-  return () => { showFollowListeners.delete(listener); };
-}
 export function subscribeFollowChanges(listener: () => void): () => void {
   followChangeListeners.add(listener);
   return () => { followChangeListeners.delete(listener); };
@@ -277,7 +272,6 @@ export async function followedShows(userId: string): Promise<number[]> {
 }
 async function setFollowing(userId: string, mediaId: number, following: boolean) {
   await updateLocal<number[]>(FOLLOWS, userId, [], (ids) => following ? [...new Set([...ids, mediaId])] : ids.filter((id) => id !== mediaId));
-  for (const listener of followChangeListeners) listener();
 }
 
 // --- one entry ----------------------------------------------------------------------------------------------------------
@@ -443,6 +437,10 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
     metaCache.set(key, metaFrom(row));
     saved = { ...saved, score: entryScore(row.score), status: appStatus(row.status), episodes: row.progress ?? saved.episodes };
     savedVolumes = row.progressVolumes ?? undefined;
+    if (generation === libraryGeneration && row.updatedAt && changes.progress === row.progress && row.progress != null
+      && row.progress > previous.episodes + 1 && (row.status === "CURRENT" || row.status === "REPEATING")) {
+      await rememberProgressJump(userId, { mediaId, from: previous.episodes + 1, to: row.progress, at: row.updatedAt }).catch(() => undefined);
+    }
   }
   if (previous.favorite !== saved.favorite) {
     const favourite = await setFavourite(kind, mediaId, saved.favorite).catch((cause: unknown) => {
@@ -456,12 +454,14 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
   const shouldFollow = airing && kind === "anime" && (saved.status === "plan" || saved.status === "watching");
   if (previous.following !== shouldFollow) {
     await setFollowing(userId, mediaId, shouldFollow);
-    if (shouldFollow) for (const listener of [...showFollowListeners]) listener(mediaId);
   }
   const stored = { ...saved, following: shouldFollow };
   rememberEntry(userId, mediaId, stored, stored.episodes > previous.episodes, savedVolumes);
   saveEntrySnapshot(userId, mediaId, stored);
   announceChange(userId, mediaId);
+  if (previous.following !== shouldFollow || (kind === "anime" && previous.status !== stored.status)) {
+    for (const listener of followChangeListeners) listener();
+  }
   if (previous.score !== stored.score || previous.status !== stored.status) void markRecommendationsStale(userId);
   if (previous.score !== stored.score) void notePersonaProgress(userId, previous.score == null && stored.score != null);
   return stored;
@@ -697,5 +697,6 @@ async function fetchLibrary(userId: string, generation: number, priority: GqlOpt
   libraryCache.set(userId, library);
   libraryLoadedAt.set(userId, Date.now());
   persistLibrary(userId, library);
+  if (currentUserId() === userId) for (const listener of followChangeListeners) listener();
   return library;
 }

@@ -6,18 +6,31 @@ import { setImmediate as settle } from "node:timers/promises";
 
 test("ranked rows and cards send personal or title scores to the shared poster opener", () => {
   const calls = [];
+  let width = 800;
+  const grid = loadModule("src/components/app-ui.tsx", {
+    react: reactMock, "react/jsx-runtime": jsxRuntime, "react-native": { useWindowDimensions: () => ({ width }) },
+  });
   const { RankedList } = loadModule("src/components/explore-lists.tsx", {
     react: reactMock, "react/jsx-runtime": jsxRuntime,
     "react-native-reanimated": { default: { FlatList: "FlatList" } },
-    "./app-ui": { usePosterGridWidth: () => 120 },
+    "./app-ui": grid,
     "./poster-quick-actions": { usePosterQuickAction: () => (...args) => calls.push(args) },
   });
   const item = { id: 1, score: 6, community: 8 };
   for (const view of ["List", "Cards"]) {
     const list = RankedList({ items: [item], view, personalRatings: view === "List" ? new Map([[1, 9]]) : undefined });
+    assert.equal(list.props.numColumns, view === "Cards" ? 4 : 1);
     list.props.renderItem({ item, index: 0 }).props.onHold(item);
   }
   assert.deepEqual(calls, [[item, 9], [item, 6]]);
+  for (const [size, expected] of [[320, 2], [600, 3], [800, 4], [390, 2]]) {
+    width = size;
+    const list = RankedList({ items: [item], view: "Cards" });
+    assert.equal(list.props.numColumns, expected);
+    const card = list.props.renderItem({ item, index: 0 });
+    const remaining = width - 40 - card.props.posterWidth * expected - grid.POSTER_GRID_GAP * (expected - 1);
+    assert.ok(remaining >= 0 && remaining < expected);
+  }
 });
 
 // Keep provider state across opens and mount a fresh sheet for each selection key.

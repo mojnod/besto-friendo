@@ -80,12 +80,16 @@ export async function readCachedFollowedAiring(): Promise<AiringStory[] | null> 
   return Array.isArray(stored) ? stored.map((story) => ({ ...story, sortAt: story.sortAt ?? Infinity })) : null;
 }
 
+export async function followedAiringTitles(userId: string) {
+  return (await library(userId)).filter((anime) => anime.kind !== "manga" && (anime.status === "watching" || anime.status === "planned") && (anime.airing || anime.unreleased));
+}
+
 /** Shows on your watching and planning lists that are airing or about to, with the latest and next episodes. */
 export async function fetchFollowedAiring(): Promise<AiringStory[]> {
   const userId = await signedInUser();
   if (!userId) return [];
   // The library's media fragment already includes release status and the next episode.
-  const titles = (await library(userId)).filter((anime) => anime.kind !== "manga" && (anime.status === "watching" || anime.status === "planned") && (anime.airing || anime.unreleased));
+  const titles = await followedAiringTitles(userId);
   const now = Date.now();
   const stories = titles.flatMap((anime): AiringStory[] => {
     const next = anime.nextEpisode;

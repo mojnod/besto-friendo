@@ -188,6 +188,35 @@ test("restoring a session with a fresh saved viewer needs no startup request, an
   assert.deepEqual(badgeUpdates, [7]);
 });
 
+test("refreshing after broadcast preserves a delayed alert until its delivery time", async () => {
+  const aired = Math.floor(Date.now() / 1000) - 300;
+  const scheduled = [];
+  const alerts = load("airing-alerts", {
+    "expo-notifications": {
+      getPermissionsAsync: async () => ({ granted: true }),
+      getNotificationChannelAsync: async () => null,
+      setNotificationChannelAsync: async () => null,
+      AndroidImportance: { NONE: 0, DEFAULT: 3 },
+      SchedulableTriggerInputTypes: { DATE: "date" },
+      getAllScheduledNotificationsAsync: async () => [],
+      scheduleNotificationAsync: async (item) => scheduled.push(item),
+    },
+    "react-native": { Platform: { OS: "android" } },
+    "./anilist/client": { gql: async (_query, { from }) => {
+      assert.ok(from < aired);
+      return { Page: { pageInfo: { hasNextPage: false }, airingSchedules: [
+        { episode: 2, airingAt: aired, media: { id: 42 } },
+      ] } };
+    } },
+    "./anilist/media": { preferredTitle: () => "Show" },
+    "./local-store": {},
+    "./keyed-cache": loadKeyedCache(memoryDeviceCache()),
+  });
+  assert.equal(await alerts.rescheduleAiringAlerts([42], { enabled: true, minutesAfter: 15 }), 1);
+  assert.equal(scheduled[0].trigger.date.getTime(), (aired + 900) * 1000);
+  assert.equal(scheduled[0].trigger.channelId, "airing");
+});
+
 test("airing-alerts caches upcoming episodes per mediaId so adding a show requests only the new ID", async () => {
   const disk = memoryDeviceCache();
   const requests = [];

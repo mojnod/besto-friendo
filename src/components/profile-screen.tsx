@@ -20,7 +20,7 @@ import { fetchFollowers, fetchFollowing, fetchUserFeed, saveTextPost, sendMessag
 import { type ProfileReview } from "../data/profile-reviews";
 import { getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { paintProfileActivity, paintProfileReviews, patchProfileActivity, peekProfileActivity, peekProfileReviews, requestProfileRefresh, takeProfileRefresh } from "../data/profile-cache";
-import { ARCHETYPE_BY_AXIS, AXIS_LABELS, COMPATIBILITY_WEIGHTS, computeCompatibility, useBestoProfile, type Compatibility } from "../data/besto-type";
+import { ARCHETYPE_BY_AXIS, AXIS_LABELS, BESTO_TYPE_MIN_TITLES, COMPATIBILITY_WEIGHTS, computeCompatibility, useBestoProfile, type Compatibility } from "../data/besto-type";
 import { getProfilePreview } from "../data/profile-preview";
 import { blockUser, isBlocked, unblockUser, useBlockedUsers } from "../data/blocks";
 import { invalidateFeeds } from "../data/feed-cache";
@@ -388,7 +388,7 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
       </View>
       : <View style={{ padding: 16, borderRadius: 18, ...raised(c), gap: 6 }}>
           <Text style={s.cardTitle}>{own ? "Your Besto Type is still forming" : `${name}'s Besto Type is still forming`}</Text>
-          <Text style={s.small}>{libraryError || "It appears once there are at least ten rated, finished or favourited titles on the AniList list."}</Text>
+          <Text style={s.small}>{libraryError || "It appears automatically after " + BESTO_TYPE_MIN_TITLES + " anime or manga ratings."}</Text>
           {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")}><Text style={s.link}>Rate Some Titles</Text></Pressable>}
         </View>}
     {compatibility === undefined ? <CalculatingCard label="Calculating compatibility" minHeight={COMPATIBILITY_CARD_HEIGHT} /> : compatibility && <Pressable accessibilityRole="button" onPress={onCompare} style={({ pressed }) => ({ minHeight: COMPATIBILITY_CARD_HEIGHT, justifyContent: "center", padding: 16, borderRadius: 18, ...raised(c), overflow: "hidden", gap: 8, opacity: pressed ? 0.8 : 1 })}>

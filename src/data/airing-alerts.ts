@@ -39,7 +39,9 @@ function ensureChannel() {
 export async function notificationsAllowed(): Promise<boolean> {
   if (Platform.OS === "web") return false;
   const { granted } = await Notifications.getPermissionsAsync();
-  return granted;
+  if (!granted || Platform.OS !== "android") return granted;
+  const channel = await Notifications.getNotificationChannelAsync(AIRING_CHANNEL);
+  return channel?.importance !== Notifications.AndroidImportance.NONE;
 }
 
 export async function askForNotifications(): Promise<boolean> {
@@ -84,7 +86,7 @@ export async function upcomingEpisodes(mediaIds: number[], now = Math.floor(Date
   });
   if (missing.length) {
     const startedAt = Date.now();
-    const fetched = await downloadEpisodes(missing, now);
+    const fetched = await downloadEpisodes(missing, now - 3600);
     if (serial !== generation) return [];
     const grouped = new Map<number, ScheduleRow[]>(missing.map((id) => [id, []]));
     for (const row of fetched) grouped.get(row.media.id)?.push(row);
@@ -121,24 +123,33 @@ async function rebuildAlerts(mediaIds: number[], prefs: AiringAlertPreferences):
   if (Platform.OS === "web") return 0;
   const enabled = prefs.enabled && mediaIds.length > 0 && await notificationsAllowed();
   // Leave existing alarms in place if fetching the replacement schedule fails.
-  const episodes = enabled ? (await upcomingEpisodes(mediaIds)).slice(0, MAX_SCHEDULED) : [];
+  const episodes = enabled ? (await upcomingEpisodes(mediaIds, Math.floor(Date.now() / 1000) - prefs.minutesAfter * 60)).slice(0, MAX_SCHEDULED) : [];
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-  await Promise.all(scheduled.filter((item) => item.content.data?.kind === ALERT_KIND).map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
-  if (!enabled) return 0;
-  await ensureChannel();
+  const obsolete = new Set(scheduled.filter((item) => item.content.data?.kind === ALERT_KIND));
+  if (enabled) await ensureChannel();
   let count = 0;
+  let failed = false;
   for (const row of episodes) {
     const at = (row.airingAt + prefs.minutesAfter * 60) * 1000;
-    if (at <= Date.now() + 30_000) continue;
+    if (at <= Date.now()) continue;
+    const existing = scheduled.find(({ content: { data } }) => data?.kind === ALERT_KIND
+      && data.mediaId === row.media.id && data.episode === row.episode && data.at === at);
+    if (existing) {
+      obsolete.delete(existing);
+      count++;
+      continue;
+    }
     const title = preferredTitle(row.media.title);
     await Notifications.scheduleNotificationAsync({
       content: {
         title: `${title}`,
         body: `Episode ${row.episode} is out now.`,
-        data: { kind: ALERT_KIND, url: `besto://anime/${row.media.id}`, mediaId: row.media.id, episode: row.episode },
+        data: { kind: ALERT_KIND, at, url: `besto://anime/${row.media.id}`, mediaId: row.media.id, episode: row.episode },
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at), channelId: AIRING_CHANNEL },
-    }).then(() => { count++; }).catch(() => undefined);
+    }).then(() => { count++; }).catch(() => { failed = true; });
   }
+  if (failed) throw new Error("Some episode alerts could not be scheduled.");
+  await Promise.all([...obsolete].map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
   return count;
 }

@@ -264,7 +264,7 @@ export default function Explore() {
       header={<>
         <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
           {chartMenu}
-          <FilterButton open={filterOpen} active={chartSort !== "Top rated" || chartFormat !== "All" || chartYear !== "All years" || chartGenre !== "All genres"} onPress={() => setFilterOpen(!filterOpen)} />
+          <FilterButton iconOnly={width < 390} open={filterOpen} active={chartSort !== "Top rated" || chartFormat !== "All" || chartYear !== "All years" || chartGenre !== "All genres"} onPress={() => setFilterOpen(!filterOpen)} />
           <View style={{ flex: 1 }} />
           <ViewModeToggle view={rankedView} onChange={setRankedView} />
         </View>

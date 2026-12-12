@@ -33,7 +33,7 @@ yarn-error.*
 # Claude Code worktrees: full copies of this repo, which EAS would otherwise upload with every build
 .claude/worktrees/
 
-# Firebase config for push notifications: kept in EAS as a file variable (see README)
+# Keep local service credentials out of source and build uploads
 google-services.json
 
 # Local signing keys (never commit)

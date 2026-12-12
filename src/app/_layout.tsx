@@ -25,6 +25,7 @@ import { OnboardingFlow } from "../components/onboarding-flow";
 import { Notice } from "../components/app-ui";
 import { DialogHost } from "../design/dialog";
 import { PosterQuickActionsProvider } from "../components/poster-quick-actions";
+import { loadProgressJumps } from "../data/activity-progress";
 import { ONBOARDING_KEY } from "../data/onboarding";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { auth } from "../data/auth";
@@ -140,7 +141,6 @@ function AppGate() {
         viewerChanged = true;
         setViewerId(session.user.id);
       }
-      // Signup saves the five starter ratings before onComplete enters the app.
     });
     return () => { active = false; clearTimeout(timer); listener?.data.subscription.unsubscribe(); };
   }, [authAttempt]);
@@ -149,6 +149,7 @@ function AppGate() {
     if (authenticated === null || !themeReady || !fontsReady) { const timer = setTimeout(() => void SplashScreen.hideAsync().catch(() => undefined), 4000); return () => clearTimeout(timer); }
     void SplashScreen.hideAsync().catch(() => undefined);
   }, [authenticated, themeReady, fontsReady]);
+  useEffect(() => { if (viewerId) void loadProgressJumps(viewerId); }, [viewerId]);
   const content = authenticated === null && !previewOnboarding ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 18, backgroundColor: c.background }}>
     {authError ? <><Text accessibilityRole="alert" style={{ color: c.text, textAlign: "center" }}>{authError}</Text><Button title="Try Again" onPress={() => { setAuthError(""); setAuthAttempt((attempt) => attempt + 1); }} /></> : <LoadingSpinner label="Opening Besto Friendo" />}
   </View> : authenticated === false || previewOnboarding ? <OnboardingFlow startAtLogin={storedOnboarded && !previewOnboarding} onComplete={(preferences) => {

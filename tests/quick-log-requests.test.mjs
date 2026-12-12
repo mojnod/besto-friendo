@@ -35,12 +35,14 @@ function harness({
   const requests = [];
   const keyed = loadKeyedCache(device);
   const local = new Map();
+  const jumps = [];
   let row = initialRow ? { ...initialRow, startedAt: initialRow.startedAt ? { ...initialRow.startedAt } : null, completedAt: initialRow.completedAt ? { ...initialRow.completedAt } : null } : null;
   const statuses = { watching: "CURRENT", completed: "COMPLETED", plan: "PLANNING" };
   vm.runInNewContext(source, {
     exports,
     require(name) {
       switch (name) {
+        case "./activity-progress": return { rememberProgressJump: async (id, jump) => { if (id === "1") jumps.push(jump); } };
         case "./quick-log-rules": return rules;
         case "./keyed-cache": return keyed;
         case "./library-file": return { readLibrarySnapshot: async () => library, saveLibraryFile: (...args) => onSaveLibraryFile?.(...args) };
@@ -75,7 +77,7 @@ function harness({
       }
     },
   });
-  return { ...exports, requests };
+  return { ...exports, requests, jumps };
 }
 
 function queueHarness(quickLogMock) {
@@ -86,6 +88,26 @@ function queueHarness(quickLogMock) {
   });
   return exports.createEntryActionQueue();
 }
+
+test("a manual jump saves once and expands only the matching local feed post", async () => {
+  for (const [kind, status, before, after] of [["anime", "watched episode", 0, 5], ["manga", "read chapter", 170, 177]]) {
+    const media = { ...title, kind, episodes: 0 };
+    const log = harness({ media, initialRow: { id: 123, status: "CURRENT", progress: before, updatedAt: 1000 } });
+    const original = await log.loadQuickLogEntry("1", 42);
+    await log.saveQuickLogEntry("1", 42, original, { ...original, episodes: after }, false);
+    assert.equal(log.requests.filter((r) => r.write).length, 1);
+    const { displayProgress } = loadModule("src/data/activity-progress.ts", {
+      "./session": { currentUserId: () => "1" },
+      "./local-store": { readLocalSync: () => log.jumps },
+    });
+    const post = { user: { id: "1" }, media, status, progress: String(after), createdAt: new Date(1000000).toISOString() };
+    assert.equal(displayProgress(post), (before + 1) + " - " + after);
+    assert.equal(displayProgress({ ...post, user: { id: "2" } }), post.progress);
+    assert.equal(displayProgress({ ...post, media: { id: 43 } }), post.progress);
+    assert.equal(displayProgress({ ...post, createdAt: new Date(0).toISOString() }), post.progress);
+    assert.equal(displayProgress({ ...post, progress: "2 - 5" }), "2 - 5");
+  }
+});
 
 test("the editor gets progress, current dates and notes from one AniList entry", async () => {
   const log = harness();

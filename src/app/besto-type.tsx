@@ -90,7 +90,7 @@ export default function BestoTypeScreen() {
     {profile === undefined ? <LoadingSpinner label="Working out the Besto Type" />
       : !profile || profile.overall.confidence === "none" ? <View style={{ padding: 20, gap: 10 }}>
         <Text style={s.sectionTitle}>Not enough to go on yet</Text>
-        <Text style={s.body}>{own ? `A Besto Type needs at least ${BESTO_TYPE_MIN_TITLES} titles on your AniList list that you have rated, finished or favourited.` : "Their AniList list is private or too short to work out a Besto Type."}</Text>
+        <Text style={s.body}>{own ? `A Besto Type needs at least ${BESTO_TYPE_MIN_TITLES} rated anime or manga on your AniList list.` : "Their AniList list is private or too short to work out a Besto Type."}</Text>
         {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Rate a few titles</Text></Pressable>}
       </View>
       : <ScrollView contentContainerStyle={{ padding: 20, gap: 22, paddingBottom: 30 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}>

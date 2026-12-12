@@ -1,3 +1,4 @@
+import { displayProgress } from "../activity-progress";
 import { type Anime } from "../anime";
 import { createKeyedCache } from "../keyed-cache";
 import { gql, mutate, onAniListForget, type GqlOptions } from "./client";
@@ -103,10 +104,11 @@ export function mapReply(row: ReplyRow): FeedReply | null {
 }
 
 /** "Watched episode 3 - 4 of", "Completed", "Plans to read": the words before the title in a list post. */
-export function listAction(post: Pick<ListPost, "status" | "progress">): string {
+export function listAction(post: ListPost): string {
   const status = post.status.trim();
   const words = status ? status[0].toUpperCase() + status.slice(1) : "Updated";
-  return post.progress ? `${words} ${post.progress} of` : words;
+  const progress = displayProgress(post);
+  return progress ? `${words} ${progress} of` : words;
 }
 
 /** Plain text for previews and notifications. */

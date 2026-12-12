@@ -4,8 +4,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 import { Button, useUI } from "../design/ui";
 import { currentUserId } from "../data/auth";
-import { DEFAULT_AIRING_ALERTS, askForNotifications, readAiringAlertPreferences, rescheduleAiringAlerts, saveAiringAlertPreferences, type AiringAlertPreferences } from "../data/airing-alerts";
-import { followedShows } from "../data/quick-log";
+import { DEFAULT_AIRING_ALERTS, askForNotifications, notificationsAllowed, readAiringAlertPreferences, rescheduleAiringAlerts, saveAiringAlertPreferences, type AiringAlertPreferences } from "../data/airing-alerts";
+import { followedAiringTitles } from "../data/home-feed";
 import { ScreenHeader } from "../components/screen-header";
 
 const DELAYS = [0, 15, 30, 60] as const;
@@ -19,26 +19,40 @@ export default function NotificationSettings() {
   const { c, s } = useUI();
   const userId = currentUserId();
   const [prefs, setPrefs] = useState<AiringAlertPreferences>(DEFAULT_AIRING_ALERTS);
+  const [ready, setReady] = useState(false);
   const [permission, setPermission] = useState<Permission | null>(null);
 
+  const [schedule, setSchedule] = useState("");
   const checkPermission = useCallback(() => Notifications.getPermissionsAsync()
-    .then((result) => setPermission(result.granted ? "granted" : result.canAskAgain ? "undetermined" : "denied"))
+    .then(async (result) => setPermission(result.granted ? (await notificationsAllowed() ? "granted" : "denied") : result.canAskAgain ? "undetermined" : "denied"))
     .catch(() => setPermission("denied")), []);
 
   useEffect(() => {
     let active = true;
-    void readAiringAlertPreferences(userId).then((next) => { if (active) setPrefs(next); });
+    void readAiringAlertPreferences(userId).then((next) => { if (active) { setPrefs(next); setReady(true); } });
     void checkPermission();
     // Coming back from the phone's settings screen.
     const subscription = AppState.addEventListener("change", (state) => { if (state === "active") void checkPermission(); });
     return () => { active = false; subscription.remove(); };
   }, [userId, checkPermission]);
 
+  useEffect(() => {
+    if (!ready || !userId || !prefs.enabled || permission !== "granted") return;
+    let active = true;
+    void followedAiringTitles(userId).then(async (shows) => {
+      if (!active) return;
+      const count = await rescheduleAiringAlerts(shows.map((show) => show.id), prefs);
+      if (active) setSchedule(count ? count + (count === 1 ? " episode alert scheduled." : " episode alerts scheduled.") : "No upcoming episodes scheduled in the next 14 days.");
+    }).catch(() => { if (active) setSchedule("Could not schedule all alerts. Check your connection and phone settings."); });
+    return () => { active = false; };
+  }, [ready, prefs, permission, userId]);
+
   function change(next: AiringAlertPreferences) {
+    setSchedule("");
     setPrefs(next);
     void saveAiringAlertPreferences(userId, next).then(async () => {
       if (!userId) return;
-      await rescheduleAiringAlerts(await followedShows(userId), next);
+      if (!next.enabled) await rescheduleAiringAlerts([], next);
     }).catch(() => undefined);
   }
 
@@ -46,7 +60,7 @@ export default function NotificationSettings() {
     if (permission === "denied") { void Linking.openSettings().catch(() => undefined); return; }
     await askForNotifications();
     await checkPermission();
-    change(prefs);
+    if (!prefs.enabled) change({ ...prefs, enabled: true });
   }
 
   const allowed = permission === "granted";
@@ -60,10 +74,11 @@ export default function NotificationSettings() {
         <Text style={s.small}>{permission === "denied" ? "Turn them on in your phone's settings." : "Allow notifications so episode alerts can reach you."}</Text>
         <Button title={permission === "denied" ? "Open phone settings" : "Turn on notifications"} icon="notifications-outline" onPress={() => void turnOn()} />
       </View>}
+      {allowed && prefs.enabled && <Text style={s.small}>{schedule || "Checking episode alerts…"}</Text>}
       <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
         <View style={styles.row}>
-          <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>New episodes</Text><Text style={s.small}>Shows you follow from a title&apos;s page or Follow Shows</Text></View>
-          <Switch accessibilityLabel="New episode alerts" value={prefs.enabled} onValueChange={(enabled) => change({ ...prefs, enabled })} trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
+          <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>New episodes</Text><Text style={s.small}>Airing anime on your Watching and Planning lists</Text></View>
+          <Switch accessibilityLabel="New episode alerts" disabled={!ready} value={prefs.enabled} onValueChange={(enabled) => change({ ...prefs, enabled })} trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
         </View>
         <View style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, opacity: prefs.enabled ? 1 : 0.5, flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
           <Text style={s.cardTitle}>When to alert</Text>

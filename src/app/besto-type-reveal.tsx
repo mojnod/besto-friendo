@@ -7,7 +7,7 @@ import { useReducedMotion } from "../design/motion";
 import { maybeAskForReview } from "../data/review-prompt";
 import { markPersonaRevealShown } from "../data/persona-progress";
 import { currentUserId } from "../data/session";
-import { FAMILY_BY_ID, useBestoProfile } from "../data/besto-type";
+import { BESTO_TYPE_MIN_TITLES, FAMILY_BY_ID, useBestoProfile } from "../data/besto-type";
 import { ArchetypeBars, TraitChips, TypeRadar, familyColor } from "../components/besto-type-card";
 import { LoadingSpinner } from "../components/loading-spinner";
 import { ARCHETYPE_TINT, ArchetypePair, useArtReady } from "../components/archetype-art";
@@ -34,7 +34,7 @@ export default function BestoTypeReveal() {
   const close = () => { router.back(); void maybeAskForReview(); };
 
   if (profile === undefined) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Working out your Besto Type" /></SafeAreaView>;
-  if (!profile || profile.overall.confidence === "none") return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20, gap: 12 }}><Text style={s.sectionTitle}>Almost there</Text><Text style={s.body}>A few more rated or finished titles and your Besto Type appears.</Text><Button title="Close" onPress={close} /></SafeAreaView>;
+  if (!profile || profile.overall.confidence === "none") return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20, gap: 12 }}><Text style={s.sectionTitle}>Almost there</Text><Text style={s.body}>Your Besto Type appears after {BESTO_TYPE_MIN_TITLES} anime or manga ratings.</Text><Button title="Close" onPress={close} /></SafeAreaView>;
   const type = profile.overall;
   const color = familyColor(type.primary);
   return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>

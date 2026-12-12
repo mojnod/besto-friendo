@@ -121,15 +121,15 @@ export function engagement(title: TasteTitle): number {
   return base + (title.favorite ? 0.8 : 0) + Math.min(0.9, (title.rewatches ?? 0) * 0.3);
 }
 
-/** Titles that count toward a Besto Type: anything watched, read, rated or favourited (not just planned). */
+/** Unlocking counts ratings. Unrated titles can still inform the axes. */
 export function tasteCount(library: TasteTitle[]): number {
-  return library.filter((title) => engagement(title) > 0).length;
+  return library.filter((title) => (title.score ?? 0) > 0).length;
 }
 
 // --- Besto Type -----------------------------------------------------------------------------------------------------
 
 export type Confidence = "none" | "provisional" | "confident";
-export const BESTO_TYPE_MIN_TITLES = 10;
+export const BESTO_TYPE_MIN_TITLES = 20;
 export const BESTO_TYPE_CONFIDENT_TITLES = 25;
 
 export type BestoType = {
@@ -202,7 +202,7 @@ export function computeBestoType(titles: TasteTitle[], norms: TasteNorms = TASTE
   }).sort((a, b) => b.score - a.score);
   return {
     axes, likes, ranked, primary: ranked[0].archetype, secondary: ranked[1].archetype, families, basis, lean,
-    confidence: basis < BESTO_TYPE_MIN_TITLES ? "none" : basis < BESTO_TYPE_CONFIDENT_TITLES ? "provisional" : "confident",
+    confidence: tasteCount(titles) < BESTO_TYPE_MIN_TITLES ? "none" : basis < BESTO_TYPE_CONFIDENT_TITLES ? "provisional" : "confident",
   };
 }
 

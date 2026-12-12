@@ -17,7 +17,7 @@ export * from "./taxonomy";
 const PROFILE_FRESH_MS = 30 * 60_000;
 const profileCache = createKeyedCache<BestoProfile>({
   name: "besto-profile",
-  version: 1,
+  version: 2,
   ttlMs: PROFILE_FRESH_MS,
   maxEntries: 12,
   persist: true,

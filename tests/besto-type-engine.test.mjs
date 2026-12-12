@@ -60,3 +60,26 @@ test("recommendations favour what the member rates up", () => {
   const ranked = engine.rankRecommendations(candidates, titles, type, 2);
   assert.equal(ranked[0].id, candidates[0].title.id);
 });
+
+test("the twentieth positive rating unlocks Besto Type even with missing tags or many unrated completions", () => {
+  const titles = library([[["Action"], 100, null], [["Drama"], 19, 8]]);
+  titles.push(title(["Comedy"], 0, { favorite: true }));
+  assert.equal(engine.tasteCount(titles), 19);
+  assert.equal(engine.computeBestoProfile(titles).overall.confidence, "none");
+  const progress = {};
+  vm.runInNewContext(compile("src/data/persona-progress.ts"), { exports: progress, require: () => ({
+    ...engine, getCachedQuickLogLibrary: () => titles, forgetBestoProfiles() {},
+  }) });
+  let reveals = 0;
+  progress.subscribePersonaUnlocked(() => { reveals++; });
+  progress.notePersonaProgress("1", true);
+  assert.equal(reveals, 0);
+  titles.push(title([], 7, { kind: "manga" }));
+  progress.notePersonaProgress("1", true);
+  assert.equal(reveals, 1);
+  assert.notEqual(engine.computeBestoProfile(titles).overall.confidence, "none");
+  progress.notePersonaProgress("1", false);
+  titles.push(title(["Drama"], 9));
+  progress.notePersonaProgress("1", true);
+  assert.equal(reveals, 1);
+});
