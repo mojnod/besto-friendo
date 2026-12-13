@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Pressable, type ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
@@ -27,6 +28,7 @@ const NO_REWATCHES: ReadonlySet<number> = new Set();
 export function ProfileLibrary({ library: everything, loading = false, ownProfile, signedIn, error, userId, refreshKey, ...grid }: GridProps & {
   library: Anime[]; loading?: boolean; ownProfile: boolean; signedIn: boolean; error: string; userId?: string | null; refreshKey?: number;
 }) {
+  const t = useStrings();
   const { s } = useUI();
   const [kind, setKind] = useState<MediaKind>("anime");
   const words = wordsFor(kind);
@@ -58,7 +60,7 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   const counts = useMemo(() => profileLibraryCounts(library), [library]);
   const statuses = PROFILE_LIBRARY_FILTERS.filter(({ key }) => (key !== "unassigned" && key !== "liked") || counts[key] > 0 || filter === key);
   const items = useMemo(() => filterProfileLibrary(library, filter, term, sort), [library, filter, term, sort]);
-  if (ownProfile && !signedIn) return <Text style={s.body}>Sign in to see your library.</Text>;
+  if (ownProfile && !signedIn) return <Text style={s.body}>{t("Sign in to see your library.")}</Text>;
   return <View style={{ gap: 14 }}>
     <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setCollapsed(new Set()); setFiltersOpen(false); }} />
     <LibraryControls placeholder="Search this library" query={query} onQuery={(value) => { setQuery(value); if (value.trim()) setCollapsed(new Set()); }}
@@ -66,7 +68,7 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
       statuses={statuses.map((item) => item.key)} status={filter}
       displayStatus={(value) => {
         const key = value as typeof filter;
-        return profileFilterLabel(key, kind) + " · " + counts[key];
+        return t(profileFilterLabel(key, kind)) + " · " + counts[key];
       }}
       onStatus={(value) => {
         const key = value as typeof filter;
@@ -80,8 +82,8 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
       sort={sort === "Recently updated" ? "Recent" : sort}
       onSort={(value) => setSort(value === "Recent" ? "Recently updated" : value)} />
     {!!error && <Text accessibilityRole="alert" style={s.body}>{error}</Text>}
-    {!loading && (!!query.trim() || filter !== "all") && <Text accessibilityLiveRegion="polite" style={s.small}>{items.length.toLocaleString()} {items.length === 1 ? "title" : "titles"}</Text>}
-    {!loading && !items.length && !(error && !library.length) && <Text style={s.body}>{!library.length ? ownProfile ? "Your library is empty. Add a title to start tracking." : `No ${words.noun} in this library yet.` : query.trim() ? "No titles match this search and status." : `No titles with this ${kind === "manga" ? "reading" : "watch"} status yet.`}</Text>}
+    {!loading && (!!query.trim() || filter !== "all") && <Text accessibilityLiveRegion="polite" style={s.small}>{t(items.length === 1 ? "{n} title" : "{n} titles").replace("{n}", items.length.toLocaleString())}</Text>}
+    {!loading && !items.length && !(error && !library.length) && <Text style={s.body}>{t(!library.length ? ownProfile ? "Your library is empty. Add a title to start tracking." : `No ${words.noun} in this library yet.` : query.trim() ? "No titles match this search and status." : `No titles with this ${kind === "manga" ? "reading" : "watch"} status yet.`)}</Text>}
     {loading ? <PosterGridSkeleton label="Loading library" showTitles section columns={profileLibraryColumns(Math.min(width, 620) - 40)} active={grid.active} /> : <ProfileLibraryGrid kind={kind} items={items} collapsed={collapsed} onToggleSection={toggleSection} rewatching={rewatching} {...grid} />}
   </View>;
 }
@@ -89,9 +91,10 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
 const profileLibraryColumns = (contentWidth: number) => Math.max(4, Math.floor((contentWidth + 8) / 86));
 
 const LibraryPoster = memo(function LibraryPoster({ anime, width, rewatching }: { anime: Anime; width: number; rewatching: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
-  const status = profileLibraryStatus(anime.status, kindOf(anime));
-  const progress = profileLibraryProgress(anime);
+  const status = t(profileLibraryStatus(anime.status, kindOf(anime)));
+  const progress = profileLibraryProgress(anime, t);
   return <Pressable accessibilityRole="link" accessibilityLabel={`${anime.title}, ${rewatching ? kindOf(anime) === "manga" ? "Rereading" : "Rewatching" : status}${progress ? `, ${progress}` : ""}${anime.score != null ? `, rated ${formatBucketScore(anime.score)}` : ""}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } })} style={({ pressed }) => ({ width, gap: 4, opacity: pressed ? 0.7 : 1 })}>
     <View style={{ width, height: width / 0.7, borderRadius: 8, overflow: "hidden", backgroundColor: c.surface }}>
       {anime.cover ? <CoverImage uri={anime.cover} width={width} style={{ width: "100%", height: "100%" }} /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 5 }}><Text numberOfLines={4} style={[s.small, { textAlign: "center" }]}>{anime.title}</Text></View>}
@@ -105,6 +108,7 @@ const LibraryPoster = memo(function LibraryPoster({ anime, width, rewatching }: 
 
 /** The profile owns scrolling, so mount only poster rows near its viewport without nesting a list. */
 function ProfileLibraryGrid({ kind, items, collapsed, onToggleSection, rewatching, offsets, scrollRef, viewportHeight, active }: GridProps & { kind: MediaKind; items: Anime[]; collapsed: ReadonlySet<ProfileLibrarySectionKey>; onToggleSection: (key: ProfileLibrarySectionKey) => void; rewatching: ReadonlySet<number> }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const box = useRef<View>(null);
@@ -139,8 +143,8 @@ function ProfileLibraryGrid({ kind, items, collapsed, onToggleSection, rewatchin
     {sections.map((section) => {
       const range = active ? ratingGridRange(section.rows, pitch, (top ?? offset) + section.gridTop, offset, viewportHeight.current || windowHeight) : { start: 0, end: 0 };
       return <View key={section.key} style={{ position: "absolute", left: 0, right: 0, top: section.top, height: section.height }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${section.label}, ${section.items.length} titles`} accessibilityHint={section.folded ? "Shows this section" : "Hides this section"} accessibilityState={{ expanded: !section.folded }} onPress={() => onToggleSection(section.key)} style={({ pressed }) => ({ height: 48, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.7 : 1 })}>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.sectionTitle, { flexShrink: 1 }]}>{section.label} <Text style={s.small}>{section.items.length.toLocaleString()}</Text></Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t(section.label)}, ${t("{n} titles").replace("{n}", String(section.items.length))}`} accessibilityHint={section.folded ? "Shows this section" : "Hides this section"} accessibilityState={{ expanded: !section.folded }} onPress={() => onToggleSection(section.key)} style={({ pressed }) => ({ height: 48, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.7 : 1 })}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.sectionTitle, { flexShrink: 1 }]}>{t(section.label)} <Text style={s.small}>{section.items.length.toLocaleString()}</Text></Text>
           <Icon name={section.folded ? "chevron-forward" : "chevron-down"} size={16} color={c.muted} />
         </Pressable>
         {Array.from({ length: range.end - range.start }, (_, i) => range.start + i).map((row) => <View key={row} style={{ position: "absolute", left: 0, right: 0, top: 56 + row * pitch, height: cardHeight, flexDirection: "row", gap: 8 }}>

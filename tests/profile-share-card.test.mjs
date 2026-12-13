@@ -36,6 +36,7 @@ function setup({ width = 400, height = 860, left = 0, right = 0, runEffects = fa
     "react-native-view-shot": { captureRef: async (ref, options) => { captures.push({ node: ref.current, ...options }); return "file:///profile.png"; } },
     "../design/besto-wash": { BestoWash: "BestoWash", lift: (color) => color },
     "../design/fonts": { heavy: () => ({}) },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { Icon: "Icon", useUI: () => ({ c: {}, s: {} }) },
     "./archetype-art": { ARCHETYPE_TINT: { lorekeeper: "#C79A6E" }, ArchetypeArt: "ArchetypeArt" },
     "./besto-type-card": { TypeRadar: "TypeRadar", familyColor: () => "#A489E0" },

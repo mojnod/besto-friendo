@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { Text, View } from "react-native";
 import type { MediaKind } from "../data/anime";
 import type { Ranking, StatusCount, Trailer } from "../data/anime-detail";
@@ -17,11 +18,12 @@ export function statusLabel(status: StatusCount["status"], kind: MediaKind): str
 
 /** The trailer's thumbnail with a play button. It opens in YouTube (or Dailymotion), so the app needs no video player. */
 export function TrailerCard({ trailer, title }: { trailer: Trailer; title: string }) {
+  const t = useStrings();
   const { s } = useUI();
   if (!trailer.url) return null;
   const site = trailer.site === "youtube" ? "YouTube" : "Dailymotion";
   return <View style={{ gap: 12 }}>
-    <Text accessibilityRole="header" style={s.sectionTitle}>Trailer</Text>
+    <Text accessibilityRole="header" style={s.sectionTitle}>{t("Trailer")}</Text>
     <VideoPreview key={trailer.url} url={trailer.url} thumbnail={trailer.thumbnail} site={site} label={`Play ${title} trailer`} />
   </View>;
 }
@@ -34,25 +36,26 @@ export function TitleStats({ kind, rankings, statusCounts, activity, favourites 
   activity: { at: number; count: number }[];
   favourites: number | null;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const total = statusCounts.reduce((sum, item) => sum + item.count, 0);
   const peak = Math.max(0, ...activity.map((day) => day.count));
   if (!rankings.length && !total && !activity.length) return null;
   const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return <View style={{ gap: 16 }}>
-    <Text accessibilityRole="header" style={s.sectionTitle}>Stats</Text>
+    <Text accessibilityRole="header" style={s.sectionTitle}>{t("Stats")}</Text>
     {rankings.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {rankings.map((ranking) => <View key={ranking.label} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, backgroundColor: c.surface }}>
         <Icon name={ranking.type === "RATED" ? "star" : "heart"} size={13} color={ranking.type === "RATED" ? "#F7BF63" : "#E85D75"} />
-        <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{ranking.label}</Text>
+        <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{ranking.label.replace(/Highest Rated|Most Popular|All Time|Winter|Spring|Summer|Fall/g, word => t(word))}</Text>
       </View>)}
       {favourites != null && favourites > 0 && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, backgroundColor: c.surface }}>
         <Icon name="heart-outline" size={13} color={c.muted} />
-        <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{favourites.toLocaleString()} favourites</Text>
+        <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{favourites.toLocaleString()} {t("Favourites")}</Text>
       </View>}
     </View>}
     {total > 0 && <View style={{ gap: 10 }}>
-      <Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>Status Distribution</Text>
+      <Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>{t("Status Distribution")}</Text>
       <View accessibilityRole="image" accessibilityLabel={statusCounts.map((item) => `${statusLabel(item.status, kind)} ${item.count.toLocaleString()}`).join(", ")}
         style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: c.surface }}>
         {statusCounts.map((item) => <View key={item.status} style={{ flex: item.count, backgroundColor: STATUS_COLORS[item.status] }} />)}
@@ -61,7 +64,7 @@ export function TitleStats({ kind, rankings, statusCounts, activity, favourites 
         {statusCounts.map((item) => <View key={item.status} style={{ width: "33.33%", gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: STATUS_COLORS[item.status] }} />
-            <Text style={[s.small, { color: c.text, fontWeight: "700", fontSize: 12 }]}>{statusLabel(item.status, kind)}</Text>
+            <Text style={[s.small, { color: c.text, fontWeight: "700", fontSize: 12 }]}>{t(statusLabel(item.status, kind))}</Text>
           </View>
           <Text style={[s.small, { fontSize: 12, fontVariant: ["tabular-nums"] }]}>{item.count.toLocaleString()}</Text>
         </View>)}
@@ -69,8 +72,8 @@ export function TitleStats({ kind, rankings, statusCounts, activity, favourites 
     </View>}
     {activity.length > 1 && peak > 0 && <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-        <Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>Recent Activity Per Day</Text>
-        <Text style={[s.small, { fontSize: 11 }]}>Peak {peak.toLocaleString()}</Text>
+        <Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>{t("Recent Activity Per Day")}</Text>
+        <Text style={[s.small, { fontSize: 11 }]}>{t("Peak")} {peak.toLocaleString()}</Text>
       </View>
       <View accessibilityRole="image" accessibilityLabel={`Activity per day from ${day(activity[0].at)} to ${day(activity.at(-1)!.at)}, between ${Math.min(...activity.map((item) => item.count))} and ${peak} a day`}
         style={{ height: 72, flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
@@ -85,8 +88,9 @@ export function TitleStats({ kind, rankings, statusCounts, activity, favourites 
 }
 
 export function TitleStatsSkeleton({ active }: { active: boolean }) {
+  const t = useStrings();
   const { c } = useUI();
-  return <LoadingGroup label="Loading stats" active={active} style={{ gap: 14 }}>
+  return <LoadingGroup label={t("Loading stats")} active={active} style={{ gap: 14 }}>
     <SkeletonBlock style={{ width: 70, height: 18, borderRadius: 5 }} />
     <View style={{ flexDirection: "row", gap: 8 }}>
       <SkeletonBlock style={{ width: 170, height: 32, borderRadius: 10, backgroundColor: c.surface }} />

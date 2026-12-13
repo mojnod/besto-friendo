@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { memo, useEffect, useRef, useState } from "react";
 import { SheetModal } from "./sheet-modal";
 import { SheetPressable } from "./sheet-pressable";
@@ -42,6 +43,7 @@ export function usePosterGrid(phoneColumns: number) {
 }
 
 function SegmentItem({ label, selected, onPress, fill = false }: { label: string; selected: boolean; onPress: () => void; fill?: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const reduced = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
@@ -57,7 +59,7 @@ function SegmentItem({ label, selected, onPress, fill = false }: { label: string
     const start = pressStartX.current;
     pressStartX.current = null;
     if (event.nativeEvent.pageX === 0 || (start != null && Math.abs(event.nativeEvent.pageX - start) < 12)) onPress();
-  }} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: fill ? 8 : 14, justifyContent: "center", alignItems: "center", borderRadius: 22, backgroundColor: selected ? c.accentSoft : "transparent", opacity: pressed ? 0.62 : 1 })}><Text numberOfLines={1} style={[s.small, { color: selected ? c.text : c.muted, fontWeight: selected ? "700" : "500", textAlign: "center" }]}>{label}</Text></Pressable></Animated.View>;
+  }} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: fill ? 8 : 14, justifyContent: "center", alignItems: "center", borderRadius: 22, backgroundColor: selected ? c.accentSoft : "transparent", opacity: pressed ? 0.62 : 1 })}><Text numberOfLines={1} style={[s.small, { color: selected ? c.text : c.muted, fontWeight: selected ? "700" : "500", textAlign: "center" }]}>{t(label)}</Text></Pressable></Animated.View>;
 }
 
 export function Segments<T extends string>({ values, value, onChange, swipeable = false }: { values: readonly T[]; value: T; onChange: (value: T) => void; swipeable?: boolean }) {
@@ -182,8 +184,9 @@ export function ScrollableUnderlineTabs<T extends string>({ values, value, onCha
   return blockGesture ? <GestureDetector gesture={sidewaysScrollerGesture(blockGesture)}>{bar}</GestureDetector> : bar;
 }
 export function TabLabel({ label, selected, fontSize = 13 }: { label: string; selected: boolean; fontSize?: number }) {
+  const t = useStrings();
   const { c } = useUI();
-  return <Text numberOfLines={1} style={{ color: selected ? c.text : c.muted, fontSize, fontWeight: selected ? "800" : "600" }}>{label}</Text>;
+  return <Text numberOfLines={1} style={{ color: selected ? c.text : c.muted, fontSize, fontWeight: selected ? "800" : "600" }}>{t(label)}</Text>;
 }
 // Delay building long option lists until their modal actually renders.
 function FilterOptions({ popover, values, value, display, select }: {
@@ -211,11 +214,14 @@ export function FilterButton({ open, active = false, label = "Filter", accessibi
  * `icon` goes before the value on the button; `display` words a value for people (the value itself stays what onChange receives).
  * `variant="header"` draws the value as the section's heading (the Library section-header size) with its arrow, instead of a pill.
  */
-export function FilterMenu({ label, values, value, onChange, icon, display = (option) => option, variant = "pill", preferPopover = false }: { preferPopover?: boolean; label: string; values: readonly string[]; value: string; onChange: (value: string) => void; icon?: IconName; display?: (value: string) => string; variant?: "pill" | "header" }) {
+export function FilterMenu({ label: rawLabel, values, value, onChange, icon, display: format = (option) => option, variant = "pill", preferPopover = false }: { preferPopover?: boolean; label: string; values: readonly string[]; value: string; onChange: (value: string) => void; icon?: IconName; display?: (value: string) => string; variant?: "pill" | "header" }) {
   const { c, s } = useUI();
   const reducedMotion = useReducedMotion();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [open, setOpen] = useState(false);
+  const t = useStrings();
+  const label = t(rawLabel);
+  const display = (option: string) => t(format(option));
   const popover = preferPopover || opensAsPopover(values.length);
   const button = useRef<View>(null);
   // A short list opens as a menu right under its button, centred on it, so the choices are where the thumb already is; see menu-style.

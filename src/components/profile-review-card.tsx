@@ -1,3 +1,4 @@
+import { Translatable } from "./translation";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
@@ -31,7 +32,9 @@ export const ProfileReviewCard = memo(function ProfileReviewCard({ review, lines
           <Text numberOfLines={1} style={[s.cardTitle, { flex: 1, minWidth: 0, fontSize: 14 }]}>{review.title}</Text>
           {review.score != null && <View style={reviewStyles.score}><Icon name="star" size={12} color={c.accent} /><Text numberOfLines={1} style={{ color: c.accent, fontSize: 13, fontWeight: "800" }}>{review.score.toFixed(1)}</Text></View>}
         </View>
-        <Text numberOfLines={lines} style={[s.small, { color: c.text, fontSize: 13, lineHeight: REVIEW_LINE_HEIGHT }]}>{review.body}</Text>
+        <Translatable source={review.body} names={[review.title, review.username]}>
+          {text => <Text numberOfLines={lines} style={[s.small, { color: c.text, fontSize: 13, lineHeight: REVIEW_LINE_HEIGHT }]}>{text}</Text>}
+        </Translatable>
         {showAuthor && <View style={reviewStyles.titleRow}>
           <UserAvatar userId={review.userId} url={review.avatarUrl} name={review.username} size={18} />
           <Text numberOfLines={1} style={[s.small, { flex: 1, fontSize: 12 }]}>{review.username}</Text>

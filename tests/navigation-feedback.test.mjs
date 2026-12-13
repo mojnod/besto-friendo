@@ -59,6 +59,7 @@ test("navbar artwork highlights the tapped tab before navigation, then follows t
     "react-native": { Pressable: "Pressable", View: "View" },
     "expo-image": { Image: "Image" },
     "../design/chrome-icons": { CHROME_ICON_SOURCES: new Proxy({}, { get: (_, name) => name }) },
+    "../data/languages": { useStrings: () => text => text },
     "../design/ui": { useUI: () => ({ c: { text: "white", accent: "gold" } }) },
   });
   let tappedBeforeNavigate;
@@ -91,4 +92,66 @@ test("navbar artwork highlights the tapped tab before navigation, then follows t
   nodes(tree).filter((node) => node.type === "Pressable")[0].props.onPress();
   tree = render("library");
   assert.deepEqual(layers(tree), { slot: "0%", strip: "0%", width: "20%" }, "rapid repeated taps move the same selected slot");
+});
+
+test("rapid swipes accumulate destinations and ignore delayed renders and completions", () => {
+  const handlers = {}, completions = [], choices = [], values = [], refs = [];
+  const gesture = new Proxy({}, { get: (_, name) => arg => { handlers[name] = arg; return gesture; } });
+  let sharedIndex, refIndex;
+  const { useSwipeTabMotion } = loadModule("src/design/swipe-tab-motion.ts", {
+    react: { ...reactMock, useLayoutEffect: fn => fn(), useRef: initial => refs[refIndex++] ??= { current: initial } },
+    "react-native-gesture-handler": { Gesture: { Pan: () => gesture } },
+    "react-native-reanimated": {
+      useSharedValue: value => values[sharedIndex++] ??= { value },
+      useAnimatedStyle: fn => fn, cancelAnimation() {}, Easing: { out: fn => fn },
+      withTiming: (value, _options, finish) => {
+        if (!finish) return value;
+        // Leave the page where the finger released it until the test finishes the slide.
+        const position = values[0];
+        completions.push(done => { if (done) position.value = value; finish(done); });
+        return position.value;
+      },
+    },
+    "react-native-worklets": { scheduleOnRN: (fn, ...args) => fn(...args) },
+    "./drag-lock": { pagerBlocked: () => false },
+    "./motion": { useReducedMotion: () => false },
+    "./chrome-blur": chromeBlurMock,
+    "./use-event-callback": { useEventCallback: fn => fn },
+  });
+  function RenderPager(index) {
+    sharedIndex = refIndex = 0;
+    return useSwipeTabMotion(index, 4, 400, next => choices.push(next));
+  }
+  function flick(translationX) {
+    handlers.onStart();
+    handlers.onUpdate({ translationX });
+    handlers.onEnd({ translationX, velocityX: translationX * 20 }, true);
+    handlers.onFinalize({}, true);
+  }
+  let pager = RenderPager(0);
+  flick(-40);
+  flick(-40);
+  completions.shift()(false);
+  completions.shift()(true);
+  assert.deepEqual(choices, [2], "two fast flicks cross two tabs even before halfway");
+  flick(-40);
+  pager = RenderPager(2);
+  assert.equal(completions.length, 1, "the delayed render of tab 2 cannot restart its animation");
+  completions.shift()(true);
+  assert.deepEqual(choices, [2, 3]);
+  assert.equal(pager.pageStyle().transform[0].translateX, -1200);
+  pager = RenderPager(3);
+  flick(40);
+  flick(-40);
+  completions.shift()(false);
+  completions.shift()(true);
+  assert.equal(choices.at(-1), 3, "a quick reversal returns to the same tab");
+  flick(40);
+  pager.moveTo(0, false);
+  completions.shift()(false);
+  assert.equal(Math.abs(pager.pageStyle().transform[0].translateX), 0, "a tap overrides an unfinished swipe");
+  RenderPager(0);
+  RenderPager(1);
+  completions.shift()(true);
+  assert.equal(pager.pageStyle().transform[0].translateX, -400, "outside navigation can still select a tab");
 });

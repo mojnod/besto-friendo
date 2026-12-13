@@ -34,6 +34,7 @@ function screen(options = {}) {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": Object.fromEntries(["View", "Text", "Pressable", "RefreshControl"].map((name) => [name, name])),
     "react-native-reanimated": { FlatList: "FlatList" }, "expo-router": { router: { push: () => {} } },
+    "../data/languages": { useLanguages: () => ({ locale: "en" }), useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }), Icon: "Icon" }, "../design/scroll-chrome": { CHROME_TAB_BAR_HEIGHT: 48 },
     "../data/airing-schedule": { ...schedule, fetchWeeklySchedule: () => { const call = deferred(); calls.push(call); return call.promise; } },
     "../data/schedule-calendar": calendar,

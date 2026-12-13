@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,44 +14,46 @@ import { InlineSpinner } from "./loading-spinner";
  * like them, give them all one rating (picked on a sheet first), or remove them (asked first). Every title in the
  * library is already planned, watching or watched, so there is no Planned here.
  */
-export function LibraryBulkBar({ count, progress, onApply }: { count: number; progress: { done: number; total: number } | null; onApply: (change: BulkChange) => void }) {
+export function LibraryBulkBar({ kind, count, progress, onApply }: { kind: "anime" | "manga"; count: number; progress: { done: number; total: number } | null; onApply: (change: BulkChange) => void }) {
+  const t = useStrings();
+  const rate = t(count === 1 ? "Rate {n} Title" : "Rate {n} Titles").replace("{n}", String(count));
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState<number | null>(null);
   const busy = progress != null;
   const disabled = busy || count === 0;
-  const action = (icon: IconName, label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label}, ${count} selected`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+  const action = (icon: IconName, label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${t(label)}, ${t("{n} selected").replace("{n}", String(count))}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => ({ flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 3, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 })}>
     <Icon name={icon} size={21} />
-    <Text style={{ color: c.text, fontSize: 11, fontWeight: "800" }}>{label}</Text>
+    <Text style={{ color: c.text, fontSize: 11, fontWeight: "800" }}>{t(label)}</Text>
   </Pressable>;
   return <>
     <View style={{ borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
       {busy ? <View accessibilityLiveRegion="polite" style={{ minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}>
         <InlineSpinner color={c.accent} />
-        <Text style={[s.small, { color: c.text }]}>Saving {progress.done} of {progress.total}…</Text>
+        <Text style={[s.small, { color: c.text }]}>{t("Saving {n} of {total}…").replace("{n}", String(progress.done)).replace("{total}", String(progress.total))}</Text>
       </View> : <View style={{ flexDirection: "row" }}>
-        {action("eye-outline", "Watched", () => onApply({ kind: "watched" }))}
+        {action("eye-outline", kind === "manga" ? "Read" : "Watched", () => onApply({ kind: "watched" }))}
         {action("heart-outline", "Like", () => onApply({ kind: "like" }))}
         {action("star-outline", "Rate", () => setRating(8))}
-        {action("trash-outline", "Remove", () => showDialog(`Remove ${count} ${count === 1 ? "title" : "titles"} from your library?`, "This clears their status, episode progress, rating, like and watch dates. Reviews you wrote stay.", [
-          { text: "Cancel", style: "cancel" },
-          { text: "Remove", style: "destructive", onPress: () => onApply({ kind: "remove" }) },
+        {action("trash-outline", "Remove", () => showDialog(t(count === 1 ? "Remove {n} title from your library?" : "Remove {n} titles from your library?").replace("{n}", String(count)), t("This clears status, progress, ratings, likes and dates. Your reviews stay."), [
+          { text: t("Cancel"), style: "cancel" },
+          { text: t("Remove"), style: "destructive", onPress: () => onApply({ kind: "remove" }) },
         ]))}
       </View>}
     </View>
     <SheetModal visible={rating != null} onClose={() => setRating(null)} closeLabel="Close bulk rating" grabber>
       <View style={{ backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: insets.bottom + 24, gap: 16 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>Rate {count} {count === 1 ? "Title" : "Titles"}</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{rate}</Text>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
           <Icon name="star" size={24} color={c.accent} />
           <Text style={{ color: c.accent, fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{(rating ?? 8).toFixed(2)}</Text>
         </View>
         <RatingScale value={rating} onChange={setRating} />
-        <Text style={s.small}>Every selected title gets this rating, replacing any rating it has. Titles that have not aired yet are left as they are.</Text>
+        <Text style={s.small}>{t("Every selected title gets this rating, replacing any rating it has. Titles that have not aired yet are left as they are.")}</Text>
         <Pressable accessibilityRole="button" onPress={() => { const score = rating ?? 8; setRating(null); onApply({ kind: "rate", score }); }}
           style={({ pressed }) => ({ minHeight: 48, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.75 : 1 })}>
-          <Text style={{ color: c.accentText, fontSize: 15, fontWeight: "800" }}>Rate {count} {count === 1 ? "Title" : "Titles"}</Text>
+          <Text style={{ color: c.accentText, fontSize: 15, fontWeight: "800" }}>{rate}</Text>
         </Pressable>
       </View>
     </SheetModal>

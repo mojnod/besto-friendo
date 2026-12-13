@@ -73,6 +73,16 @@ export function rememberMedia(rows: (MediaRow | Anime | null | undefined)[]): An
   return out;
 }
 
+// Match only known titles already in memory. Never send a post to search for names.
+export function knownTitlesIn(text: string) {
+  const matches: string[] = [];
+  for (const { title } of titles.values()) {
+    if (title.length >= 3 && text.includes(title)) matches.push(title);
+    if (matches.length >= 50) break;
+  }
+  return matches;
+}
+
 export function cachedMedia(id: number): Anime | null { return titles.get(id) ?? null; }
 
 /** Recommendation votes ride along with the existing title-detail request. */

@@ -46,6 +46,7 @@ function setup(fetch = async (_id, filter) => [review(filter)]) {
   react.useLayoutEffect = react.useEffect;
   const completions = [];
   const modules = {
+    "../../../data/languages": { useStrings: () => key => key },
     react,
     "react/jsx-runtime": { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }), Fragment: "Fragment" },
     "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", FlatList, Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },

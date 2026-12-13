@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useState, type PropsWithChildren } from "react";
 import { heavy } from "../design/fonts";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
@@ -199,10 +200,11 @@ export function StatsChapter({ number, kicker, title, caption }: { number?: numb
 
 /** The chapter's secondary stats, opened in place. One per chapter, at its foot. */
 export function ShowMore({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? `Hide more ${label}` : `Show more ${label}`} onPress={onToggle}
     style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 12, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
-    <Text style={[s.link, { fontSize: 13 }]}>{open ? "Show less" : `More ${label}`}</Text>
+    <Text style={[s.link, { fontSize: 13 }]}>{t(open ? "Show less" : `More ${label}`)}</Text>
     <Icon name={open ? "chevron-up" : "chevron-down"} size={15} color={c.accent} />
   </Pressable>;
 }

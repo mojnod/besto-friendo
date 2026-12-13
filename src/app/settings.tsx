@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, type Href } from "expo-router";
@@ -24,6 +25,7 @@ const groups: { title: string; rows: Row[] }[] = [
     title: "How You Use Besto Friendo",
     rows: [
       { label: "Appearance", detail: "Color, theme, motion and haptics", icon: "color-palette-outline", href: "/appearance" },
+      { label: "Translation", detail: "App language", icon: "globe-outline", href: "/translation" as Href },
       { label: "Notifications", detail: "Episode and social alerts", icon: "notifications-outline", href: "/notification-settings" },
       { label: "Home layout", detail: "Choose sections and set their order", icon: "options-outline", href: "/home-settings" },
       { label: "Library & search", detail: "Poster size, your score/status and titles", icon: "star-outline", href: "/library-settings" },
@@ -64,6 +66,7 @@ function matches(row: Row, query: string) {
 }
 
 export default function Settings() {
+  const t = useStrings();
   const { c, s } = useUI();
   const [signedIn, setSignedIn] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -72,8 +75,8 @@ export default function Settings() {
   const [legalPage, setLegalPage] = useState<LegalPage | null>(null);
   const version = Constants.expoConfig?.version;
   const query = search.trim().toLocaleLowerCase();
-  const visibleAccountRows = useMemo(() => accountRows.filter((row) => !query || matches(row, query)), [query]);
-  const visibleGroups = useMemo(() => groups.map((group) => ({ ...group, rows: group.rows.filter((row) => !query || matches(row, query)) })).filter((group) => group.rows.length), [query]);
+  const visibleAccountRows = useMemo(() => accountRows.filter((row) => !query || matches(row, query) || t(row.label).toLowerCase().includes(query)), [query, t]);
+  const visibleGroups = useMemo(() => groups.map((group) => ({ ...group, rows: group.rows.filter((row) => !query || matches(row, query) || t(row.label).toLowerCase().includes(query)) })).filter((group) => group.rows.length), [query, t]);
   const viewer = signedIn ? currentViewer() : null;
   const showSignIn = !signedIn && (!query || "sign in log in anilist account".includes(query));
   const showLogOut = signedIn && (!query || "log out sign out".includes(query));
@@ -105,35 +108,35 @@ export default function Settings() {
       style={({ pressed }) => [styles.row, index < rows.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border }, { opacity: pressed ? 0.62 : 1 }]}
     >
       <Icon name={row.icon} size={22} />
-      <Text numberOfLines={1} style={[s.body, { flex: 1, color: c.text, fontSize: 15 }]}>{row.label}</Text>
+      <Text numberOfLines={1} style={[s.body, { flex: 1, color: c.text, fontSize: 15 }]}>{t(row.label)}</Text>
       <Icon name="chevron-forward" size={18} color={c.muted} />
     </Pressable>);
   }
 
-  const showUpdates = !query || "app updates eas update check for updates version build channel restart download".includes(query);
+  const showUpdates = !query || t("App updates").toLowerCase().includes(query) || "app updates eas update check for updates version build channel restart download".includes(query);
   const hasResults = showUpdates || showSignIn || visibleAccountRows.length > 0 || visibleGroups.length > 0 || showLogOut;
 
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
-    <ScreenHeader title="Settings and Activity" />
+    <ScreenHeader title={t("Settings and Activity")} />
     <ScrollView showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <View style={[styles.search, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Icon name="search-outline" size={19} color={c.muted} />
-        <TextInput accessibilityLabel="Search settings" value={search} onChangeText={setSearch} placeholder="Search" placeholderTextColor={c.muted} returnKeyType="search" style={[styles.searchInput, { color: c.text }]} />
-        {!!search && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch("")} hitSlop={8}><Icon name="close-circle" size={18} color={c.muted} /></Pressable>}
+        <TextInput accessibilityLabel="Search settings" value={search} onChangeText={setSearch} placeholder={t("Search")} placeholderTextColor={c.muted} returnKeyType="search" style={[styles.searchInput, { color: c.text }]} />
+        {!!search && <Pressable accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => setSearch("")} hitSlop={8}><Icon name="close-circle" size={18} color={c.muted} /></Pressable>}
       </View>
 
       {showAccountSection && <View style={styles.section}>
-        <Text accessibilityRole="header" style={[styles.groupTitle, { color: c.muted }]}>Your Account</Text>
-        {!!viewer && <Text style={[s.small, { paddingBottom: 4 }]}>Signed in to AniList as <Text style={{ color: c.text, fontWeight: "800" }}>{viewer.name}</Text></Text>}
+        <Text accessibilityRole="header" style={[styles.groupTitle, { color: c.muted }]}>{t("Your Account")}</Text>
+        {!!viewer && <Text style={[s.small, { paddingBottom: 4 }]}>{t("Signed in to AniList as")} <Text style={{ color: c.text, fontWeight: "800" }}>{viewer.name}</Text></Text>}
         {showSignIn && <Pressable accessibilityRole="button" onPress={() => { setError(""); void signInWithAniList().then((ok) => { if (ok) setSignedIn(true); }).catch((cause: unknown) => { setError(cause instanceof Error && cause.message ? cause.message : "Could not sign in with AniList."); }); }} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.62 : 1 }]}>
           <Icon name="person-outline" size={22} color={c.accent} />
-          <Text style={[s.body, { color: c.accent, flex: 1, fontSize: 15, fontWeight: "700" }]}>Sign in with AniList</Text>
+          <Text style={[s.body, { color: c.accent, flex: 1, fontSize: 15, fontWeight: "700" }]}>{t("Sign in with AniList")}</Text>
         </Pressable>}
         {!!visibleAccountRows.length && <View>{renderRows(visibleAccountRows)}</View>}
       </View>}
 
       {visibleGroups.map((group) => <View key={group.title} style={[styles.section, styles.separated, { borderTopColor: c.secondarySurface }]}>
-        <Text accessibilityRole="header" style={[styles.groupTitle, { color: c.muted }]}>{group.title}</Text>
+        <Text accessibilityRole="header" style={[styles.groupTitle, { color: c.muted }]}>{t(group.title)}</Text>
         <View>{renderRows(group.rows)}</View>
       </View>)}
 
@@ -147,11 +150,11 @@ export default function Settings() {
         style={({ pressed }) => [styles.row, styles.logout, { borderTopColor: c.secondarySurface, opacity: signingOut ? 0.5 : pressed ? 0.62 : 1 }]}
       >
         <Icon name="log-out-outline" size={22} color={c.error} />
-        <Text style={[s.body, { color: c.error, flex: 1, fontSize: 15 }]}>{signingOut ? "Logging out…" : "Log out"}</Text>
+        <Text style={[s.body, { color: c.error, flex: 1, fontSize: 15 }]}>{signingOut ? t("Logging out…") : t("Log out")}</Text>
       </Pressable>}
       {/* Besto Friendo keeps no account to delete: AniList holds the list and posts, the phone holds the rest. */}
-      {signedIn && !query && <Text style={[s.small, { paddingTop: 12 }]}>To delete your list, posts or account, use AniList&apos;s settings. Logging out clears the list, feeds and profiles cached on this phone.</Text>}
-      {!hasResults && <Text style={[s.body, { textAlign: "center", paddingVertical: 26 }]}>No settings found for “{search.trim()}”.</Text>}
+      {signedIn && !query && <Text style={[s.small, { paddingTop: 12 }]}>{t("To delete your list, posts or account, use AniList's settings. Logging out clears the list, feeds and profiles cached on this phone.")}</Text>}
+      {!hasResults && <Text style={[s.body, { textAlign: "center", paddingVertical: 26 }]}>{t("No settings found for “{query}”.").replace("{query}", () => search.trim())}</Text>}
       {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error, textAlign: "center" }]}>{error}</Text>}
     </ScrollView>
   <LegalViewer page={legalPage} onClose={() => setLegalPage(null)} />

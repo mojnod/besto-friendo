@@ -1,3 +1,4 @@
+import { notificationStrings } from "./languages";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { gql } from "./anilist/client";
@@ -26,11 +27,12 @@ export const readAiringAlertPreferences = (userId: string | null) => readLocal(P
 export const saveAiringAlertPreferences = (userId: string | null, prefs: AiringAlertPreferences) => writeLocal(PREFS, userId, prefs);
 
 let channelReady: Promise<void> | null = null;
-function ensureChannel() {
+async function ensureChannel() {
   if (Platform.OS !== "android") return Promise.resolve();
+  const t = await notificationStrings();
   channelReady ??= Notifications.setNotificationChannelAsync(AIRING_CHANNEL, {
-    name: "New episodes",
-    description: "When an episode of a show you follow airs",
+    name: t("New episodes"),
+    description: t("When an episode of a show you follow airs"),
     importance: Notifications.AndroidImportance.DEFAULT,
   }).then(() => undefined).catch(() => { channelReady = null; });
   return channelReady;
@@ -124,6 +126,7 @@ async function rebuildAlerts(mediaIds: number[], prefs: AiringAlertPreferences):
   const enabled = prefs.enabled && mediaIds.length > 0 && await notificationsAllowed();
   // Leave existing alarms in place if fetching the replacement schedule fails.
   const episodes = enabled ? (await upcomingEpisodes(mediaIds, Math.floor(Date.now() / 1000) - prefs.minutesAfter * 60)).slice(0, MAX_SCHEDULED) : [];
+  const t = await notificationStrings();
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   const obsolete = new Set(scheduled.filter((item) => item.content.data?.kind === ALERT_KIND));
   if (enabled) await ensureChannel();
@@ -132,7 +135,8 @@ async function rebuildAlerts(mediaIds: number[], prefs: AiringAlertPreferences):
   for (const row of episodes) {
     const at = (row.airingAt + prefs.minutesAfter * 60) * 1000;
     if (at <= Date.now()) continue;
-    const existing = scheduled.find(({ content: { data } }) => data?.kind === ALERT_KIND
+    const body = t("Episode {n} is out now.").replace("{n}", String(row.episode));
+    const existing = scheduled.find(({ content: { data, body: previous } }) => previous === body && data?.kind === ALERT_KIND
       && data.mediaId === row.media.id && data.episode === row.episode && data.at === at);
     if (existing) {
       obsolete.delete(existing);
@@ -143,7 +147,7 @@ async function rebuildAlerts(mediaIds: number[], prefs: AiringAlertPreferences):
     await Notifications.scheduleNotificationAsync({
       content: {
         title: `${title}`,
-        body: `Episode ${row.episode} is out now.`,
+        body,
         data: { kind: ALERT_KIND, at, url: `besto://anime/${row.media.id}`, mediaId: row.media.id, episode: row.episode },
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at), channelId: AIRING_CHANNEL },

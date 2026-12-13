@@ -15,3 +15,7 @@ The following assets and directories are **All Rights Reserved** and may not be 
 If you fork or redistribute Besto Friendo under the GPL v3.0:
 1. You **must** remove or replace all instances of the Besto Friendo branding, logos, app icons, and Besto Type character artwork (`assets/brand/`, `assets/app-icons/`, `assets/besto-type/`, and `website/img/`).
 2. You must apply your own distinct name, icon, and brand identity so users do not confuse your distribution with official Besto Friendo releases or proprietary character designs.
+
+## Third-party attribution
+
+The unmodified Google Translate badges in `assets/translation/` are Google marks, outside the project license. Keep them with ML Kit results in accordance with [Google’s attribution requirements](https://docs.cloud.google.com/translate/attribution).

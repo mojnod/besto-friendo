@@ -1,3 +1,4 @@
+import { useStrings } from "../../data/languages";
 import { Tabs } from "expo-router/js-tabs";
 import { Keyboard, StyleSheet, View } from "react-native";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
@@ -23,6 +24,7 @@ export default function TabLayout() {
   return <ScrollChromeProvider navigationHeight={MAIN_TAB_BAR_HEIGHT + bottom}><ChromeBlurProvider><TabLayoutInner /></ChromeBlurProvider></ScrollChromeProvider>;
 }
 function TabLayoutInner() {
+  const t = useStrings();
   const { c } = useUI();
   const insets = useSafeAreaInsets();
   // The tab screens are built in the background once the app has settled, so tapping Socials, Library,
@@ -74,11 +76,11 @@ function TabLayoutInner() {
           key={tab.name}
           name={tab.name}
           options={{
-            title: tab.title,
+            title: t(tab.title),
             header: () => <Header variant={tab.name === "community" ? "community" : tab.name === "index" ? "home" : "default"} />,
             headerShown: tab.name !== "lookup" && tab.name !== "library" && tab.name !== "profile",
             headerTransparent: true,
-            tabBarAccessibilityLabel: tab.title,
+            tabBarAccessibilityLabel: t(tab.title),
             tabBarIcon: ({ focused }) => (
               <View style={{ opacity: focused ? 1 : 0.82 }}><Icon name={focused ? tab.active : tab.icon} color={focused ? c.navigationSelected ?? c.accent : c.navigationIcon ?? c.text} size={24} /></View>
             ),

@@ -1,18 +1,34 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { ScheduleEntry } from "../data/airing-schedule";
+import type { Anime } from "../data/anime";
 
 /**
  * What the Up Next home screen widget shows: the next episodes of shows on your list, saved whenever the app loads the
- * schedule. The widget runs without the app open, so it reads this saved copy and never asks AniList itself.
+ * library. The widget runs without the app open, so it reads this saved copy and never asks AniList itself.
  */
 export type UpNextItem = { id: number; title: string; cover: string | null; episode: number | null; at: string; watching: boolean };
-export type UpNextSnapshot = { savedAt: number; signedIn: boolean; items: UpNextItem[] };
+export type UpNextSnapshot = { savedAt: number; signedIn: boolean; unavailable?: boolean; items: UpNextItem[] };
 
 export const UP_NEXT_KEY = "besto:widget:up-next:v1";
 const KEEP = 12;
 
+type UpNextItemInput = Omit<UpNextItem, "watching" | "cover"> & { cover?: string };
+
+/** The signed-in library already includes nextAiringEpisode, even with the calendar hidden. */
+export function librarySnapshot(library: readonly Anime[] | null, signedIn: boolean, now = Date.now()): UpNextSnapshot {
+  const followed = new Map<number, "plan" | "watching">();
+  const entries: UpNextItemInput[] = [];
+  if (signedIn) for (const show of library ?? []) {
+    if (show.kind === "manga" || !show.nextEpisode || (show.status !== "planned" && show.status !== "watching")) continue;
+    const at = show.nextEpisode.airingAt * 1000;
+    if (!Number.isFinite(at) || at <= now || at > now + 7 * 86_400_000) continue;
+    followed.set(show.id, show.status === "planned" ? "plan" : "watching");
+    entries.push({ id: show.id, title: show.title, cover: show.cover, at: new Date(at).toISOString(), episode: show.nextEpisode.episode });
+  }
+  return { savedAt: now, signedIn, unavailable: signedIn && !library, items: upNextItems(entries, followed, now) };
+}
+
 /** Shows you are watching come first; then planned ones; each in airing order. */
-export function upNextItems(entries: readonly ScheduleEntry[], followed: ReadonlyMap<number, "plan" | "watching">, now = Date.now()): UpNextItem[] {
+export function upNextItems(entries: readonly UpNextItemInput[], followed: ReadonlyMap<number, "plan" | "watching">, now = Date.now()): UpNextItem[] {
   const seen = new Set<number>();
   return entries
     .filter((entry) => followed.has(entry.id) && Date.parse(entry.at) > now)

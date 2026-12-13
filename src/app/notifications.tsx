@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { openNotification } from "../design/open-notification";
@@ -5,7 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { Icon, useUI } from "../design/ui";
 import { useBackToHome } from "../design/back-home";
 import { currentUserId, signInWithAniList } from "../data/auth";
-import { fetchNotifications, type AppNotification } from "../data/anilist/notifications";
+import { notificationText, fetchNotifications, type AppNotification } from "../data/anilist/notifications";
 import { respondToFollowRequest } from "../data/anilist/activity";
 import { setUnreadNotificationCount } from "../data/notification-badge";
 import { isBlocked, useBlockedUsers } from "../data/blocks";
@@ -21,6 +22,7 @@ import { FadeInOnce } from "../design/motion";
 
 /** AniList notifications. Opening this screen marks them read on AniList. */
 export default function NotificationsScreen() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const goHome = useBackToHome();
@@ -80,11 +82,11 @@ export default function NotificationsScreen() {
   const shown = items.filter((item) => !item.user || !isBlocked(item.user.id));
 
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
-    <ScreenHeader title="Notifications" backLabel="Go to Home" onBack={goHome} />
+    <ScreenHeader title={t("Notifications")} backLabel="Go to Home" onBack={goHome} />
     {!viewerId
       ? <View style={{ padding: 20, gap: 12 }}>
-        <Text style={s.body}>Sign in with AniList to see likes, replies, new followers and episode alerts.</Text>
-        <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()}><Text style={s.link}>Sign In with AniList</Text></Pressable>
+        <Text style={s.body}>{t("Sign in with AniList to see likes, replies, new followers and episode alerts.")}</Text>
+        <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()}><Text style={s.link}>{t("Sign In with AniList")}</Text></Pressable>
       </View>
       : <FlatList removeClippedSubviews={false}
         data={shown}
@@ -94,7 +96,7 @@ export default function NotificationsScreen() {
         onEndReached={() => { if (hasMore && !loading && !error && items.length) void load(page + 1); }}
         onEndReachedThreshold={0.5}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 + insets.bottom }}
-        renderItem={({ item }) => <FadeInOnce id={`notification:${item.id}`}><Pressable accessibilityRole="button" accessibilityLabel={`${item.user?.name ?? ""} ${item.text}`.trim()} disabled={!item.route} onPress={() => openNotification(item.route, item.user)}
+        renderItem={({ item }) => <FadeInOnce id={`notification:${item.id}`}><Pressable accessibilityRole="button" accessibilityLabel={`${item.user?.name ?? ""} ${notificationText(item, t)}`.trim()} disabled={!item.route} onPress={() => openNotification(item.route, item.user)}
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
           {item.user
             ? <Pressable accessibilityRole="link" accessibilityLabel={`Open ${item.user.name}'s profile`} onPress={() => openProfile(item.user!)}><UserAvatar userId={item.user.id} url={item.user.avatar} name={item.user.name} size={40} /></Pressable>
@@ -103,22 +105,22 @@ export default function NotificationsScreen() {
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={[s.small, { color: c.text, fontSize: 14, lineHeight: 19 }]}>
               {item.user && <Text style={{ fontWeight: "800" }}>{item.user.name} </Text>}
-              {item.text}
-              <Text style={{ color: c.muted }}> · {timeAgo(item.createdAt, now)}</Text>
+              {notificationText(item, t)}
+              <Text style={{ color: c.muted }}> · {timeAgo(item.createdAt, now, t)}</Text>
             </Text>
             {item.request && <View style={{ flexDirection: "row", gap: 8 }}>
               {answering === item.id ? <InlineSpinner color={c.accent} /> : <>
-                <Pressable accessibilityRole="button" onPress={() => void answer(item, true)} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent) }}><Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 13 }}>Accept</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => void answer(item, false)} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: "center", borderWidth: 1, borderColor: c.border }}><Text style={[s.small, { color: c.text, fontWeight: "700" }]}>Decline</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void answer(item, true)} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent) }}><Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 13 }}>{t("Accept")}</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void answer(item, false)} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: "center", borderWidth: 1, borderColor: c.border }}><Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{t("Decline")}</Text></Pressable>
               </>}
             </View>}
           </View>
           {item.user && item.media && <CoverImage uri={item.media.cover} width={34} style={{ width: 30, height: 43, borderRadius: 4, backgroundColor: c.surface }} />}
         </Pressable></FadeInOnce>}
-        ListEmptyComponent={loading ? <LoadingSpinner label="Loading notifications" /> : error ? null : <Text style={[s.body, { paddingVertical: 24 }]}>No notifications yet.</Text>}
+        ListEmptyComponent={loading ? <LoadingSpinner label={t("Loading notifications")} /> : error ? null : <Text style={[s.body, { paddingVertical: 24 }]}>{t("No notifications yet.")}</Text>}
         ListFooterComponent={<>
           {loading && items.length > 0 && <View style={{ padding: 16, alignItems: "center" }}><InlineSpinner color={c.accent} /></View>}
-          {!!error && <Pressable accessibilityRole="button" onPress={() => void load(items.length ? page + 1 : 1)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+          {!!error && <Pressable accessibilityRole="button" onPress={() => void load(items.length ? page + 1 : 1)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={s.small}>{error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>}
         </>}
       />}
   </SafeAreaView>;

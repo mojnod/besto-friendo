@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { PullToRefresh } from "../components/pull-to-refresh";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
@@ -42,6 +43,7 @@ const SEARCH_LABELS: Record<SearchTab, string> = {
 const remoteTab = (tab: SearchTab) => tab === "Anime" || tab === "Manga" || tab === "Users" || tab === "Studios";
 
 export default function Search() {
+  const t = useStrings();
   const { c, s } = useUI();
   const { catalog, catalogLoading, catalogError } = useCatalogData();
   const insets = useSafeAreaInsets();
@@ -273,8 +275,8 @@ export default function Search() {
   }
   const recentSearches = !term && recent.length > 0 && <View style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Recent</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Clear recent searches" onPress={() => { void clearRecentSearches().then(setRecent); }} hitSlop={8} style={{ minHeight: 32, justifyContent: "center" }}><Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>Clear</Text></Pressable>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Recent")}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Clear recent searches" onPress={() => { void clearRecentSearches().then(setRecent); }} hitSlop={8} style={{ minHeight: 32, justifyContent: "center" }}><Text style={[s.small, { color: c.muted, fontWeight: "700" }]}>{t("Clear")}</Text></Pressable>
     </View>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {recent.map((item) => <View key={item} style={{ flexDirection: "row", alignItems: "center", borderRadius: 18, backgroundColor: c.surface, maxWidth: "100%" }}>
@@ -332,15 +334,15 @@ export default function Search() {
     {currentScope !== "Studios" && <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${currentScope === "Manga" ? "manga" : "anime"} with all filters`}
       onPress={() => router.push({ pathname: "/browse" as never, params: { kind: currentScope === "Manga" ? "manga" : "anime", ...(currentScope !== "Manga" && genre ? { genre } : {}) } } as never)}
       style={({ pressed }) => ({ minHeight: 36, borderRadius: 18, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
-      <Icon name="options-outline" size={15} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>All filters</Text>
+      <Icon name="options-outline" size={15} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{t("All filters")}</Text>
     </Pressable>}
-    {currentScope !== "Manga" && <FilterMenu label="Format" values={SEARCH_FORMATS} value={format} onChange={setFormat} />}
-    {currentScope !== "Manga" && <FilterMenu label="Genre" values={["All genres", ...genres]} value={genre || "All genres"} onChange={(value) => setGenre(value === "All genres" ? "" : value)} />}
+    {currentScope !== "Manga" && <FilterMenu label={t("Format")} values={SEARCH_FORMATS} value={format} onChange={setFormat} />}
+    {currentScope !== "Manga" && <FilterMenu label={t("Genre")} values={["All genres", ...genres]} value={genre || "All genres"} onChange={(value) => setGenre(value === "All genres" ? "" : value)} />}
     {currentScope !== "Manga" && <Text numberOfLines={1} style={[s.small, { marginLeft: 2 }]}>{currentScope === "Studios" && selectedStudio ? `${studioTitles.length} titles` : `${currentScope === "Studios" ? studios.length : titleResults.length} ${currentScope === "Studios" && !selectedStudio ? "studios" : "titles"}`}</Text>}
   </ScrollView>;
 
   const posterWidth = Math.floor((Math.min(windowWidth, 620) - 40 - 24) / 4);
-  const searchLabel = libraryMode ? "Search shows" : SEARCH_LABELS[scope];
+  const searchLabel = t(libraryMode ? "Search shows" : SEARCH_LABELS[scope]);
   const renderSearchPage = (page: SearchTab, swipe: GestureType | undefined, active: boolean) => {
     const rows: SearchRow[] = [];
     const add = (key: string, render: () => ReactNode, gap = 18) => rows.push({ key, render, gap });
@@ -354,7 +356,7 @@ export default function Search() {
       }
     };
     const forYou = (loadingLabel: string) => {
-      add("recommendations:title", () => <Text style={s.sectionTitle}>For You</Text>);
+      add("recommendations:title", () => <Text style={s.sectionTitle}>{t("For You")}</Text>);
       if (recommendationsForView.length) posters("recommendations", recommendationsForView, "", undefined, openRecommendation);
       else if (recommendationsLoading) loadingPosters("recommendations:loading", loadingLabel);
       else message("recommendations:empty", "Your recommendations will appear here.");
@@ -370,7 +372,7 @@ export default function Search() {
         else if (!visibleSocialError) posters("manga", visibleTitleResults, "No manga match your search.", remember);
       } else {
         forYou("Finding manga you may like");
-        add("manga:popular:title", () => <Text accessibilityRole="header" style={s.sectionTitle}>Popular Manga</Text>);
+        add("manga:popular:title", () => <Text accessibilityRole="header" style={s.sectionTitle}>{t("Popular Manga")}</Text>);
         if (!popularManga) loadingPosters("manga:popular:loading", "Loading popular manga");
         else posters("manga:popular", popularManga.filter((manga) => !recommendationsForView.some((pick) => pick.id === manga.id)), "Popular manga could not be loaded. Pull to refresh.");
       }
@@ -381,7 +383,7 @@ export default function Search() {
         else posters("titles", visibleTitleResults, visibleSocialLoading ? "Searching AniList…" : "No titles match your search.", remember);
       } else {
         forYou("Finding shows you may like");
-        add("popular:title", () => <Text style={s.sectionTitle}>Popular Shows</Text>);
+        add("popular:title", () => <Text style={s.sectionTitle}>{t("Popular Shows")}</Text>);
         if (searchCatalogLoading && !visiblePopularTitles.length) loadingPosters("popular:loading", "Loading popular shows");
         else posters("popular", visiblePopularTitles, "No popular shows match this genre.");
       }
@@ -394,7 +396,7 @@ export default function Search() {
       if (!term) {
         message("people:prompt", "Search AniList members by username.");
         add("similar:title", () => <View style={{ gap: 4 }}>
-          <Text accessibilityRole="header" style={s.sectionTitle}>People Like You</Text>
+          <Text accessibilityRole="header" style={s.sectionTitle}>{t("People Like You")}</Text>
           <Text style={[s.small, { fontSize: 12 }]}>Fans of titles you rated highly, and people your follows follow, matched with your taste on this phone.</Text>
         </View>, 10);
         if (similar.signedIn === false) message("similar:signed-out", "Sign in with AniList to find people like you.");
@@ -474,7 +476,7 @@ export default function Search() {
           <View style={[s.row, { flex: 1, minHeight: 46, backgroundColor: c.surface, borderRadius: 24, paddingLeft: 14, paddingRight: 2 }]}>
             <Icon name="search-outline" color={c.muted} size={20} />
             <TextInput ref={input} accessibilityLabel={searchLabel} placeholder={`${searchLabel}…`} autoCapitalize={scope === "Users" ? "none" : undefined} autoCorrect={scope === "Users" ? false : undefined} placeholderTextColor={c.muted} value={query} onChangeText={(value) => { setQuery(value); setSelectedStudio(""); }} onSubmitEditing={remember} returnKeyType="search" hitSlop={{ top: 1, bottom: 1 }} style={{ flex: 1, minHeight: 44, color: c.text, fontSize: 16 }} />
-            {!!query && <IconButton name="close-outline" label="Clear search" onPress={() => { setQuery(""); setSelectedStudio(""); }} />}
+            {!!query && <IconButton name="close-outline" label={t("Clear search")} onPress={() => { setQuery(""); setSelectedStudio(""); }} />}
           </View>
         </View>
       </SearchHeader>
@@ -548,6 +550,7 @@ function RetainedSearchPage({ active, children }: { active: boolean; children?: 
  * open the action menu, and Log was one more tap from there); a hold opens the action menu.
  */
 function AnimePosterGrid({ anime, width, emptyMessage, showTitles = false, onOpen, onSelect, libraryMode = false }: { anime: Anime[]; width: number; emptyMessage?: string; showTitles?: boolean; onOpen?: () => void; onSelect?: (anime: Anime) => void; libraryMode?: boolean }) {
+  const t = useStrings();
   const { c } = useUI();
   const openQuickAction = usePosterQuickAction();
   const longPressTriggered = useRef(false);
@@ -579,7 +582,7 @@ function AnimePosterGrid({ anime, width, emptyMessage, showTitles = false, onOpe
       {item.cover ? <CoverImage uri={item.cover} width={90} transition={120} style={{ width: "100%", height: "100%" }} /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: c.surface }}><Text style={{ color: c.text, fontSize: 28, fontWeight: "800" }}>{item.motif}</Text></View>}
       <MyTitleOverlay animeId={item.id} />
       </View>
-      {item.unreleased && <Text style={{ color: c.accent, fontSize: 11, fontWeight: "700" }}>Upcoming</Text>}
+      {item.unreleased && <Text style={{ color: c.accent, fontSize: 11, fontWeight: "700" }}>{t("Upcoming")}</Text>}
       {showTitles && <Text numberOfLines={2} style={{ color: c.text, fontSize: 11, lineHeight: 14, fontWeight: "600", minHeight: 28 }}>{item.title}</Text>}
     </Pressable>)}
   </View>;

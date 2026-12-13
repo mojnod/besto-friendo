@@ -1,3 +1,5 @@
+import { useStrings } from "../data/languages";
+import { Translatable } from "./translation";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
 import { router } from "expo-router";
@@ -650,9 +652,10 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
 function Spoiler({ parts, label, style, maxWidth, visible = true }: { parts: AniListPart[]; label?: string; style?: StyleProp<TextStyle>; maxWidth?: number; visible?: boolean }) {
   const { c, s } = useUI();
   const [open, setOpen] = useState(false);
+  const t = useStrings();
   if (label) {
     return <View style={{ marginVertical: 3, gap: 6 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${open ? "Hide" : "Show"} ${label}`} accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${t(open ? "Hide" : "Show")} ${label}`} accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}
         style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
         <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{open ? "▾" : "▸"} {label}</Text>
       </Pressable>
@@ -662,8 +665,8 @@ function Spoiler({ parts, label, style, maxWidth, visible = true }: { parts: Ani
     </View>;
   }
   if (open) return <AniListParts parts={parts} style={style} maxWidth={maxWidth} visible={visible} />;
-  return <Pressable accessibilityRole="button" accessibilityLabel="Show spoiler" onPress={() => setOpen(true)} style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1, marginVertical: 2 })}>
-    <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>Spoiler, tap to show</Text>
+  return <Pressable accessibilityRole="button" accessibilityLabel={t("Show spoiler")} onPress={() => setOpen(true)} style={({ pressed }) => ({ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1, marginVertical: 2 })}>
+    <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{t("Spoiler, tap to show")}</Text>
   </Pressable>;
 }
 
@@ -746,7 +749,17 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true }
 }
 
 /** Shows AniList markup: text with links, pictures and GIFs, and tap-to-show spoilers. */
-export const AniListText = memo(function AniListText({ source, style, visible = true }: { source: string; style?: StyleProp<TextStyle>; visible?: boolean }) {
+type ContentProps = { source: string; style?: StyleProp<TextStyle>; visible?: boolean };
+export const AniListText = memo(function AniListText({ source, style, visible = true, mode, names, postId }: ContentProps & {
+  mode?: "post" | "preview"; names?: string[]; postId?: string;
+}) {
+  if (mode === "preview") return <RenderedText source={source} style={style} visible={visible} />;
+  return <Translatable source={source} mode={mode} names={names} postId={postId} visible={visible}>
+    {text => <RenderedText source={text} style={style} visible={visible} />}
+  </Translatable>;
+});
+
+const RenderedText = memo(function RenderedText({ source, style, visible = true }: ContentProps) {
   const parts = useMemo(() => parseAniListText(source), [source]);
   const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
   return <View

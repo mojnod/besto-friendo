@@ -1,24 +1,21 @@
 """
-Builds the website's archetype pages: /archetypes/ (all twelve) and /archetypes/<id> (one each), plus a 1200x630
-share picture per archetype. Names, families, colours and copy come from the app's own taxonomy
+Builds the website's archetype pages: /archetypes/ (all twelve) and /archetypes/<id> (one each). Names, families, colours and copy come from the app's own taxonomy
 (src/data/besto-type/taxonomy.ts), so the site never says something the app does not. The anime picks and the longer
 description are written here.
 
-Run from the repo root after changing an archetype or its art:  python scripts/archetype-pages.py
+Run from the repo root after changing an archetype:  python scripts/archetype-pages.py
 """
 import html
 import json
 import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
-
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "website"
 TAXONOMY = (ROOT / "src/data/besto-type/taxonomy.ts").read_text(encoding="utf-8")
 STYLES_VERSION = re.search(r'styles\.css\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
 SCRIPT_VERSION = re.search(r'site\.js\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
-LASTMOD = "2026-12-09"
+LASTMOD = "2026-12-13"
 
 
 def parse(kind):
@@ -165,56 +162,8 @@ def render_cta(show_index_link=True):
       </section>"""
 
 
-def art_tag(a, cls, size):
-    w, h = size
-    return f'<img class="{cls}" src="/img/archetypes/large/{a["id"]}.webp" alt="{e(a["name"])}, the Besto Type character" width="{w}" height="{h}" decoding="async">'
-
-
 def build():
     (SITE / "archetypes").mkdir(exist_ok=True)
-    (SITE / "img/archetypes/large").mkdir(parents=True, exist_ok=True)
-    (SITE / "img/archetypes/share").mkdir(parents=True, exist_ok=True)
-    big = ImageFont.truetype(str(SITE / "fonts/bricolage-800.woff"), 76)
-    mid = ImageFont.truetype(str(SITE / "fonts/bricolage-800.woff"), 34)
-    small = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 30)
-
-    sizes = {}
-    for a in ARCHETYPES:
-        art = Image.open(ROOT / f"assets/besto-type/{a['id']}-half.webp").convert("RGBA")
-        art.save(SITE / f"img/archetypes/large/{a['id']}.webp", "WEBP", quality=86, method=6)
-        sizes[a["id"]] = art.size
-
-        # Share picture: the character on a soft glow in the family colour, the name on the left.
-        fam = FAMILIES[a["family"]]
-        col = tuple(int(fam["color"][i:i + 2], 16) for i in (1, 3, 5))
-        card = Image.new("RGB", (1200, 630), (11, 11, 13))
-        glow = Image.new("RGB", (1200, 630), col)
-        mask = Image.new("L", (1200, 630), 0)
-        ImageDraw.Draw(mask).ellipse((640, 120, 1260, 820), fill=120)
-        card.paste(glow, (0, 0), mask.filter(ImageFilter.GaussianBlur(120)))
-        fig = art.copy()
-        fig.thumbnail((560, 600), Image.LANCZOS)
-        card.paste(fig, (1200 - fig.width - 60, 630 - fig.height), fig)
-        d = ImageDraw.Draw(card)
-        d.text((70, 150), fam["name"].upper(), font=mid, fill=fam["color"])
-        y = 200
-        for line in ([a["name"]] if d.textlength(a["name"], font=big) < 600 else a["name"].split(" ", 1)):
-            d.text((66, y), line, font=big, fill="#FFFFFF")
-            y += 88
-        words, line, lines = a["loves"].split(), "", []
-        for w_ in words:
-            if d.textlength(line + " " + w_, font=small) > 560 and line:
-                lines.append(line)
-                line = w_
-            else:
-                line = (line + " " + w_).strip()
-        lines.append(line)
-        for ln in lines[:3]:
-            d.text((70, y + 20), ln, font=small, fill="#C9CBD2")
-            y += 42
-        d.text((70, 560), "bestofriendo.com", font=small, fill="#8E919A")
-        card.save(SITE / f"img/archetypes/share/{a['id']}.jpg", quality=88, optimize=True)
-
     # One page per archetype.
     for a in ARCHETYPES:
         fam = FAMILIES[a["family"]]
@@ -224,7 +173,7 @@ def build():
         title = f"{a['name']} — Besto Type anime personality | Besto Friendo"
         description = f"{a['name']} is one of the twelve Besto Type anime personalities, in {fam['name']}. {a['blurb']} Loves: {a['loves'][0].lower() + a['loves'][1:]}"
         sib_html = "\n".join(
-            f'            <a class="arch-sibling" href="/archetypes/{s["id"]}"><img src="/img/archetypes/{s["id"]}.webp" alt="" width="160" height="240" decoding="async"><span>{e(s["name"])}</span></a>'
+            f'            <a class="arch-sibling" href="/archetypes/{s["id"]}"><span>{e(s["name"])}</span></a>'
             for s in siblings)
         picks_html = "\n".join(f"            <li>{e(p)}</li>" for p in picks)
         body = f"""    <div class="arch-hero fam-{a['family']}">
@@ -235,7 +184,6 @@ def build():
           <h1>{e(a['name'])}</h1>
           <p class="lede">{e(a['blurb'])}</p>
         </div>
-        {art_tag(a, 'arch-art', sizes[a['id']])}
       </div>
     </div>
 
@@ -266,10 +214,10 @@ def build():
         jsonld = {"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "@id": f"https://bestofriendo.com{path}", "url": f"https://bestofriendo.com{path}", "name": title,
              "description": description, "isPartOf": {"@id": "https://bestofriendo.com/#website"},
-             "primaryImageOfPage": f"https://bestofriendo.com/img/archetypes/share/{a['id']}.jpg"},
+             "primaryImageOfPage": "https://bestofriendo.com/img/share.jpg"},
             crumbs(("Home", "/"), ("Archetypes", "/archetypes/"), (a["name"], path))]}
         (SITE / f"archetypes/{a['id']}.html").write_text(
-            page(title=title, description=description, path=path, og_image=f"/img/archetypes/share/{a['id']}.jpg", body=body, jsonld=jsonld),
+            page(title=title, description=description, path=path, og_image="/img/share.jpg", body=body, jsonld=jsonld),
             encoding="utf-8", newline="\n")
 
     # The index of all twelve.
@@ -277,7 +225,6 @@ def build():
     for fid, fam in FAMILIES.items():
         cards = "\n".join(
             f'''          <a class="arch-card" href="/archetypes/{a["id"]}">
-            <img src="/img/archetypes/{a["id"]}.webp" alt="" width="160" height="240" decoding="async">
             <span class="arch-card-name">{e(a["name"])}</span>
             <span class="arch-card-blurb">{e(a["blurb"])}</span>
           </a>''' for a in ARCHETYPES if a["family"] == fid)
@@ -310,8 +257,8 @@ def build():
         encoding="utf-8", newline="\n")
 
     # Sitemap: the two hand-written pages plus everything generated here.
-    urls = [("/", ["/img/hero-friends.webp", "/img/screens/besto-type.webp"]), ("/archetypes/", [])]
-    urls += [(f"/archetypes/{a['id']}", [f"/img/archetypes/large/{a['id']}.webp"]) for a in ARCHETYPES]
+    urls = [("/", ["/img/screens/today.jpg", "/img/screens/type-scores.jpg", "/img/screens/compatibility.webp"]), ("/archetypes/", [])]
+    urls += [(f"/archetypes/{a['id']}", []) for a in ARCHETYPES]
     urls += [("/privacy", [])]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">']

@@ -53,22 +53,22 @@ const USER = `id name avatar { large medium }`;
 const FIRST_REPLY = `replies { id text createdAt user { id } }`;
 const TEXT_ACTIVITY_FIELDS = `id type text createdAt likeCount replyCount isLiked siteUrl user { ${USER} } ${FIRST_REPLY}`;
 const LIST_ACTIVITY_FIELDS = `id type status progress createdAt likeCount replyCount isLiked siteUrl user { ${USER} } media { ${MEDIA_CARD} } ${FIRST_REPLY}`;
-const MESSAGE_ACTIVITY_FIELDS = `id type message isPrivate createdAt likeCount replyCount isLiked siteUrl messenger { ${USER} } recipient { ${USER} }`;
+export const MESSAGE_ACTIVITY_FIELDS = `id type message isPrivate createdAt likeCount replyCount isLiked siteUrl messenger { ${USER} } recipient { ${USER} }`;
 const ACTIVITY = `
   ... on TextActivity { ${TEXT_ACTIVITY_FIELDS} }
   ... on ListActivity { ${LIST_ACTIVITY_FIELDS} }
   ... on MessageActivity { ${MESSAGE_ACTIVITY_FIELDS} }
 `;
-const REPLY = `id activityId text createdAt likeCount isLiked user { ${USER} }`;
+export const REPLY = `id activityId text createdAt likeCount isLiked user { ${USER} }`;
 
 type UserRow = { id: number; name: string; avatar?: { large?: string | null; medium?: string | null } | null } | null;
-type ActivityRow = {
+export type ActivityRow = {
   id: number; type: string; createdAt: number; likeCount: number; replyCount: number; isLiked?: boolean | null; siteUrl?: string | null;
   text?: string | null; status?: string | null; progress?: string | null; media?: MediaRow | null; user?: UserRow;
   message?: string | null; isPrivate?: boolean | null; messenger?: UserRow; recipient?: UserRow;
   replies?: ({ id: number; text?: string | null; createdAt: number; user?: { id: number } | null } | null)[] | null;
 } | null;
-type ReplyRow = { id: number; activityId: number; text?: string | null; createdAt: number; likeCount: number; isLiked?: boolean | null; user?: UserRow } | null;
+export type ReplyRow = { id: number; activityId: number; text?: string | null; createdAt: number; likeCount: number; isLiked?: boolean | null; user?: UserRow } | null;
 
 export const mapUser = (row: UserRow): FeedUser => ({
   id: String(row?.id ?? ""),
@@ -104,16 +104,16 @@ export function mapReply(row: ReplyRow): FeedReply | null {
 }
 
 /** "Watched episode 3 - 4 of", "Completed", "Plans to read": the words before the title in a list post. */
-export function listAction(post: ListPost): string {
+export function listAction(post: ListPost, t: (key: string) => string = key => key): string {
   const status = post.status.trim();
   const words = status ? status[0].toUpperCase() + status.slice(1) : "Updated";
   const progress = displayProgress(post);
-  return progress ? `${words} ${progress} of` : words;
+  return progress ? t(`${words} {n} of`).replace("{n}", progress) : t(words);
 }
 
 /** Plain text for previews and notifications. */
-export function postSummary(post: FeedPost): string {
-  if (post.kind === "list") return `${listAction(post)} ${post.media.title}`;
+export function postSummary(post: FeedPost, t?: (key: string) => string): string {
+  if (post.kind === "list") return `${listAction(post, t)} ${post.media.title}`;
   if (post.kind === "thread") return post.title;
   return post.text;
 }
@@ -263,7 +263,8 @@ export async function sendMessage(recipientId: string, text: string, isPrivate: 
 }
 
 export async function deletePost(id: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteActivity(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
+  const result = await mutate<{ DeleteActivity: { deleted: boolean } | null }>(`mutation ($id: Int) { DeleteActivity(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
+  if (!result.DeleteActivity?.deleted) throw new Error("AniList did not confirm deletion.");
 }
 
 export async function saveReply(activityId: string, text: string, id?: string): Promise<FeedReply> {
@@ -278,7 +279,8 @@ export async function saveReply(activityId: string, text: string, id?: string): 
 }
 
 export async function deleteReply(id: string): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteActivityReply(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
+  const result = await mutate<{ DeleteActivityReply: { deleted: boolean } | null }>(`mutation ($id: Int) { DeleteActivityReply(id: $id) { deleted } }`, { id: Number(id) }, { invalidate: ["activity"] });
+  if (!result.DeleteActivityReply?.deleted) throw new Error("AniList did not confirm deletion.");
 }
 
 /** Likes or unlikes a post or reply; returns AniList's count and state after the change. */

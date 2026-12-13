@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useState } from "react";
 import { Animated, Easing, Platform, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,6 +17,7 @@ import { heavy } from "../design/fonts";
 
 /** Shown once, when the member's list first has enough in it for a Besto Type. */
 export default function BestoTypeReveal() {
+  const t = useStrings();
   const { c, s } = useUI();
   const reduced = useReducedMotion();
   const profile = useBestoProfile(currentUserId(), true);
@@ -33,26 +35,26 @@ export default function BestoTypeReveal() {
   }, [profile, artReady, reduced, reveal]);
   const close = () => { router.back(); void maybeAskForReview(); };
 
-  if (profile === undefined) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Working out your Besto Type" /></SafeAreaView>;
-  if (!profile || profile.overall.confidence === "none") return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20, gap: 12 }}><Text style={s.sectionTitle}>Almost there</Text><Text style={s.body}>Your Besto Type appears after {BESTO_TYPE_MIN_TITLES} anime or manga ratings.</Text><Button title="Close" onPress={close} /></SafeAreaView>;
+  if (profile === undefined) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label={t("Working out your type…")} /></SafeAreaView>;
+  if (!profile || profile.overall.confidence === "none") return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20, gap: 12 }}><Text style={s.sectionTitle}>{t("Almost there")}</Text><Text style={s.body}>{t("Rate {n} anime or manga on AniList. Your type appears automatically.").replace("{n}", String(BESTO_TYPE_MIN_TITLES))}</Text><Button title={t("Close")} onPress={close} /></SafeAreaView>;
   const type = profile.overall;
   const color = familyColor(type.primary);
   return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
     <BestoWash first={color} second={ARCHETYPE_TINT[type.secondary.id]} shape="tall" />
     <ScrollView contentContainerStyle={{ padding: 22, gap: 20, maxWidth: 620, width: "100%", alignSelf: "center" }}>
-      <Text style={[s.meta, { color, textAlign: "center", marginTop: 12 }]}>YOUR BESTO TYPE</Text>
+      <Text style={[s.meta, { color, textAlign: "center", marginTop: 12 }]}>{t("Your Besto Type").toUpperCase()}</Text>
       <Animated.View style={{ gap: 8, alignItems: "center", opacity: reveal, transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }}>
         <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.06) }} />
-        <Text accessibilityRole="header" style={[s.title, { fontSize: 34, lineHeight: 40, textAlign: "center" }, heavy()]}>{profile.name}</Text>
-        <Text style={[s.small, { color, fontWeight: "800" }]}>{FAMILY_BY_ID[type.primary.family].name}</Text>
-        <Text style={[s.body, { textAlign: "center" }]}>{type.primary.blurb}</Text>
+        <Text accessibilityRole="header" style={[s.title, { fontSize: 34, lineHeight: 40, textAlign: "center" }, heavy()]}>{t(profile.overall.primary.name)} × {t(profile.overall.secondary.short)}</Text>
+        <Text style={[s.small, { color, fontWeight: "800" }]}>{t(FAMILY_BY_ID[type.primary.family].name)}</Text>
+        <Text style={[s.body, { textAlign: "center" }]}>{t(type.primary.blurb)}</Text>
       </Animated.View>
       <TypeRadar axes={type.axes} color={color} size={260} />
       <ArchetypeBars type={type} limit={5} glass />
       <TraitChips traits={profile.traits} />
       <View style={{ gap: 10 }}>
-        <Button title="See the Full Breakdown" glass onPress={() => router.replace("/besto-type" as never)} />
-        <Button title="Close" secondary glass onPress={close} />
+        <Button title={t("See the Full Breakdown")} glass onPress={() => router.replace("/besto-type" as never)} />
+        <Button title={t("Close")} secondary glass onPress={close} />
       </View>
     </ScrollView>
   </SafeAreaView>;

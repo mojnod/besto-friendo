@@ -51,7 +51,7 @@ export function UpNextWidget({ snapshot, background = true, width, height }: { s
         </FlexWidget>
       </FlexWidget>)
         : <FlexWidget style={{ flex: 1, width: "match_parent", alignItems: "center", justifyContent: "center" }}>
-          <TextWidget text={!snapshot ? "Open Besto Friendo to load your schedule." : !snapshot.signedIn ? "Sign in with AniList to see your next episodes." : "No episodes from your list in the next 7 days."}
+          <TextWidget text={!snapshot || snapshot.unavailable ? "Open Besto Friendo to load your schedule." : !snapshot.signedIn ? "Sign in with AniList to see your next episodes." : "No episodes from your list in the next 7 days."}
             style={{ fontSize: 12, color: MUTED, textAlign: "center" }} />
         </FlexWidget>}
     </FlexWidget>

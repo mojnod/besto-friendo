@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
 import { CoverImage } from "./cover-image";
@@ -30,7 +31,23 @@ const actionError = (cause: unknown) => cause instanceof Error ? cause.message :
 
 export { mergeKeepingOrder };
 
+// Saved recommendations contain English reasons. Keep titles opaque and localize only known templates.
+export function recommendationReason(reason: string, t: (key: string) => string) {
+  const fit = /^Fits your (.+) side$/.exec(reason);
+  if (fit) return t("Fits your {type} side").replace("{type}", () => t(fit[1]));
+  if (reason.startsWith("Because you liked ")) return t("Because you liked {title}").replace("{title}", () => reason.slice("Because you liked ".length));
+  if (reason.startsWith("We think you'd rate it ")) return t("We think you'd rate it {score}").replace("{score}", reason.slice("We think you'd rate it ".length));
+  if (reason.startsWith("Explore ")) return t("Explore {genre}").replace("{genre}", () => t(reason.slice(8)));
+  const related = /^Also recommended for (\d+) more titles? you (watched|read)$/.exec(reason);
+  if (related) {
+    const key = "Also recommended for {n} more titles you " + related[2];
+    return t(key) === key ? reason : t(key).replace("{n}", related[1]);
+  }
+  return t(reason);
+}
+
 export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const reducedMotion = useReducedMotion();
   const { library } = useLibraryData();
@@ -104,7 +121,7 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
     setItems((current) => current.filter((entry) => entry.anime.id !== id));
     try {
       const previous = await applyRecommendationAction(item, action);
-      showNotice(noticeFor(action, item.anime), async () => {
+      showNotice(t(noticeFor(action, item.anime)), async () => {
         await undoRecommendationAction(item, action, previous);
         restore();
       });
@@ -122,8 +139,8 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
   }
 
   if (loading && !items.length) return <RecommendationSkeleton />;
-  if (error && !items.length) return <Pressable accessibilityRole="button" onPress={() => void refresh()} style={{ minHeight: 50, justifyContent: "center" }}><Text style={s.link}>{error} Tap to retry.</Text></Pressable>;
-  if (!items.length) return <Text style={s.small}>Rate a few more anime to unlock personal recommendations.</Text>;
+  if (error && !items.length) return <Pressable accessibilityRole="button" onPress={() => void refresh()} style={{ minHeight: 50, justifyContent: "center" }}><Text style={s.link}>{t(error)} {t("Tap to retry.")}</Text></Pressable>;
+  if (!items.length) return <Text style={s.small}>{t("Rate a few more anime to unlock personal recommendations.")}</Text>;
 
   return <View style={{ gap: 11 }}>
     <View style={{ gap: 12 }}>
@@ -132,12 +149,13 @@ export function RecommendationRail({ refreshToken = 0 }: { refreshToken?: number
         return <RecommendationCard key={item.anime.id} item={item} savedAnime={savedAnime} onOpen={() => openTitle(item.anime.id)} onAction={(action) => void act(item, action)} />;
       })}
     </View>
-    {error && <Text accessibilityLiveRegion="polite" style={[s.small, { color: c.accent }]}>{error}</Text>}
+    {error && <Text accessibilityLiveRegion="polite" style={[s.small, { color: c.accent }]}>{t(error)}</Text>}
   </View>;
 }
 
 /** One pick: poster, match, reasons and the three actions. Shared by the Home rail and the Search popup. */
 export function RecommendationCard({ item, popup = false, disabled = false, savedAnime, onOpen, onAction }: { item: HomeRecommendation; popup?: boolean; disabled?: boolean; savedAnime?: Anime; onOpen: () => void; onAction: (action: Action) => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return <View style={{ width: "100%", padding: 11, borderRadius: 16, ...raised(c), ...(popup && { backgroundColor: c.surface }), gap: 11 }}>
     <View style={{ flexDirection: "row", gap: 11, minHeight: 124 }}>
@@ -146,20 +164,20 @@ export function RecommendationCard({ item, popup = false, disabled = false, save
       </Pressable>
       <View style={{ flex: 1, gap: 5 }}>
         {/* No group average here: a sub-8 average beside "52% rated this 8+" reads as a contradiction. */}
-        {item.confidence && <Text style={[s.small, { color: c.accent, fontWeight: "800", fontSize: 11, textTransform: "uppercase", letterSpacing: 0.7 }]}>{item.confidence} match</Text>}
+        {item.confidence && <Text style={[s.small, { color: c.accent, fontWeight: "800", fontSize: 11, textTransform: "uppercase", letterSpacing: 0.7 }]}>{t(item.confidence + " match")}</Text>}
         <Pressable accessibilityRole="link" onPress={onOpen}><Text numberOfLines={2} style={[s.cardTitle, { fontSize: 15, lineHeight: 19 }]}>{item.anime.title}</Text></Pressable>
-        {item.reasons.slice(0, 3).map((reason) => <Text key={reason} numberOfLines={2} style={[s.small, { fontSize: 11, lineHeight: 15 }]}><Text style={{ color: c.accent }}>• </Text>{reason}</Text>)}
+        {item.reasons.slice(0, 3).map((reason) => <Text key={reason} numberOfLines={2} style={[s.small, { fontSize: 11, lineHeight: 15 }]}><Text style={{ color: c.accent }}>• </Text>{recommendationReason(reason, t)}</Text>)}
       </View>
     </View>
     {item.personalized ? <View style={{ flexDirection: "row", gap: 5, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 9 }}>
       {actions.map((action) => {
         const active = action.key === "watchlist" ? savedAnime?.status === "planned" : action.key === "watched" ? savedAnime?.status === "completed" : false;
-        const label = labelFor(action, item.anime);
+        const label = t(labelFor(action, item.anime));
         return <Pressable key={action.key} accessibilityRole="button" accessibilityLabel={label + " " + item.anime.title} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={() => onAction(action.key)} style={({ pressed }) => ({ flex: 1, height: 39, borderRadius: 8, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 3, backgroundColor: active ? c.accentSoft : "transparent", opacity: pressed ? 0.55 : 1 })}>
           <Icon name={action.icon} size={15} color={active ? c.accent : c.muted} /><Text style={[s.small, { fontSize: 10, fontWeight: "700", color: active ? c.text : c.muted }]}>{label}</Text>
         </Pressable>;
       })}
-    </View> : <Text style={[s.small, { fontSize: 11 }]}>Sign in and rate shows for picks made for you.</Text>}
+    </View> : <Text style={[s.small, { fontSize: 11 }]}>{t("Sign in and rate shows for picks made for you.")}</Text>}
   </View>;
 }
 
@@ -169,6 +187,7 @@ export function RecommendationCard({ item, popup = false, disabled = false, save
  * list on `onResolved` and puts it back on `onRestored` (Undo).
  */
 export function RecommendationPopup({ item, onClose, onResolved, onCommitted, onRestored }: { item: HomeRecommendation | null; onClose: () => void; onResolved: (id: number) => void; onCommitted: () => void; onRestored: (item: HomeRecommendation, failed?: boolean) => void }) {
+  const t = useStrings();
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const { library } = useLibraryData();
@@ -192,20 +211,20 @@ export function RecommendationPopup({ item, onClose, onResolved, onCommitted, on
     try {
       const previous = await applyRecommendationAction(pick, action);
       onCommitted();
-      showNotice(noticeFor(action, pick.anime), async () => {
+      showNotice(t(noticeFor(action, pick.anime)), async () => {
         await undoRecommendationAction(pick, action, previous);
         onRestored(pick);
       });
       if (action === "watched" && focused.current && actionNumber.current === version) openQuickLogToRate(id);
     } catch (cause) {
       onRestored(pick, true);
-      showNotice(actionError(cause));
+      showNotice(t(actionError(cause)));
     } finally {
       pending.current.delete(id);
     }
   }
   return <Modal visible={item !== null} transparent statusBarTranslucent animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Close recommendation" onPress={onClose} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16, backgroundColor: "#000000A8" }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("Close recommendation")} onPress={onClose} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16, backgroundColor: "#000000A8" }}>
       {/* Taps on the card stay on the card instead of closing the popup. */}
       <Pressable accessible={false} style={{ width: Math.min(420, width - 32), gap: 10 }}>
         {shown && <RecommendationCard popup item={shown} disabled={!item} savedAnime={library.find((anime) => anime.id === shown.anime.id)} onOpen={() => leave(() => openTitle(shown.anime.id))} onAction={(action) => void act(action)} />}

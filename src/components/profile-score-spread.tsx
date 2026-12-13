@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import { Animated, Text, View } from "react-native";
@@ -24,6 +25,7 @@ function scoreAt(score: number, steps: number[]) {
  * one names its score and count under the axis.
  */
 export function ProfileScoreSpread({ library, active = true, ownProfile = false }: { library: Anime[]; active?: boolean; ownProfile?: boolean }) {
+  const t = useStrings();
   const { c } = useUI();
   const stats = summarize(library);
   const steps = stats.ratings.map((item) => item.score);
@@ -38,9 +40,9 @@ export function ProfileScoreSpread({ library, active = true, ownProfile = false 
   const tapped = picked != null ? stats.ratings[picked] : undefined;
   // The tapped column's label sits under the axis, kept inside the card.
   const tappedLeft = tapped && width ? Math.max(0, Math.min(width - 64, scoreAt(tapped.score, steps) / 100 * width - 32)) : 0;
-  return <View accessibilityLabel={stats.rated ? `${stats.rated} ratings, most often ${label(peak!.score)}, average ${average!.toFixed(1)}` : "No ratings yet"}
+  return <View accessibilityLabel={stats.rated ? `${stats.rated} ratings, most often ${label(peak!.score)}, average ${average!.toFixed(1)}` : t("No ratings yet")}
     style={{ backgroundColor: c.surface, borderRadius: 12, padding: 14 }}>
-    <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 11, fontWeight: "700", marginBottom: 8 }}>{ownProfile ? "Your Rating Distribution" : "Rating Distribution"}</Text>
+    <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 11, fontWeight: "700", marginBottom: 8 }}>{t(ownProfile ? "Your Rating Distribution" : "Rating Distribution")}</Text>
     <View>
       <GestureDetector gesture={gesture}>
         <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ height: CHART_HEIGHT + 14, flexDirection: "row", alignItems: "flex-end", gap: 1 }}>
@@ -65,7 +67,7 @@ export function ProfileScoreSpread({ library, active = true, ownProfile = false 
         {!tapped && [1, 5, 10].filter((score) => average == null || Math.abs(score - average) >= 1.5).map((score) => <Text key={score} style={{ position: "absolute", left: `${scoreAt(score, steps)}%`, width: 20, marginLeft: -10, textAlign: "center", color: c.muted, fontSize: 9 }}>{score}</Text>)}
         {!tapped && average != null && <View style={{ position: "absolute", left: `${scoreAt(average, steps)}%`, width: 56, marginLeft: -28, alignItems: "center" }}>
           <View style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderBottomWidth: 5, borderLeftColor: "transparent", borderRightColor: "transparent", borderBottomColor: c.text }} />
-          <Text numberOfLines={1} style={{ color: c.text, fontSize: 9, fontWeight: "800" }}>avg {average.toFixed(1)}</Text>
+          <Text numberOfLines={1} style={{ color: c.text, fontSize: 9, fontWeight: "800" }}>{t("avg")} {average.toFixed(1)}</Text>
         </View>}
       </View>
     </View>

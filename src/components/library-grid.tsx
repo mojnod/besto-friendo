@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useChapterNote } from "../data/reported-chapter";
 import { discussionRoute } from "../data/discussion";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -51,6 +52,7 @@ const AnimatedSectionList = Reanimated.createAnimatedComponent(SectionList<Libra
  * menu, long press for Quick Log, or Select to change many at once.
  */
 export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const focused = useIsFocused();
   const { width } = useWindowDimensions();
@@ -173,7 +175,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
     if (!titles.length || bulkProgress) return;
     setError("");
     const userId = await quickLogSession();
-    if (!userId) { setError("Sign in to update your library."); return; }
+    if (!userId) { setError(t("Sign in to update your library.")); return; }
     setBulkProgress({ done: 0, total: titles.length });
     try {
       const result = await applyBulkChange(userId, titles, change, (done) => setBulkProgress({ done, total: titles.length }));
@@ -237,15 +239,15 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       <ChromeBackdrop style={{ top: -insets.top }} />
       {selecting ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Stop selecting" disabled={bulkProgress != null} onPress={stopSelecting} style={{ width: 48, height: 48, justifyContent: "center" }}><Icon name="close" /></Pressable>
-        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[s.sectionTitle, { flex: 1 }]}>{selected.size} Selected</Text>
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[s.sectionTitle, { flex: 1 }]}>{t("{n} selected").replace("{n}", String(selected.size))}</Text>
         <Pressable accessibilityRole="button" disabled={bulkProgress != null || !items.length} onPress={() => setSelected(allShown ? new Set() : new Set(items.map((anime) => anime.id)))} style={({ pressed }) => ({ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
-          <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{allShown ? "Clear" : `Select All ${items.length}`}</Text>
+          <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{allShown ? t("Clear") : t("Select All {n}").replace("{n}", String(items.length))}</Text>
         </Pressable>
       </View> : <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1 }]}>Library</Text>
+        <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1 }]}>{t("Library")}</Text>
         {signedIn && source.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Select titles to change them together" onPress={() => { setSelecting(true); setSelected(new Set()); }} style={({ pressed }) => ({ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
           <Icon name="checkmark-circle-outline" size={17} />
-          <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>Select</Text>
+          <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{t("Select")}</Text>
         </Pressable>}
       </View>}
       {!selecting && <KindSwitch value={kind} counts={kindCounts} onChange={(next) => { setKind(next); setFilterOpen(false); }} />}
@@ -265,17 +267,17 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: insets.top + headerHeight + 6, paddingBottom: (selecting ? 128 : 96) + bottomInset }}
       renderSectionHeader={({ section }) => <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 4 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${section.title}, ${section.count}`} accessibilityHint={collapsed.has(section.title) ? "Shows this section" : "Hides this section"} accessibilityState={{ expanded: !collapsed.has(section.title) }} onPress={() => toggleSection(section.title)} style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.65 : 1 })}>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.sectionTitle, { flexShrink: 1 }]}>{section.title} <Text style={s.small}>{section.count}</Text></Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t(section.title)}, ${section.count}`} accessibilityHint={collapsed.has(section.title) ? "Shows this section" : "Hides this section"} accessibilityState={{ expanded: !collapsed.has(section.title) }} onPress={() => toggleSection(section.title)} style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.65 : 1 })}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.sectionTitle, { flexShrink: 1 }]}>{t(section.title)} <Text style={s.small}>{section.count}</Text></Text>
           <Icon name={collapsed.has(section.title) ? "chevron-forward" : "chevron-down"} size={16} color={c.muted} />
         </Pressable>
         {!selecting && signedIn && section.quickRateIds?.length && <Pressable accessibilityRole="button" accessibilityLabel="Quick Rate watched, unrated titles" onPress={() => router.push({ pathname: "/quick-rate", params: { source: "library" } })} style={({ pressed }) => ({ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 20, backgroundColor: c.accentSoft, opacity: pressed ? 0.65 : 1 })}>
-          <Icon name="star-outline" size={16} color={c.link ?? c.accent} /><Text style={[s.link, { fontSize: 13, fontWeight: "800" }]}>Quick Rate</Text>
+          <Icon name="star-outline" size={16} color={c.link ?? c.accent} /><Text style={[s.link, { fontSize: 13, fontWeight: "800" }]}>{t("Quick Rate")}</Text>
         </Pressable>}
       </View>}
       // Open sections get room below their posters; folded ones stack close.
       renderSectionFooter={({ section }) => <View style={{ height: section.data.length ? 12 : 2 }} />}
-      ListEmptyComponent={signedIn === null ? (filter === "Watching" ? <LibraryTrackerSkeleton label={kind === "manga" ? "Loading manga you’re reading" : "Loading shows you’re watching"} active={focused} /> : <PosterGridSkeleton label="Loading your library" columns={columns} posterWidth={posterWidth} aspectRatio={0.72} section active={focused} />) : !error ? <Text style={s.body}>{query ? `No matching ${words.noun}.` : `No ${words.noun} in this section yet.`}</Text> : null}
+      ListEmptyComponent={signedIn === null ? (filter === "Watching" ? <LibraryTrackerSkeleton label={kind === "manga" ? "Loading manga you’re reading" : "Loading shows you’re watching"} active={focused} /> : <PosterGridSkeleton label={t("Loading your library")} columns={columns} posterWidth={posterWidth} aspectRatio={0.72} section active={focused} />) : !error ? <Text style={s.body}>{t(query ? `No matching ${words.noun}.` : `No ${words.noun} in this section yet.`)}</Text> : null}
     />
     <LibraryFastScroll key={JSON.stringify([kind, filter, sort, columns, [...collapsed]])} count={items.length} contentHeight={contentHeight} viewportHeight={listHeight} onSeek={seekLibrary} />
     </ChromeBlurTarget>
@@ -283,7 +285,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), elevation: 6, shadowColor: "#000000", shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, opacity: pressed ? 0.8 : 1 })}>
       <Icon name="add" size={24} color={c.accentText} />
     </Pressable></ScrollFloating><BackToTop bottom={76} /></>}
-    {selecting && <BulkDock><LibraryBulkBar count={selected.size} progress={bulkProgress} onApply={(change) => void applyBulk(change)} /></BulkDock>}
+    {selecting && <BulkDock><LibraryBulkBar kind={kind} count={selected.size} progress={bulkProgress} onApply={(change) => void applyBulk(change)} /></BulkDock>}
   </View>;
 }
 
@@ -353,7 +355,8 @@ const PosterCell = memo(function PosterCell({ anime, width, hint, showRatings, o
 const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, onTap, onHold, selected, onAdd, pending, confirmed, early }: CellActions & { kind: "anime" | "manga"; onAdd: (anime: Anime) => Promise<void>; pending: boolean; confirmed: boolean; early: boolean }) {
   const { c, s } = useUI();
   const words = wordsFor(kind);
-  const chapter = useChapterNote(anime);
+  const t = useStrings();
+  const chapter = useChapterNote(anime)?.replace(/^Ch /, t("Ch") + " ");
   const reduced = useReducedMotion();
   const held = useRef(false);
   const [countMotion] = useState(() => new Animated.Value(1));
@@ -379,7 +382,7 @@ const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, 
       <FadeImage source={anime.cover ? { uri: anime.cover } : undefined} contentFit="cover" accessibilityLabel={`${anime.title} poster`} style={{ width: 60, height: "100%", minHeight: 98, backgroundColor: c.surface }} />
       <View style={{ flex: 1, paddingHorizontal: 10, paddingVertical: 10, justifyContent: "space-between", gap: 5 }}>
         <Text style={[s.cardTitle, { fontSize: 14, lineHeight: 18 }]} numberOfLines={2}>{anime.title}</Text>
-        <Animated.Text accessibilityLiveRegion="polite" style={[s.small, { fontSize: 12, opacity: countMotion, transform: [{ translateY: countMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }]}>{confirmed ? "Logged · " : ""}<Text style={{ color: c.accent, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{words.Unit} {anime.watched}</Text>{anime.episodes ? ` of ${anime.episodes}` : ""}{chapter && ` · ${chapter}`}{showRatings && anime.score != null ? ` · ${anime.score.toFixed(1)}` : ""}</Animated.Text>
+        <Animated.Text accessibilityLiveRegion="polite" style={[s.small, { fontSize: 12, opacity: countMotion, transform: [{ translateY: countMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }]}>{confirmed ? t("Logged") + " · " : ""}<Text style={{ color: c.accent, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{t(words.Unit + " {n}").replace("{n}", String(anime.watched))}</Text>{anime.episodes ? ` / ${anime.episodes}` : ""}{chapter && ` · ${chapter}`}{showRatings && anime.score != null ? ` · ${anime.score.toFixed(1)}` : ""}</Animated.Text>
         {anime.episodes > 0 && <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: anime.episodes, now: anime.watched }} style={{ height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: c.border }}><Animated.View style={{ height: 5, backgroundColor: (c.accentFill ?? c.accent), transformOrigin: "left", transform: [{ scaleX: progress }] }} /></View>}
       </View>
     </Pressable>

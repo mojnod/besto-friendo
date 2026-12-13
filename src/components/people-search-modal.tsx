@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,6 +24,7 @@ async function followBackSuggestions(viewerId: string): Promise<Row[]> {
 
 /** Find People: AniList members by name, with a Follow button on each; before a search, people to follow back. */
 export function PeopleSearchModal({ visible, onClose, onFollowed, autoFocusSearch = true, presentation = "modal" }: { visible: boolean; onClose: () => void; onFollowed?: () => void; autoFocusSearch?: boolean; presentation?: "modal" | "screen" }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const inputRef = useRef<TextInput>(null);
   const viewerId = currentUserId();
@@ -89,24 +91,24 @@ export function PeopleSearchModal({ visible, onClose, onFollowed, autoFocusSearc
       <View style={{ minHeight: 58, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flex: 1, height: 44, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, borderRadius: 12, backgroundColor: c.surface }}>
           <Icon name="search-outline" size={19} color={c.muted} />
-          <TextInput ref={inputRef} autoFocus={autoFocusSearch} value={query} onChangeText={setQuery} placeholder="Search AniList users" placeholderTextColor={c.muted} returnKeyType="search" autoCapitalize="none" autoCorrect={false} accessibilityLabel="Search AniList users" style={{ flex: 1, color: c.text, fontSize: 16 }} />
-          {!!query && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setQuery(""); inputRef.current?.focus(); }} hitSlop={8}><Icon name="close-circle" size={18} color={c.muted} /></Pressable>}
+          <TextInput ref={inputRef} autoFocus={autoFocusSearch} value={query} onChangeText={setQuery} placeholder={t("Search AniList users")} placeholderTextColor={c.muted} returnKeyType="search" autoCapitalize="none" autoCorrect={false} accessibilityLabel={t("Search AniList users")} style={{ flex: 1, color: c.text, fontSize: 16 }} />
+          {!!query && <Pressable accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => { setQuery(""); inputRef.current?.focus(); }} hitSlop={8}><Icon name="close-circle" size={18} color={c.muted} /></Pressable>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close people search" onPress={onClose} hitSlop={8} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}><Icon name="close" size={20} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("Close people search")} onPress={onClose} hitSlop={8} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}><Icon name="close" size={20} /></Pressable>
       </View>
       <View style={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 }}>
-        <Text accessibilityRole="header" style={[s.sectionTitle, { fontSize: 19 }]}>{term ? "People" : "Find People"}</Text>
-        {!term && <Text style={[s.small, { marginTop: 4 }]}>{viewerId ? "Search by AniList username. People who follow you show here until you follow them back." : "Search by AniList username. Sign in to follow people."}</Text>}
+        <Text accessibilityRole="header" style={[s.sectionTitle, { fontSize: 19 }]}>{t(term ? "People" : "Find People")}</Text>
+        {!term && <Text style={[s.small, { marginTop: 4 }]}>{t(viewerId ? "Search by AniList username. People who follow you show here until you follow them back." : "Search by AniList username. Sign in to follow people.")}</Text>}
       </View>
       {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error, paddingHorizontal: 20, paddingVertical: 8 }]}>{error}</Text>}
-      {loading && !people.length && <PeopleSkeleton label="Finding people" follow inset={PEOPLE_INSET} />}
-      {!loading && !error && !people.length && term && <Text style={[s.body, { paddingHorizontal: 20, paddingTop: 10 }]}>No AniList users matched that search.</Text>}
+      {loading && !people.length && <PeopleSkeleton label={t("Finding people")} follow inset={PEOPLE_INSET} />}
+      {!loading && !error && !people.length && term && <Text style={[s.body, { paddingHorizontal: 20, paddingTop: 10 }]}>{t("No AniList users matched that search.")}</Text>}
       <FlatList removeClippedSubviews={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: PEOPLE_INSET, paddingBottom: 32 }}
         data={people} keyExtractor={(person) => person.userId} onEndReached={() => void more()} onEndReachedThreshold={0.5}
-        renderItem={({ item: person }) => <MemberRow person={person} onOpen={presentation === "modal" ? onClose : undefined}
-          action={viewerId && person.userId !== viewerId ? <Pressable accessibilityRole="button" accessibilityLabel={`${person.following ? "Unfollow" : "Follow"} ${person.username}`} accessibilityState={{ disabled: busy !== null, selected: Boolean(person.following) }} disabled={busy !== null} onPress={() => void follow(person)}
+        renderItem={({ item: person }) => <MemberRow person={person.reason ? { ...person, reason: t(person.reason) } : person} onOpen={presentation === "modal" ? onClose : undefined}
+          action={viewerId && person.userId !== viewerId ? <Pressable accessibilityRole="button" accessibilityLabel={`${t(person.following ? "Unfollow" : "Follow")} ${person.username}`} accessibilityState={{ disabled: busy !== null, selected: Boolean(person.following) }} disabled={busy !== null} onPress={() => void follow(person)}
             style={({ pressed }) => ({ minWidth: 92, minHeight: 36, paddingHorizontal: 12, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: person.following ? c.surface : (c.accentFill ?? c.accent), borderWidth: person.following ? 1 : 0, borderColor: c.border, opacity: pressed ? 0.75 : 1 })}>
-            {busy === person.userId ? <InlineSpinner color={person.following ? c.muted : "#FFFFFF"} /> : <Text style={{ color: person.following ? c.text : "#FFFFFF", fontSize: 13, fontWeight: "800" }}>{person.following ? "Following" : "Follow"}</Text>}
+            {busy === person.userId ? <InlineSpinner color={person.following ? c.muted : "#FFFFFF"} /> : <Text style={{ color: person.following ? c.text : "#FFFFFF", fontSize: 13, fontWeight: "800" }}>{t(person.following ? "Following" : "Follow")}</Text>}
           </Pressable> : undefined} />}
         ListFooterComponent={loading && people.length ? <View style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}><InlineSpinner color={c.accent} /></View> : null} />
     </KeyboardAvoidingView>

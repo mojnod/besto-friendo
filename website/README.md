@@ -47,7 +47,4 @@ change, so it ships in a new build.
 
 ## Screenshots
 
-`img/screens/*.webp` are the feature screenshots, taken from the app on an Android emulator (1080 px wide),
-with the status bar cut off and scaled to 540 px. `share-card.webp` is the Besto Type share card itself (the
-1080 × 1920 PNG the app captures, scaled to 540 × 960), and `widget.webp` is the home-screen widget. The feed and compatibility shots show another AniList member, so
-their name and avatar are blurred. Retake them when a screen changes noticeably, and blur anyone who is not you.
+The homepage uses Android captures from img/screens/. The Today and Besto Type score screens are phone captures, with the system bars clipped by CSS. Library, compatibility and search come from the emulator. Keep personal details and character illustrations out of public screenshots. All archetype pages use the brand share card. Regenerate them with python scripts/archetype-pages.py after changing the taxonomy or homepage stylesheet version.

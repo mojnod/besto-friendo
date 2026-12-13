@@ -31,10 +31,10 @@ export function formatBucketScore(score: number): string {
 }
 
 /** "14 ratings · 6%" for the bar being touched. */
-export function bucketSummary(count: number, total: number): string {
+export function bucketSummary(count: number, total: number, t: (key: string) => string = key => key): string {
   const share = total > 0 ? Math.round((count / total) * 100) : 0;
   const shareText = count > 0 && share === 0 ? "<1%" : `${share}%`;
-  return `${count.toLocaleString("en-US")} ${count === 1 ? "rating" : "ratings"} · ${shareText}`;
+  return `${count.toLocaleString("en-US")} ${t(count === 1 ? "rating" : "ratings")} · ${shareText}`;
 }
 
 /** A member's score for display: "8.0" and "8.5" keep one decimal, a quarter point shows as "8.25" instead of rounding to "8.3". */

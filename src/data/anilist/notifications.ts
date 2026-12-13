@@ -25,6 +25,9 @@ export type AppNotification = {
   media: Anime | null;
   /** The sentence after the name: "liked your post", "Episode 5 of Frieren aired". */
   text: string;
+  episode?: number | null;
+  deletedMediaTitle?: string | null;
+  reason?: string | null;
   route: NotificationRoute | null;
   /** A follow request waiting for an answer. */
   request?: boolean;
@@ -75,6 +78,23 @@ const ACTIVITY_WORDS: Record<string, string> = {
   ACTIVITY_REPLY_LIKE: "liked your reply",
 };
 
+const forumWords: Record<string, string> = {
+  THREAD_COMMENT_MENTION: "mentioned you in the forum", THREAD_COMMENT_REPLY: "replied in the forum",
+  THREAD_COMMENT_SUBSCRIBED: "replied to a thread you follow", THREAD_COMMENT_LIKE: "liked your forum reply", THREAD_LIKE: "liked your forum post",
+};
+
+export function notificationText(item: AppNotification, t: (key: string) => string) {
+  const title = item.media?.title ?? item.deletedMediaTitle ?? t("A title on your list");
+  switch (item.type) {
+    case "AIRING": return t("Episode {n} of {title} aired").replace("{n}", String(item.episode ?? "?")).replace("{title}", () => title);
+    case "RELATED_MEDIA_ADDITION": return t("{title} was added to AniList").replace("{title}", () => title);
+    case "MEDIA_MERGE":
+    case "MEDIA_DATA_CHANGE": return t("{title} was updated").replace("{title}", () => title) + (item.reason ? ": " + item.reason : "");
+    case "MEDIA_DELETION": return t("{title} was removed from AniList").replace("{title}", () => title);
+    default: return t(forumWords[item.type] ?? item.text);
+  }
+}
+
 export function mapNotification(row: Row): AppNotification | null {
   if (!row?.id) return null;
   const [media] = row.media ? rememberMedia([row.media]) : [null];
@@ -82,7 +102,7 @@ export function mapNotification(row: Row): AppNotification | null {
   const base = { id: String(row.id), type: row.type, createdAt: new Date((row.createdAt ?? 0) * 1000).toISOString(), user, media: media ?? null };
   switch (row.type) {
     case "AIRING":
-      return media ? { ...base, text: `Episode ${row.episode ?? "?"} of ${media.title} aired`, route: { kind: "title", id: media.id } } : null;
+      return media ? { ...base, episode: row.episode, text: `Episode ${row.episode ?? "?"} of ${media.title} aired`, route: { kind: "title", id: media.id } } : null;
     case "FOLLOWING":
       return { ...base, text: "started following you", route: user ? { kind: "profile", id: user.id } : null };
     case "FOLLOW_REQUEST":
@@ -93,9 +113,9 @@ export function mapNotification(row: Row): AppNotification | null {
       return media ? { ...base, text: `${media.title} was added to AniList`, route: { kind: "title", id: media.id } } : null;
     case "MEDIA_DATA_CHANGE":
     case "MEDIA_MERGE":
-      return media ? { ...base, text: `${media.title} was updated${row.reason ? `: ${clean(row.reason)}` : ""}`, route: { kind: "title", id: media.id } } : null;
+      return media ? { ...base, reason: row.reason ? clean(row.reason) : null, text: `${media.title} was updated${row.reason ? `: ${clean(row.reason)}` : ""}`, route: { kind: "title", id: media.id } } : null;
     case "MEDIA_DELETION":
-      return { ...base, text: `${row.deletedMediaTitle ?? "A title on your list"} was removed from AniList`, route: null };
+      return { ...base, deletedMediaTitle: row.deletedMediaTitle, text: `${row.deletedMediaTitle ?? "A title on your list"} was removed from AniList`, route: null };
     default:
       if (ACTIVITY_WORDS[row.type] && row.activityId) return { ...base, text: ACTIVITY_WORDS[row.type], route: { kind: "post", id: String(row.activityId) } };
       if (row.type.startsWith("THREAD")) return { ...base, text: clean(row.context) || "replied in the forum", route: row.thread?.siteUrl ? { kind: "web", url: row.thread.siteUrl } : null };

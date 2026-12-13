@@ -54,10 +54,10 @@ export function filterProfileLibrary(library: readonly Anime[], filter: ProfileL
   return items;
 }
 
-export function profileLibraryProgress(anime: Anime): string | null {
+export function profileLibraryProgress(anime: Anime, t: (key: string) => string = key => key): string | null {
   if (anime.status !== "watching" && anime.status !== "dropped" && anime.status !== "on_hold") return null;
   const watched = Number.isFinite(anime.watched) ? Math.max(0, Math.floor(anime.watched)) : 0;
-  const unit = wordsFor(kindOf(anime)).short;
+  const unit = t(wordsFor(kindOf(anime)).short);
   return Number.isFinite(anime.episodes) && anime.episodes > 0 ? `${watched}/${Math.floor(anime.episodes)} ${unit}` : `${watched} ${unit}`;
 }
 

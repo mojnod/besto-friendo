@@ -1,0 +1,9 @@
+{
+  "name": "decode-uri-component",
+  "version": "0.5.1-besto.1",
+  "private": true,
+  "main": "index.js",
+  "peerDependencies": {
+    "patched-uri-decoder": "0.5.1"
+  }
+}

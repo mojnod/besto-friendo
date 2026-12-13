@@ -23,6 +23,7 @@ Besto Friendo is currently in Android closed beta:
 - **Score predictions and recommendations** from your own ratings and AniList's community data, on the device.
 - **Social**: your AniList feed, posts, replies, likes, follows and follow requests, reviews, forums and notifications. Supports AniList markdown/HTML, `%` image grids, `<details>` dropdowns, in-app AniList links, and `img(url)` GIFs.
 - **Zenbu CSV importer**: bring your Zenbu list into AniList while preserving decimal ratings (`scoreRaw` 0–100), dates, progress, rewatches, and favourites — in-app (`Settings → Import from Zenbu (CSV)`) or in the browser at [bestofriendo.com/import](https://bestofriendo.com/import).
+- **Translation** uses [Google Translate](https://cloud.google.com/translate) through on-device ML Kit. Manage languages, model downloads and auto-translation under Settings → Translation. See [privacy, attribution and build notes](docs/translation.md).
 - **Social alerts** are optional in Settings → Notifications. Android periodically checks AniList for unread activity and shows local notifications. Delivery can be delayed by battery restrictions.
 - **Airing alerts** for followed shows, scheduled as local notifications from AniList's airing schedule.
 - Themes, home layout and other preferences stay on the phone.

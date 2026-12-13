@@ -35,7 +35,7 @@
     },
     "production-apk": {
       "extends": "production",
-      "autoIncrement": false,
+      "environment": "production",
       "distribution": "internal",
       "android": {
         "buildType": "apk"

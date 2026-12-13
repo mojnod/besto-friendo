@@ -58,6 +58,7 @@ test("the Home hero and slim row keep the next log action independent of reader 
     "react/jsx-runtime": jsxRuntime, "react-native": { Pressable: "Pressable" },
     "../data/media-words": loadModule("src/data/media-words.ts"),
     "../data/reported-chapter": { useChapterNote: () => "Ch 897" },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) }, "../design/fonts": { heavy: () => ({}) },
   });
   const anime = { title: "Kingdom", kind: "manga", watched: 704, episodes: 0 };

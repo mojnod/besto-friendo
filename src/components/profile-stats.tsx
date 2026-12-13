@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { Animated, Pressable, Text, View } from "react-native";
 import type { Anime } from "../data/anime";
 import { summarize } from "../data/profile-stats";
@@ -11,6 +12,7 @@ import { introWindow, useIntro } from "./chart-motion";
  * pops it and dims the rest while `selected` names it.
  */
 export function ProfileRatingDistribution({ library, compact = false, monochrome = false, showSummary = true, onSelect, selected = null, active = true }: { library: Anime[]; compact?: boolean; monochrome?: boolean; showSummary?: boolean; onSelect?: (score: number) => void; selected?: number | null; active?: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const stats = summarize(library);
   const max = Math.max(1, ...stats.ratings.map((item) => item.count));
@@ -18,7 +20,7 @@ export function ProfileRatingDistribution({ library, compact = false, monochrome
   const selectedBucket = stats.ratings.find((item) => item.score === selected);
   return <View style={{ gap: showSummary ? compact ? 5 : 8 : 0 }}>
     {showSummary && <View accessibilityRole="summary" accessibilityLabel={`${stats.rated} rated anime; average ${stats.average?.toFixed(1) ?? "—"}`} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-      <Text style={s.small}>{stats.rated} ratings</Text><Text style={s.small}>Avg. {stats.average?.toFixed(1) ?? "—"}</Text>
+      <Text style={s.small}>{stats.rated} {t("Ratings")}</Text><Text style={s.small}>{t("Avg.")} {stats.average?.toFixed(1) ?? "—"}</Text>
     </View>}
     {!compact && onSelect && <Text accessibilityLiveRegion="polite" style={s.small}>{selectedBucket ? `${formatBucketScore(selectedBucket.score)} · ${selectedBucket.count} anime` : "Tap a bar to see its rating and anime"}</Text>}
     <View style={{ width: "100%", flexDirection: "row", gap: 1, alignItems: "flex-end", height: compact ? 54 : 160 }}>
@@ -40,8 +42,8 @@ export function ProfileRatingDistribution({ library, compact = false, monochrome
     </View>
     {compact && <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text style={[s.small, { fontSize: 9 }]}>1</Text><Text style={[s.small, { fontSize: 9 }]}>5</Text><Text style={[s.small, { fontSize: 9 }]}>10</Text></View>}
     {!compact && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {stats.statuses.map((status) => <View key={status.key} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: status.color }} /><Text style={[s.small, { fontSize: 9 }]}>{status.label}</Text></View>)}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: "#858A94" }} /><Text style={[s.small, { fontSize: 9 }]}>No status</Text></View>
+      {stats.statuses.map((status) => <View key={status.key} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: status.color }} /><Text style={[s.small, { fontSize: 9 }]}>{t(status.label)}</Text></View>)}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: "#858A94" }} /><Text style={[s.small, { fontSize: 9 }]}>{t("No status")}</Text></View>
     </View>}
   </View>;
 }

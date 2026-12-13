@@ -24,6 +24,7 @@ test("an opt-in registers polling, groups likes, filters old and hidden activity
   const sent = [];
   const like = { type: "ACTIVITY_LIKE", route: { kind: "post", id: "42" }, createdAt: new Date(2000).toISOString(), user: { id: "2", name: "Jo" } };
   const alerts = loadModule("src/data/social-alerts.ts", {
+    "./languages": { notificationStrings: async () => key => key },
     "react-native": { Platform: { OS: "android" } },
     "expo-task-manager": { defineTask: (_, task) => { run = task; }, isTaskRegisteredAsync: async () => registered },
     "expo-background-task": {
@@ -45,7 +46,7 @@ test("an opt-in registers polling, groups likes, filters old and hidden activity
       readLocal: async (key, id, fallback) => storage.get(key + id) ?? fallback,
       writeLocal: async (key, id, value) => storage.set(key + id, value),
     },
-    "./anilist/notifications": { unreadSocialNotifications: async () => [
+    "./anilist/notifications": { notificationText: item => item.text, unreadSocialNotifications: async () => [
       { ...like, id: "5" }, { ...like, id: "4", user: { id: "4" } },
       { ...like, id: "3", user: { id: "3" } },
       { ...like, id: "2", createdAt: new Date(0).toISOString() },

@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useDiscussionComposer } from "../components/use-discussion-composer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -49,6 +50,7 @@ function latestEpisode(anime: Anime | null): number {
  * Both are AniList's own, so they show on anilist.co too.
  */
 export default function EpisodeChat() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const { showNotice } = useNoticeActions();
@@ -258,12 +260,12 @@ export default function EpisodeChat() {
       <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text numberOfLines={1} style={[s.cardTitle, { flexShrink: 1, fontSize: 14 }]} onPress={() => openProfile(row.user)}>{row.user.name}</Text>
-          <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(row.createdAt, now)}</Text>
+          <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(row.createdAt, now, t)}</Text>
           <View style={{ flex: 1 }} />
           {viewerId === row.user.id && <Pressable accessibilityRole="button" accessibilityLabel="Delete your message" onPress={() => remove(row)} hitSlop={8}><Icon name="trash-outline" size={16} color={c.muted} /></Pressable>}
         </View>
         {!onOwn && !!row.thread.owner.name && <Text numberOfLines={1} style={[s.small, { fontSize: 12 }]}>on {row.thread.owner.name}&apos;s update</Text>}
-        <AniListText source={withoutEpisodeTag(row.text, episode, kind)} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
+        <AniListText names={[row.user.name]} source={withoutEpisodeTag(row.text, episode, kind)} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <Pressable accessibilityRole="button" accessibilityLabel={row.liked ? "Unlike message" : "Like message"} accessibilityState={{ selected: row.liked }} onPress={() => like(row)} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
@@ -272,7 +274,7 @@ export default function EpisodeChat() {
             <LikeCount id={row.id} type="ACTIVITY_REPLY" count={row.likeCount} showLabel={false} compact />
           </View>
           {!!viewerId && <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${row.user.name}`} onPress={() => { composer.show(); setReplyTo(row); }} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
-            <Text style={[s.small, { fontWeight: "700" }]}>Reply</Text>
+            <Text style={[s.small, { fontWeight: "700" }]}>{t("Reply")}</Text>
           </Pressable>}
         </View>
       </View>
@@ -281,7 +283,7 @@ export default function EpisodeChat() {
 
   const canPost = Boolean(viewerId) && !spoilerGate && (Boolean(replyTo) || Boolean(own));
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
-    <ScreenHeader title="Discussion" />
+    <ScreenHeader title={t("Discussion")} />
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 54 : 0}>
       {!spoilerGate && source === "forum" && episodeThread ? <View style={{ flex: 1, paddingBottom: insets.bottom }}>
         <EpisodeForum key={episodeThread.id} thread={episodeThread} header={header} discussionLabel={`${unit} ${episode}`} order={order} signedIn={Boolean(viewerId)} />
@@ -307,7 +309,7 @@ export default function EpisodeChat() {
           : load.status === "loading" ? <PostSkeleton label="Loading discussion" style={{ paddingTop: 12 }} />
             : load.status === "error" ? <View style={{ gap: 10, paddingTop: 12 }}>
               <Text style={s.body}>The chat could not be loaded from AniList.</Text>
-              <Button title="Try Again" secondary onPress={() => { setLoad(EMPTY); void fetchPages(1, FIRST_PAGES, EMPTY); }} />
+              <Button title={t("Try Again")} secondary onPress={() => { setLoad(EMPTY); void fetchPages(1, FIRST_PAGES, EMPTY); }} />
             </View>
               : <Text style={[s.body, { paddingTop: 12 }]}>{following ? `Nobody you follow has talked about ${unit} ${episode} yet.` : `No one has talked about ${unit} ${episode} yet. Start it off.`}</Text>}
       />

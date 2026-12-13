@@ -58,6 +58,7 @@ function screen(width = 375, options = {}) {
     "../data/library-layout": layout, "../data/library-sections": sections,
     "../data/library-preferences": { defaultLibraryPreferences: { showRatings: true }, loadLibraryColumns: async () => density, loadLibraryPreferences: async () => ({ showRatings: true }), quickLogSession: async () => null, saveLibraryColumns: (value) => persisted.push(value), saveCollapsedSections: (titles) => folded.push(titles) },
     "./app-ui": { POSTER_GRID_GAP: 8, FilterButton: "FilterButton", FilterMenu: "FilterMenu" },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: options.colors ?? {}, s: {} }), Icon: "Icon" },
     "./poster-quick-actions": { usePosterQuickAction: () => (title) => opened.push(title.id) },
     "../data/quick-log": { quickLogSession: () => options.loading ? new Promise(() => {}) : Promise.resolve(null) },

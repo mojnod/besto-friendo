@@ -1,14 +1,18 @@
 import { Platform } from "react-native";
-import type { ScheduleEntry } from "../data/airing-schedule";
-import { readWidgetBackground, upNextItems, writeUpNext, type UpNextSnapshot } from "./up-next-data";
+import type { Anime } from "../data/anime";
+import { librarySnapshot, readWidgetBackground, writeUpNext, type UpNextSnapshot } from "./up-next-data";
 import { UpNextWidget } from "./up-next-widget";
 
-/** Saves the next episodes from the schedule the app just loaded and redraws any Up Next widgets on the home screen. */
-export async function refreshUpNextWidget(entries: readonly ScheduleEntry[], followed: ReadonlyMap<number, "plan" | "watching">, signedIn: boolean) {
+// Keep redraws in order so an earlier account cannot finish after sign-out.
+let pending = Promise.resolve();
+export function refreshUpNextWidget(library: readonly Anime[] | null, signedIn: boolean) {
   if (Platform.OS !== "android") return;
-  const snapshot: UpNextSnapshot = { savedAt: Date.now(), signedIn, items: upNextItems(entries, followed) };
-  await writeUpNext(snapshot);
-  await redraw(snapshot);
+  const snapshot = librarySnapshot(library, signedIn);
+  pending = pending.catch(() => undefined).then(async () => {
+    await writeUpNext(snapshot);
+    await redraw(snapshot);
+  });
+  return pending;
 }
 
 async function redraw(snapshot: UpNextSnapshot | null) {

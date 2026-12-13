@@ -25,6 +25,7 @@ function settings(saved = Promise.resolve(4)) {
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "../components/screen-header": { ScreenHeader: "ScreenHeader" },
     "expo-router": { router: {} },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }), Icon: "Icon" },
     "../data/library-layout": { DEFAULT_LIBRARY_COLUMNS: 4 },
     "../data/library-preferences": { defaultLibraryPreferences: { showRatings: true }, loadLibraryPreferences: async () => ({ showRatings: false }), loadLibraryColumns: () => saved, saveLibraryColumns: (value) => writes.push(value), saveLibraryPreferences: (value) => ratings.push(value) },

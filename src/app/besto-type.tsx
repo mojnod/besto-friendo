@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import * as Sharing from "expo-sharing";
@@ -28,6 +29,7 @@ const DARK_WASH_THEME: CustomTheme = {
 
 /** A member's Besto Type in full: card, radar, all twelve archetypes, families and fan traits, for anime, manga and both. */
 export default function BestoTypeScreen() {
+  const t = useStrings();
   const { c, s } = useUI();
   const { dark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -38,7 +40,7 @@ export default function BestoTypeScreen() {
   const profile = useBestoProfile(userId, own);
   const [view, setView] = useState<View3>("overall");
   const type: BestoType | null = !profile ? null : view === "overall" ? profile.overall : profile[view];
-  const whose = own ? "Your" : `${params.name || "Their"}’s`;
+  const heading = own ? t("Your Besto Type") : params.name ? t("{name}'s Besto Type").replace("{name}", () => params.name!) : t("Besto Type");
   const [artReady, markArtReady] = useArtReady(type ? `${type.primary.id}:${type.secondary.id}` : "");
   const pairWidth = Math.min(useWindowDimensions().width, 620) - 40;
   const overDark = Boolean(type);
@@ -51,26 +53,27 @@ export default function BestoTypeScreen() {
     setSharing(true);
     try {
       const uri = await captureRef(shareCard, { format: "png", result: "tmpfile", width: 1080, height: 1920 });
-      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: `${whose} Besto Type` });
+      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: heading });
     } catch { /* the member closed the sheet, or the capture failed: nothing to undo */ }
     finally { setSharing(false); }
   };
 
   const barsAndTraits = type ? <>
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>All Twelve Archetypes</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>{t("All Twelve Archetypes")}</Text>
+      <Text style={[s.small, { color: "#D0D2D8" }]}>{t("The top two name the type. 50 is typical for AniList. Ratings, favorites and progress affect this ranking.")}</Text>
       <ArchetypeBars type={type} glass />
     </View>
     <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>Families</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>{t("Families")}</Text>
       {type.families.map(({ family, score }) => <View key={family.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: family.color }} />
-        <View style={{ flex: 1 }}><Text style={[s.small, { color: "#FFFFFF", fontWeight: "800" }]}>{family.name}</Text><Text style={[s.small, { fontSize: 11, color: "#D0D2D8" }]}>{FAMILY_BY_ID[family.id].tagline}</Text></View>
+        <View style={{ flex: 1 }}><Text style={[s.small, { color: "#FFFFFF", fontWeight: "800" }]}>{t(family.name)}</Text><Text style={[s.small, { fontSize: 11, color: "#D0D2D8" }]}>{t(FAMILY_BY_ID[family.id].tagline)}</Text></View>
         <Text style={[s.small, { color: "#E4E5EA", fontVariant: ["tabular-nums"] }]}>{Math.round(score)}</Text>
       </View>)}
     </View>
     {!!profile?.traits.length && <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>Fan Traits</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>{t("Fan Traits")}</Text>
       <TraitChips traits={profile.traits} />
     </View>}
   </> : null;
@@ -82,16 +85,16 @@ export default function BestoTypeScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={({ pressed }) => ({ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
         <Icon name="arrow-back" size={24} color={overDark ? "#FFFFFF" : undefined} />
       </Pressable>
-      <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { flex: 1, fontSize: 22, lineHeight: 28 }, overDark && { color: "#FFFFFF" }]}>{`${whose} Besto Type`}</Text>
-      {profile && profile.overall.confidence !== "none" && <Pressable accessibilityRole="button" accessibilityLabel="Share Besto Type" accessibilityState={{ busy: sharing }} disabled={sharing} onPress={() => void share()} style={{ width: 44, height: 44, opacity: sharing ? 0.5 : 1, alignItems: "center", justifyContent: "center" }}>
+      <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { flex: 1, fontSize: 22, lineHeight: 28 }, overDark && { color: "#FFFFFF" }]}>{heading}</Text>
+      {profile && profile.overall.confidence !== "none" && <Pressable accessibilityRole="button" accessibilityLabel={t("Share Besto Type")} accessibilityState={{ busy: sharing }} disabled={sharing} onPress={() => void share()} style={{ width: 44, height: 44, opacity: sharing ? 0.5 : 1, alignItems: "center", justifyContent: "center" }}>
         <Icon name="share-social-outline" color={overDark ? "#FFFFFF" : undefined} />
       </Pressable>}
     </View>
     {profile === undefined ? <LoadingSpinner label="Working out the Besto Type" />
       : !profile || profile.overall.confidence === "none" ? <View style={{ padding: 20, gap: 10 }}>
-        <Text style={s.sectionTitle}>Not enough to go on yet</Text>
-        <Text style={s.body}>{own ? `A Besto Type needs at least ${BESTO_TYPE_MIN_TITLES} rated anime or manga on your AniList list.` : "Their AniList list is private or too short to work out a Besto Type."}</Text>
-        {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Rate a few titles</Text></Pressable>}
+        <Text style={s.sectionTitle}>{t("Not enough to go on yet")}</Text>
+        <Text style={s.body}>{own ? t("Rate {n} anime or manga on AniList. Your type appears automatically.").replace("{n}", String(BESTO_TYPE_MIN_TITLES)) : t("Their AniList list is private or too short to work out a Besto Type.")}</Text>
+        {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>{t("Rate a few titles")}</Text></Pressable>}
       </View>
       : <ScrollView contentContainerStyle={{ padding: 20, gap: 22, paddingBottom: 30 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}>
         <View accessibilityRole="tablist" style={{ flexDirection: "row", padding: 3, borderRadius: 22, backgroundColor: "rgba(255, 255, 255, 0.1)", borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.14)" }}>
@@ -99,7 +102,7 @@ export default function BestoTypeScreen() {
             const available = option === "overall" || Boolean(profile[option] && profile[option]!.confidence !== "none");
             const selected = view === option;
             return <Pressable key={option} accessibilityRole="tab" accessibilityState={{ selected, disabled: !available }} disabled={!available} onPress={() => setView(option)} style={({ pressed }) => ({ flex: 1, minHeight: 36, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: selected ? "#FFFFFF" : "transparent", opacity: pressed ? 0.7 : 1 })}>
-              <Text style={[s.small, { color: selected ? "#0B0B0D" : available ? "#E4E5EA" : "#FFFFFF55", fontWeight: "800" }]}>{LABELS[option]}</Text>
+              <Text style={[s.small, { color: selected ? "#0B0B0D" : available ? "#E4E5EA" : "#FFFFFF55", fontWeight: "800" }]}>{t(LABELS[option])}</Text>
             </Pressable>;
           })}
         </View>
@@ -107,33 +110,33 @@ export default function BestoTypeScreen() {
           <View style={{ alignItems: "center", gap: 6, opacity: artReady ? 1 : 0 }}>
             <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.06) }} />
             <Text style={[s.small, { fontSize: 12, textAlign: "center" }]}>
-              <Text style={{ color: familyColor(type.primary), fontWeight: "800" }}>{FAMILY_BY_ID[type.primary.family].name}</Text>
-              {type.confidence === "provisional" ? <Text style={{ color: "#B4B7BF" }}>{"  ·  Still forming"}</Text> : null}
+              <Text style={{ color: familyColor(type.primary), fontWeight: "800" }}>{t(FAMILY_BY_ID[type.primary.family].name)}</Text>
+              {type.confidence === "provisional" ? <Text style={{ color: "#B4B7BF" }}>{"  ·  " + t("Still forming")}</Text> : null}
             </Text>
             <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 32, lineHeight: 37, letterSpacing: -0.5, textAlign: "center", ...heavy() }}>
-              {type.primary.name} <Text style={{ color: "#B4B7BF" }}>×</Text> {type.secondary.short}
+              {t(type.primary.name)} <Text style={{ color: "#B4B7BF" }}>×</Text> {t(type.secondary.short)}
             </Text>
-            <Text style={[s.body, { color: "#E4E5EA", textAlign: "center", marginTop: 2 }]}>{type.primary.blurb}</Text>
+            <Text style={[s.body, { color: "#E4E5EA", textAlign: "center", marginTop: 2 }]}>{t(type.primary.blurb)}</Text>
           </View>
           <View style={{ paddingVertical: 14 }}>
             <TypeRadar axes={type.axes} color={familyColor(type.primary)} size={Math.min(270, pairWidth - 28)} overArtwork />
           </View>
           <View style={{ alignItems: "center", gap: 4 }}>
-            <Text style={[s.small, { color: "#E4E5EA", textAlign: "center" }]}><Text style={{ fontWeight: "800", color: "#FFFFFF" }}>Loves </Text>{type.primary.loves}</Text>
-            <Text style={[s.small, { fontSize: 11, color: "#B4B7BF", textAlign: "center" }]}>From {type.basis} {type.basis === 1 ? "title" : "titles"}</Text>
+            <Text style={[s.small, { color: "#E4E5EA", textAlign: "center" }]}><Text style={{ fontWeight: "800", color: "#FFFFFF" }}>{t("Loves")} </Text>{t(type.primary.loves)}</Text>
+            <Text style={[s.small, { fontSize: 11, color: "#B4B7BF", textAlign: "center" }]}>{t(type.basis === 1 ? "From {n} title" : "From {n} titles").replace("{n}", String(type.basis))}</Text>
           </View>
           <RatedHighest type={type} own={own} />
           {dark ? barsAndTraits : <ThemePreviewProvider theme={DARK_WASH_THEME}>{barsAndTraits}</ThemePreviewProvider>}
         </>}
         <Pressable accessibilityRole="link" onPress={() => router.push("/archetypes" as never)} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, opacity: pressed ? 0.7 : 1 })}>
           <Icon name="compass-outline" color="#FFFFFF" />
-          <Text style={[s.link, { flex: 1, color: "#FFFFFF" }]}>Meet all 12 archetypes</Text>
+          <Text style={[s.link, { flex: 1, color: "#FFFFFF" }]}>{t("Meet all 12 archetypes")}</Text>
           <Icon name="chevron-forward" size={18} color="#B4B7BF" />
         </Pressable>
-        <Text style={[s.small, { fontSize: 11, color: "#B4B7BF" }]}>Worked out on this phone from {own ? "your" : "their"} AniList list: what was watched, read, finished, favourited and how it was rated, compared with a typical fan.</Text>
+        <Text style={[s.small, { fontSize: 11, color: "#B4B7BF" }]}>{t("Calculated on this device from AniList history, progress, favourites and ratings compared with a typical fan.")}</Text>
       </ScrollView>}
     {profile && profile.overall.confidence !== "none" && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: -10000, top: 0 }}>
-      <BestoTypeShareCard profile={profile} captureRef={shareCard} who={own ? "MY BESTO TYPE" : `${(params.name || "THEIR").toUpperCase()}'S BESTO TYPE`} />
+      <BestoTypeShareCard profile={profile} captureRef={shareCard} who={own ? t("MY BESTO TYPE") : heading} />
     </View>}
   </SafeAreaView>;
 }
@@ -144,23 +147,24 @@ export default function BestoTypeScreen() {
  */
 function RatedHighest({ type, own }: { type: BestoType; own: boolean }) {
   const { s } = useUI();
+  const t = useStrings();
   const top = AXES.map((axis) => ({ archetype: ARCHETYPE_BY_AXIS[axis], likes: type.likes[axis] }))
     .filter((entry) => entry.likes >= 55)
     .sort((a, b) => b.likes - a.likes)
     .slice(0, 3);
   return <View style={{ gap: 10 }}>
     <View style={{ gap: 2 }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>{own ? "What You Rate Highest" : "What They Rate Highest"}</Text>
-      <Text style={[s.small, { color: "#D0D2D8" }]}>Titles strong in these get {own ? "your" : "their"} best scores, against {own ? "your" : "their"} own average.</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { color: "#FFFFFF" }]}>{t(own ? "What You Rate Highest" : "What They Rate Highest")}</Text>
+      <Text style={[s.small, { color: "#D0D2D8" }]}>{t("50 is average for this member. Higher scores mean better ratings than usual.")}</Text>
     </View>
-    {top.length ? top.map(({ archetype, likes }) => <View key={archetype.id} accessible accessibilityLabel={`${archetype.name}, ${likes} out of 100`} style={{ gap: 6 }}>
+    {top.length ? top.map(({ archetype, likes }) => <View key={archetype.id} accessible accessibilityLabel={`${t(archetype.name)}, ${t("{n} out of 100").replace("{n}", String(likes))}`} style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: familyColor(archetype) }} />
-        <Text style={[s.cardTitle, { flex: 1, fontSize: 14, color: "#FFFFFF" }]}>{archetype.name}</Text>
+        <Text style={[s.cardTitle, { flex: 1, fontSize: 14, color: "#FFFFFF" }]}>{t(archetype.name)}</Text>
         <Text style={[s.small, { color: "#E4E5EA", fontVariant: ["tabular-nums"] }]}>{likes}</Text>
       </View>
       <View style={{ height: 6, borderRadius: 3, backgroundColor: "rgba(255, 255, 255, 0.12)", overflow: "hidden" }}><View style={{ width: `${likes}%`, height: 6, backgroundColor: familyColor(archetype) }} /></View>
-      <Text style={[s.small, { fontSize: 11, color: "#D0D2D8" }]}>{archetype.loves}</Text>
-    </View>) : <Text style={[s.small, { color: "#D0D2D8" }]}>{own ? "Your scores do not lean toward any archetype yet. Rate more titles to see it." : "Their scores do not lean toward any archetype yet."}</Text>}
+      <Text style={[s.small, { fontSize: 11, color: "#D0D2D8" }]}>{t(archetype.loves)}</Text>
+    </View>) : <Text style={[s.small, { color: "#D0D2D8" }]}>{t(own ? "Your scores do not lean toward any archetype yet. Rate more titles to see it." : "Their scores do not lean toward any archetype yet.")}</Text>}
   </View>;
 }

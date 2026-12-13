@@ -293,12 +293,12 @@ export function computeBestoProfile(titles: TasteTitle[], now = new Date()): Bes
   const mangaTitles = titles.filter((title) => title.kind === "manga");
   const anime = animeTitles.length ? computeBestoType(animeTitles, TASTE_NORMS.anime) : null;
   const manga = mangaTitles.length ? computeBestoType(mangaTitles, TASTE_NORMS.manga) : null;
-  const overall = computeBestoType(titles, mixNorms(animeTitles.length / Math.max(1, titles.length)));
-  const animeReady = anime && anime.confidence !== "none";
-  const mangaReady = manga && manga.confidence !== "none";
-  const name = animeReady && mangaReady && anime.primary.id !== manga.primary.id
-    ? `${anime.primary.name} × ${manga.primary.short}`
-    : `${overall.primary.name} × ${overall.secondary.short}`;
+  // Only titles with engagement and a usable vector contribute to the radar.
+  // A long plan-to-read list must not move an anime viewer toward manga norms.
+  const animeBasis = anime?.basis ?? 0;
+  const basis = animeBasis + (manga?.basis ?? 0);
+  const overall = computeBestoType(titles, mixNorms(basis ? animeBasis / basis : 1));
+  const name = `${overall.primary.name} × ${overall.secondary.short}`;
   return { overall, anime, manga, traits: detectTraits(titles, now), name };
 }
 

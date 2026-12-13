@@ -14,6 +14,7 @@ test("Library shares the tab navigator and animated bar, with the same navigatio
   const shared = loadModule("src/components/main-tab-bar.tsx", { "../design/chrome-blur": chromeBlurMock, react: { ...reactMock, memo: fn => fn } });
   const Tabs = Object.assign(() => null, { Screen: "TabScreen" });
   const modules = {
+    "../../data/languages": { useStrings: () => text => text },
     "react": reactMock, "react/jsx-runtime": jsxRuntime,
     "react-native": { View: "View", StyleSheet: { hairlineWidth: 0.5, absoluteFill: {} } },
     "react-native-reanimated": { __esModule: true, default: { View: "AnimatedView" }, useAnimatedStyle: (fn) => fn() },

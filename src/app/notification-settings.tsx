@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +14,7 @@ const DELAYS = [0, 15, 30, 60] as const;
 type Permission = "granted" | "undetermined" | "denied";
 
 export default function NotificationSettings() {
+  const t = useStrings();
   const { c, s } = useUI();
   const userId = currentUserId();
   const [prefs, setPrefs] = useState<AiringAlertPreferences>(DEFAULT_AIRING_ALERTS);
@@ -48,10 +50,10 @@ export default function NotificationSettings() {
     void followedAiringTitles(userId).then(async (shows) => {
       if (!active) return;
       const count = await rescheduleAiringAlerts(shows.map((show) => show.id), prefs);
-      if (active) setSchedule(count ? count + (count === 1 ? " episode alert scheduled." : " episode alerts scheduled.") : "No upcoming episodes scheduled in the next 14 days.");
-    }).catch(() => { if (active) setSchedule("Could not schedule all alerts. Check your connection and phone settings."); });
+      if (active) setSchedule(count ? t(count === 1 ? "{n} episode alert scheduled." : "{n} episode alerts scheduled.").replace("{n}", String(count)) : t("No upcoming episodes scheduled in the next 14 days."));
+    }).catch(() => { if (active) setSchedule(t("Could not schedule all alerts. Check your connection and phone settings.")); });
     return () => { active = false; };
-  }, [ready, episodeAllowed, prefs, permission, userId]);
+  }, [ready, episodeAllowed, prefs, permission, userId, t]);
 
   function change(next: AiringAlertPreferences) {
     setSchedule("");
@@ -70,33 +72,33 @@ export default function NotificationSettings() {
 
   const allowed = permission === "granted";
   return <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
-    <ScreenHeader title="Notifications" />
+    <ScreenHeader title={t("Notifications")} />
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-      <Text style={s.body}>This phone checks AniList for new episodes and social activity. You can choose which alerts to receive.</Text>
+      <Text style={s.body}>{t("This phone checks AniList for new episodes and social activity. You can choose which alerts to receive.")}</Text>
       {permission !== null && !allowed && <View style={{ gap: 12, backgroundColor: c.surface, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16 }}>
-        <Text style={s.cardTitle}>Notifications are off for Besto Friendo</Text>
-        <Text style={s.small}>{permission === "denied" ? "Turn them on in your phone's settings." : "Allow notifications so episode alerts can reach you."}</Text>
-        <Button title={permission === "denied" ? "Open phone settings" : "Turn on notifications"} icon="notifications-outline" onPress={() => void turnOn()} />
+        <Text style={s.cardTitle}>{t("Notifications are off for Besto Friendo")}</Text>
+        <Text style={s.small}>{t(permission === "denied" ? "Turn them on in your phone's settings." : "Allow notifications so episode alerts can reach you.")}</Text>
+        <Button title={t(permission === "denied" ? "Open phone settings" : "Turn on notifications")} icon="notifications-outline" onPress={() => void turnOn()} />
       </View>}
-      {allowed && (!episodeAllowed || !socialAllowed) && <Button title="Check blocked notification channels" onPress={() => void Linking.openSettings()} />}
-      {allowed && episodeAllowed && prefs.enabled && <Text style={s.small}>{schedule || "Checking episode alerts…"}</Text>}
+      {allowed && (!episodeAllowed || !socialAllowed) && <Button title={t("Check blocked notification channels")} onPress={() => void Linking.openSettings()} />}
+      {allowed && episodeAllowed && prefs.enabled && <Text style={s.small}>{schedule || t("Checking episode alerts…")}</Text>}
       <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
         <View style={styles.row}>
-          <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>New episodes</Text><Text style={s.small}>Airing anime on your Watching and Planning lists</Text></View>
+          <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>{t("New episodes")}</Text><Text style={s.small}>{t("Airing anime on your Watching and Planning lists")}</Text></View>
           <Switch accessibilityLabel="New episode alerts" disabled={!ready} value={prefs.enabled} onValueChange={(enabled) => change({ ...prefs, enabled })} trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
         </View>
         <View style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, opacity: prefs.enabled ? 1 : 0.5, flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
-          <Text style={s.cardTitle}>When to alert</Text>
+          <Text style={s.cardTitle}>{t("When to alert")}</Text>
           <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {DELAYS.map((minutes) => {
               const selected = prefs.minutesAfter === minutes;
               return <Pressable key={minutes} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: !prefs.enabled }} disabled={!prefs.enabled} onPress={() => change({ ...prefs, minutesAfter: minutes })}
                 style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: "center", backgroundColor: selected ? c.accentSoft : "transparent", borderWidth: 1, borderColor: selected ? c.accent : c.border, opacity: pressed ? 0.75 : 1 })}>
-                <Text style={{ color: selected ? c.accent : c.text, fontWeight: "700", fontSize: 13 }}>{minutes === 0 ? "When it airs" : `${minutes} min after`}</Text>
+                <Text style={{ color: selected ? c.accent : c.text, fontWeight: "700", fontSize: 13 }}>{minutes === 0 ? t("When it airs") : t("{n} min after").replace("{n}", String(minutes))}</Text>
               </Pressable>;
             })}
           </View>
-          <Text style={s.small}>Streaming sites often post an episode a little after broadcast.</Text>
+          <Text style={s.small}>{t("Streaming sites often post an episode a little after broadcast.")}</Text>
         </View>
       </View>
       {userId && Platform.OS === "android" && <SocialSettings key={userId} id={userId} allowed={allowed && socialAllowed} />}
@@ -105,6 +107,7 @@ export default function NotificationSettings() {
 }
 
 function SocialSettings({ id, allowed }: { id: string; allowed: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const [prefs, setPrefs] = useState<SocialPrefs | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,19 +129,19 @@ function SocialSettings({ id, allowed }: { id: string; allowed: boolean }) {
   }
 
   return <>
-    <Text style={s.sectionTitle}>Social alerts</Text>
-    <Text style={s.small}>Android checks for unread activity about every 15 minutes or later. Battery settings can delay alerts. Message contents stay private.</Text>
+    <Text style={s.sectionTitle}>{t("Social alerts")}</Text>
+    <Text style={s.small}>{t("Android checks for unread activity about every 15 minutes or later. Battery settings can delay alerts. Message contents stay private.")}</Text>
     <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.border }]}>
       {(Object.keys(SOCIAL_LABELS) as Category[]).map((key, index) => (
         <View key={key} style={[styles.row, { minHeight: 54, borderTopWidth: index ? StyleSheet.hairlineWidth : 0, borderTopColor: c.border }]}>
-          <Text style={[s.cardTitle, { flex: 1 }]}>{SOCIAL_LABELS[key]}</Text>
-          <Switch accessibilityLabel={SOCIAL_LABELS[key]} disabled={!prefs || busy || (!allowed && !prefs[key])}
+          <Text style={[s.cardTitle, { flex: 1 }]}>{t(SOCIAL_LABELS[key])}</Text>
+          <Switch accessibilityLabel={t(SOCIAL_LABELS[key])} disabled={!prefs || busy || (!allowed && !prefs[key])}
             value={Boolean(prefs?.[key])} onValueChange={(enabled) => void toggle(key, enabled)}
             trackColor={{ false: c.border, true: c.accent }} thumbColor={c.background} />
         </View>
       ))}
     </View>
-    {error && <Text accessibilityRole="alert" style={s.body}>Could not change background alerts. Check Android background restrictions and try again.</Text>}
+    {error && <Text accessibilityRole="alert" style={s.body}>{t("Could not change background alerts. Check Android background restrictions and try again.")}</Text>}
   </>;
 }
 

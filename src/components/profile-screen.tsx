@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { GestureDetector, type GestureType } from "react-native-gesture-handler";
@@ -20,7 +21,7 @@ import { fetchFollowers, fetchFollowing, fetchUserFeed, saveTextPost, sendMessag
 import { type ProfileReview } from "../data/profile-reviews";
 import { getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { paintProfileActivity, paintProfileReviews, patchProfileActivity, peekProfileActivity, peekProfileReviews, requestProfileRefresh, takeProfileRefresh } from "../data/profile-cache";
-import { ARCHETYPE_BY_AXIS, AXIS_LABELS, BESTO_TYPE_MIN_TITLES, COMPATIBILITY_WEIGHTS, computeCompatibility, useBestoProfile, type Compatibility } from "../data/besto-type";
+import { AXIS_LABELS, BESTO_TYPE_MIN_TITLES, COMPATIBILITY_WEIGHTS, computeCompatibility, useBestoProfile, type Compatibility } from "../data/besto-type";
 import { getProfilePreview } from "../data/profile-preview";
 import { blockUser, isBlocked, unblockUser, useBlockedUsers } from "../data/blocks";
 import { invalidateFeeds } from "../data/feed-cache";
@@ -100,6 +101,7 @@ function useLibrary(userId: string | null, own: boolean, refreshKey = 0) {
 
 /** A member's profile, yours or anyone's: AniList profile, Besto Type, compatibility, list, posts and reviews. */
 export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: string; compareOnOpen?: boolean } = {}) {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -203,12 +205,12 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     }
   }, [refreshing, userId, own, loadProfile]);
 
-  if (viewerId === undefined && !routeId) return <View style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label="Loading profile" /></View>;
+  if (viewerId === undefined && !routeId) return <View style={{ flex: 1, backgroundColor: c.background }}><LoadingSpinner label={t("Loading profile")} /></View>;
   if (!targetId) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 40, paddingHorizontal: 24, gap: 14 }}>
-    <Text accessibilityRole="header" style={s.title}>Your Profile</Text>
-    <Text style={s.body}>Sign in with AniList to see your list, your Besto Type and your posts. Besto Friendo has no accounts of its own: your AniList account is your profile.</Text>
-    <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 48, paddingHorizontal: 22, borderRadius: 24, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Sign In with AniList</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={() => router.push("/settings")}><Text style={s.link}>Settings</Text></Pressable>
+    <Text accessibilityRole="header" style={s.title}>{t("Your Profile")}</Text>
+    <Text style={s.body}>{t("Sign in with AniList to see your list, your Besto Type and your posts. Besto Friendo has no accounts of its own: your AniList account is your profile.")}</Text>
+    <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 48, paddingHorizontal: 22, borderRadius: 24, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>{t("Sign In with AniList")}</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.push("/settings")}><Text style={s.link}>{t("Settings")}</Text></Pressable>
   </View>;
 
   const hidden = Boolean(!own && userId && isBlocked(userId));
@@ -224,7 +226,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
       <LinearGradient pointerEvents="none" colors={[withAlpha(c.background, 0), withAlpha(c.background, 0.95)]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 80 }} />
       {!routeId && <View style={{ position: "absolute", top: insets.top + 6, right: 12, flexDirection: "row", gap: 8 }}>
         {userId && profile?.id === userId && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={() => setSharingProfileId(profile.id)} style={roundButton(c)}><Icon name="share-social-outline" size={20} color="#FFFFFF" /></Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={() => router.push("/settings")} style={roundButton(c)}><Icon name="settings-outline" size={20} color="#FFFFFF" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("Open settings")} onPress={() => router.push("/settings")} style={roundButton(c)}><Icon name="settings-outline" size={20} color="#FFFFFF" /></Pressable>
       </View>}
     </View>
     <View style={{ paddingHorizontal: 20, marginTop: -44, gap: 12 }}>
@@ -239,17 +241,17 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
             <Icon name="heart" size={11} color={c.accent} />
             <Text numberOfLines={1} style={{ color: c.accent, fontSize: 11, fontWeight: "800" }}>{profile.donator.badge}</Text>
           </View>}
-          {profile?.isFollower && !own && <Text style={[s.small, { fontSize: 12 }]}>Follows you</Text>}
+          {profile?.isFollower && !own && <Text style={[s.small, { fontSize: 12 }]}>{t("Follows you")}</Text>}
         </View>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Followers")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.followers ?? 0).toLocaleString()}</Text> followers</Text></Pressable>
-        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Following")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.following ?? 0).toLocaleString()}</Text> following</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Followers")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.followers ?? 0).toLocaleString()}</Text> {t("followers")}</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!userId} onPress={() => setPeopleSheet("Following")}><Text style={s.small}><Text style={{ color: c.text, fontWeight: "800" }}>{(profile?.following ?? 0).toLocaleString()}</Text> {t("following")}</Text></Pressable>
       </View>
       {!own && profile && <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: followBusy, selected: profile.isFollowing }} disabled={followBusy} onPress={() => void toggleFollow()}
           style={({ pressed }) => ({ flex: 1, minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: profile.isFollowing ? c.surface : (c.accentFill ?? c.accent), borderWidth: profile.isFollowing ? 1 : 0, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
-          {followBusy ? <InlineSpinner color={profile.isFollowing ? c.accent : "#FFFFFF"} /> : <Text style={{ color: profile.isFollowing ? c.text : "#FFFFFF", fontWeight: "800" }}>{profile.isFollowing ? "Following" : profile.followRequested ? "Requested" : "Follow"}</Text>}
+          {followBusy ? <InlineSpinner color={profile.isFollowing ? c.accent : "#FFFFFF"} /> : <Text style={{ color: profile.isFollowing ? c.text : "#FFFFFF", fontWeight: "800" }}>{t(profile.isFollowing ? "Following" : profile.followRequested ? "Requested" : "Follow")}</Text>}
         </Pressable>
         {viewerId && !hidden && <PrivateMessageButton key={`${viewerId}:${profile.id}`} recipientId={profile.id} name={profile.name} />}
         {compatibility !== null && <Pressable accessibilityRole="button" disabled={!compatibility} accessibilityState={{ busy: !compatibility, disabled: !compatibility }} accessibilityLabel={compatibility ? `${compatibility.percent}% compatible. Open breakdown` : "Calculating compatibility"} onPress={() => setCompareOpen(true)} style={({ pressed }) => ({ minHeight: 42, minWidth: 88, justifyContent: "center", paddingHorizontal: 10, borderRadius: 21, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.8 : 1 })}>
@@ -260,14 +262,14 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     </View>
     <View accessibilityRole="tablist" style={{ flexDirection: "row", marginTop: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
       {tabs.map((item, index) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: index === activeIndex }} onPress={() => selectTab(index)} style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
-        <Text style={[s.small, { fontWeight: index === activeIndex ? "800" : "600", color: index === activeIndex ? c.text : c.muted }]}>{item}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[s.small, { fontWeight: index === activeIndex ? "800" : "600", color: index === activeIndex ? c.text : c.muted }]}>{t(item)}</Text>
       </Pressable>)}
       <Reanimated.View collapsable={false} pointerEvents="none" style={[{ position: "absolute", bottom: -1, left: 0, height: 3, backgroundColor: (c.accentFill ?? c.accent), borderRadius: 3, width: tabWidth, transform: [{ translateX: activeIndex * tabWidth }] }, indicatorStyle]} />
     </View>
   </View>;
 
   const renderPage = (item: ProfileTab, active: boolean) => {
-    if (!userId) return <LoadingSpinner label="Loading profile" />;
+    if (!userId) return <LoadingSpinner label={t("Loading profile")} />;
     if (item === "Overview") return <Overview profile={profile} libraryError={library.error} besto={besto} compatibility={compatibility} own={own} userId={userId} name={name} onCompare={() => setCompareOpen(true)} myBestoColor={myBesto ? familyColor(myBesto.overall.primary) : undefined} pageSwipeGesture={swipe} />;
     if (item === "Analytics") return <ProfileStatsTab key={`${userId}:${refreshKey}`} userId={userId} library={library.items} libraryLoading={library.loading} own={own} name={name} active={active} pageSwipeGesture={swipe} />;
     if (item === "Library") return <View style={{ paddingHorizontal: 20, paddingTop: 12 }}><ProfileLibrary library={library.items} loading={library.loading} ownProfile={own} signedIn={Boolean(viewerId)} error={library.error} userId={userId} refreshKey={refreshKey} offsets={offsets} scrollRef={scrollRef} viewportHeight={viewportHeight} active={active} /></View>;
@@ -276,10 +278,10 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     return <ReviewsTab key={userId} userId={userId} own={own} refreshKey={refreshKey} />;
   };
 
-  const body = profileState === "missing" ? <Text style={[s.body, { padding: 20 }]}>This AniList member could not be found.</Text>
-    : profileState === "error" && !profile ? <Pressable onPress={() => void loadProfile(true)} style={{ padding: 20 }}><Text style={s.body}>The profile could not be loaded.</Text><Text style={s.link}>Try Again</Text></Pressable>
-      : hidden && userId ? <View style={{ padding: 20, gap: 8 }}><Text style={s.body}>You hid this member. Their posts are hidden on this phone.</Text><Pressable onPress={() => void unblockUser(userId)}><Text style={s.link}>Show Them Again</Text></Pressable></View>
-        : !userId ? <View style={{ paddingTop: 24 }}><LoadingSpinner label="Loading profile" /></View>
+  const body = profileState === "missing" ? <Text style={[s.body, { padding: 20 }]}>{t("This AniList member could not be found.")}</Text>
+    : profileState === "error" && !profile ? <Pressable onPress={() => void loadProfile(true)} style={{ padding: 20 }}><Text style={s.body}>{t("The profile could not be loaded.")}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>
+      : hidden && userId ? <View style={{ padding: 20, gap: 8 }}><Text style={s.body}>{t("You hid this member. Their posts are hidden on this phone.")}</Text><Pressable onPress={() => void unblockUser(userId)}><Text style={s.link}>{t("Show Them Again")}</Text></Pressable></View>
+        : !userId ? <View style={{ paddingTop: 24 }}><LoadingSpinner label={t("Loading profile")} /></View>
           : <GestureDetector gesture={swipe}>
             <View style={{ overflow: "hidden" }}>
               <Reanimated.View collapsable={false} style={[{ width: width * tabs.length, flexDirection: "row", transform: [{ translateX: -activeIndex * width }] }, pageStyle]}>
@@ -307,18 +309,18 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
     {/* The banner runs up behind the status bar, so there is no title bar repeating the name. A light shade keeps the
         clock readable over the banner and over whatever scrolls under it, and the back button floats over both. */}
     <LinearGradient pointerEvents="none" colors={["#000000A0", "#00000000"]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top + 24 }} />
-    {routeId && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={6} style={({ pressed }) => [roundButton(c), { position: "absolute", top: insets.top + 6, left: 12, opacity: pressed ? 0.7 : 1 }]}><Icon name="arrow-back" size={20} color="#FFFFFF" /></Pressable>}
+    {routeId && <Pressable accessibilityRole="button" accessibilityLabel={t("Back")} onPress={() => router.back()} hitSlop={6} style={({ pressed }) => [roundButton(c), { position: "absolute", top: insets.top + 6, left: 12, opacity: pressed ? 0.7 : 1 }]}><Icon name="arrow-back" size={20} color="#FFFFFF" /></Pressable>}
     <PeopleSheet userId={peopleSheet && userId ? userId : null} kind={peopleSheet ?? "Followers"} onClose={() => setPeopleSheet(null)} />
     {compatibility && <CompatibilitySheet visible={compareOpen} onClose={() => setCompareOpen(false)} name={name} compatibility={compatibility} theirLibrary={library.items} myBesto={myBesto ?? null} theirBesto={besto ?? null} width={width} />}
     {profile && !own && userId && <ActionSheet visible={menuOpen} title={name} onClose={() => setMenuOpen(false)} items={[
-      { label: "Open on AniList", icon: "open-outline", onPress: () => { void Linking.openURL(profile.siteUrl).catch(() => undefined); } },
-      { label: "Share Profile", icon: "share-social-outline", onPress: () => setSharingProfileId(profile.id) },
-      { label: "Report on AniList", icon: "flag-outline", onPress: () => reportOnAniList(profile.siteUrl, "member") },
-      ...(viewerId ? [{ label: hidden ? `Show ${name}` : `Hide ${name}`, icon: "eye-off-outline" as const, destructive: !hidden, onPress: () => {
+      { label: t("Open on AniList"), icon: "open-outline", onPress: () => { void Linking.openURL(profile.siteUrl).catch(() => undefined); } },
+      { label: t("Share Profile"), icon: "share-social-outline", onPress: () => setSharingProfileId(profile.id) },
+      { label: t("Report on AniList"), icon: "flag-outline", onPress: () => reportOnAniList(profile.siteUrl, "member") },
+      ...(viewerId ? [{ label: t(hidden ? "Show {name}" : "Hide {name}").replace("{name}", () => name), icon: "eye-off-outline" as const, destructive: !hidden, onPress: () => {
         if (hidden) { void unblockUser(userId); return; }
-        showDialog(`Hide ${name}?`, "Their posts and replies are hidden on this phone, and you unfollow them. AniList has no block list, so they can still see your profile on AniList.", [
-          { text: "Cancel", style: "cancel" },
-          { text: "Hide", style: "destructive", onPress: () => { void blockUser(userId).then(() => showNotice(`${name} is hidden`)); } },
+        showDialog(t("Hide {name}?").replace("{name}", () => name), t("Their posts and replies are hidden on this phone, and you unfollow them. AniList has no block list, so they can still see your profile on AniList."), [
+          { text: t("Cancel"), style: "cancel" },
+          { text: t("Hide"), style: "destructive", onPress: () => { void blockUser(userId).then(() => showNotice(t("{name} is hidden").replace("{name}", () => name))); } },
         ]);
       } }] : []),
     ]} />}
@@ -370,55 +372,56 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
   profile: UserProfile | null; libraryError: string; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null | undefined;
   own: boolean; userId: string; name: string; onCompare: () => void; myBestoColor?: string; pageSwipeGesture?: GestureType;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 22 }}>
     {profile?.about?.trim()
       ? <ProfileBio key={userId} source={profile.about} own={own} />
       : own && profile ? <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL("https://anilist.co/settings").catch(() => undefined); }} style={{ padding: 14, borderRadius: 16, ...raised(c), gap: 4 }}>
-        <Text style={s.cardTitle}>Add an About section</Text>
-        <Text style={s.small}>Your AniList bio shows here. Write it in AniList&apos;s settings.</Text>
+        <Text style={s.cardTitle}>{t("Add an About section")}</Text>
+        <Text style={s.small}>{t("Your AniList bio shows here. Write it in AniList's settings.")}</Text>
       </Pressable> : null}
     {besto === undefined || (besto && besto.overall.confidence !== "none")
       ? <View style={{ gap: 10 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>{own ? "Your Besto Type" : `${name}'s Besto Type`}</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t(own ? "Your Besto Type" : "{name}'s Besto Type").replace("{name}", () => name)}</Text>
         <View style={{ minHeight: TYPE_CARD_HEIGHT, justifyContent: "center" }}>
-          {besto === undefined ? <CalculatingCard label="Calculating Besto Type" minHeight={TYPE_CARD_HEIGHT} />
+          {besto === undefined ? <CalculatingCard label={t("Calculating Besto Type")} minHeight={TYPE_CARD_HEIGHT} />
             : <BestoTypeCard compact profile={besto} onPress={() => router.push({ pathname: "/besto-type", params: own ? {} : { id: userId, name } } as never)} />}
         </View>
       </View>
       : <View style={{ padding: 16, borderRadius: 18, ...raised(c), gap: 6 }}>
-          <Text style={s.cardTitle}>{own ? "Your Besto Type is still forming" : `${name}'s Besto Type is still forming`}</Text>
-          <Text style={s.small}>{libraryError || "It appears automatically after " + BESTO_TYPE_MIN_TITLES + " anime or manga ratings."}</Text>
-          {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")}><Text style={s.link}>Rate Some Titles</Text></Pressable>}
+          <Text style={s.cardTitle}>{t(own ? "Your Besto Type is still forming" : "{name}'s Besto Type is still forming").replace("{name}", () => name)}</Text>
+          <Text style={s.small}>{libraryError || t("It appears automatically after {n} anime or manga ratings.").replace("{n}", String(BESTO_TYPE_MIN_TITLES))}</Text>
+          {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")}><Text style={s.link}>{t("Rate Some Titles")}</Text></Pressable>}
         </View>}
-    {compatibility === undefined ? <CalculatingCard label="Calculating compatibility" minHeight={COMPATIBILITY_CARD_HEIGHT} /> : compatibility && <Pressable accessibilityRole="button" onPress={onCompare} style={({ pressed }) => ({ minHeight: COMPATIBILITY_CARD_HEIGHT, justifyContent: "center", padding: 16, borderRadius: 18, ...raised(c), overflow: "hidden", gap: 8, opacity: pressed ? 0.8 : 1 })}>
+    {compatibility === undefined ? <CalculatingCard label={t("Calculating compatibility")} minHeight={COMPATIBILITY_CARD_HEIGHT} /> : compatibility && <Pressable accessibilityRole="button" onPress={onCompare} style={({ pressed }) => ({ minHeight: COMPATIBILITY_CARD_HEIGHT, justifyContent: "center", padding: 16, borderRadius: 18, ...raised(c), overflow: "hidden", gap: 8, opacity: pressed ? 0.8 : 1 })}>
       {/* Their colour shading into yours: the one wash that carries two people. */}
       <BestoWash first={besto ? familyColor(besto.overall.primary) : c.accent} second={myBestoColor} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Text style={{ color: c.text, fontSize: 34, ...heavy() }}>{compatibility.percent}%</Text>
-        <View style={{ flex: 1 }}><Text style={s.cardTitle}>{BAND_WORDS[compatibility.band]}</Text><Text style={s.small}>Your taste compared with {name}&apos;s</Text></View>
+        <View style={{ flex: 1 }}><Text style={s.cardTitle}>{t(BAND_WORDS[compatibility.band])}</Text><Text style={s.small}>{t("Your taste compared with {name}'s").replace("{name}", () => name)}</Text></View>
         <Icon name="chevron-forward" size={18} color={c.muted} />
       </View>
-      {!!compatibility.theyIntroduce.length && <Text style={s.small}>{name} could get you into {compatibility.theyIntroduce.slice(0, 2).map((axis) => AXIS_LABELS[axis]).join(" and ")}.</Text>}
+      {!!compatibility.theyIntroduce.length && <Text style={s.small}>{t("{name} could get you into {topics}.").replace("{topics}", compatibility.theyIntroduce.slice(0, 2).map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
     </Pressable>}
     {!!profile?.favourites.anime.length && <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Anime</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Favourite Anime")}</Text>
       <ProfilePosterRow items={profile.favourites.anime.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" pageSwipeGesture={pageSwipeGesture} />
     </View>}
     {!!profile?.favourites.manga.length && <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Manga</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Favourite Manga")}</Text>
       <ProfilePosterRow items={profile.favourites.manga.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" pageSwipeGesture={pageSwipeGesture} />
     </View>}
-    {!!profile?.favourites.characters.length && <FavouritePeople title="Favourite Characters" people={profile.favourites.characters}
+    {!!profile?.favourites.characters.length && <FavouritePeople title={t("Favourite Characters")} people={profile.favourites.characters}
       describe={() => "Opens character"}
       onOpen={(person) => router.push({ pathname: "/character/[id]" as never, params: { id: String(person.id) } } as never)}
       pageSwipeGesture={pageSwipeGesture} />}
-    {!!profile?.favourites.staff.length && <FavouritePeople title="Favourite Staff" people={profile.favourites.staff}
+    {!!profile?.favourites.staff.length && <FavouritePeople title={t("Favourite Staff")} people={profile.favourites.staff}
       detail={(person) => (person as FavouriteStaff).role} describe={() => "Opens staff"}
       onOpen={(person) => router.push({ pathname: "/staff/[id]" as never, params: { id: String(person.id) } } as never)}
       pageSwipeGesture={pageSwipeGesture} />}
     {!!profile?.favourites.studios.length && <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Favourite Studios</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Favourite Studios")}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {profile.favourites.studios.map((studio) => <Pressable key={studio.id} accessibilityRole="link" accessibilityLabel={studio.name}
           onPress={() => router.push({ pathname: "/studio/[id]" as never, params: { id: String(studio.id) } } as never)}
@@ -428,12 +431,13 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
       </View>
     </View>}
     {profile && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(profile.siteUrl).catch(() => undefined); }} style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 }}>
-      <Text style={s.link}>Open on AniList</Text><Icon name="open-outline" size={15} color={c.link ?? c.accent} />
+      <Text style={s.link}>{t("Open on AniList")}</Text><Icon name="open-outline" size={15} color={c.link ?? c.accent} />
     </Pressable>}
   </View>;
 }
 
 function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: string; own: boolean; viewerId: string | null; name: string; refreshKey: number }) {
+  const t = useStrings();
   const { s } = useUI();
   const { showNotice } = useNoticeActions();
   // The first page saved from the last visit is on screen at once; AniList's answer replaces it.
@@ -488,17 +492,17 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
     void toggleLike(post.id, "ACTIVITY").then(update, () => update({ liked: post.liked, likeCount: post.likeCount }));
   }
   return <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
-    {viewerId && <PostComposer placeholder={own ? "What are you watching or reading?" : `Write publicly on ${name}'s profile`} submitLabel={own ? "Post" : "Post publicly"} onSubmit={async (text) => {
+    {viewerId && <PostComposer placeholder={t(own ? "What are you watching or reading?" : "Write publicly on {name}'s profile").replace("{name}", () => name)} submitLabel={t(own ? "Post" : "Post publicly")} onSubmit={async (text) => {
       const post = own ? await saveTextPost(text) : await sendMessage(userId, text, false);
       setPosts((current) => [post, ...current]);
       if (own) patchProfileActivity(userId, (current) => [post, ...current]);
       invalidateFeeds();
     }} />}
-    {loading && !posts.length && <FeedSkeleton label="Loading posts" rows={3} />}
-    {!!error && <Pressable onPress={loadNext}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
-    {!loading && !error && !posts.length && <Text style={[s.small, { paddingVertical: 12 }]}>No posts yet.</Text>}
+    {loading && !posts.length && <FeedSkeleton label={t("Loading posts")} rows={3} />}
+    {!!error && <Pressable onPress={loadNext}><Text style={s.small}>{error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>}
+    {!loading && !error && !posts.length && <Text style={[s.small, { paddingVertical: 12 }]}>{t("No posts yet.")}</Text>}
     {posts.filter((post) => !isBlocked(post.user.id)).map((post) => <PostCard key={post.key} post={post} now={now} onLike={like} onMenu={setMenuPost} />)}
-    {hasMore && posts.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={loadNext} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
+    {hasMore && posts.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={loadNext} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>{t("Show More")}</Text>}</Pressable>}
     <PostMenu post={menuPost} viewerId={viewerId} onClose={() => setMenuPost(null)}
       onDelete={(post) => { void deletePost(post.id).then(() => { setPosts((current) => current.filter((row) => row.id !== post.id)); patchProfileActivity(userId, (current) => current.filter((row) => row.id !== post.id)); invalidateFeeds(); }, (cause: unknown) => showNotice(messageOf(cause, "The post could not be deleted."))); }}
       onHide={(post) => { void blockUser(post.user.id); }} />
@@ -506,6 +510,7 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
 }
 
 function ReviewsTab({ userId, own, refreshKey }: { userId: string; own: boolean; refreshKey: number }) {
+  const t = useStrings();
   const { s } = useUI();
   const [reviews, setReviews] = useState<ProfileReview[] | null>(() => peekProfileReviews(userId)?.length ? peekProfileReviews(userId)! : null);
   const [error, setError] = useState("");
@@ -524,12 +529,13 @@ function ReviewsTab({ userId, own, refreshKey }: { userId: string; own: boolean;
   return <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 12 }}>
     {!reviews && !error && <ReviewCardsSkeleton author={false} />}
     {!!error && <Text style={s.small}>{error}</Text>}
-    {reviews && !reviews.length && <Text style={s.small}>{own ? "You have not written an AniList review yet. Open a title and choose Write a Review." : "No reviews yet."}</Text>}
+    {reviews && !reviews.length && <Text style={s.small}>{t(own ? "You have not written an AniList review yet. Open a title and choose Write a Review." : "No reviews yet.")}</Text>}
     {reviews?.map((review) => <ProfileReviewCard key={review.id} review={review} lines={3} />)}
   </View>;
 }
 
 function PeopleSheet({ userId, kind, onClose }: { userId: string | null; kind: "Followers" | "Following"; onClose: () => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -560,7 +566,7 @@ function PeopleSheet({ userId, kind, onClose }: { userId: string | null; kind: "
   }, [userId, load]);
   return <SheetModal visible={Boolean(userId)} onClose={onClose} closeLabel={`Close ${kind.toLowerCase()}`} grabber>
     <View style={{ height: height * 0.7, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 18, paddingBottom: insets.bottom }}>
-      <Text accessibilityRole="header" style={[s.sectionTitle, { paddingHorizontal: 18, paddingBottom: 8 }]}>{kind}</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { paddingHorizontal: 18, paddingBottom: 8 }]}>{t(kind)}</Text>
       <FlatList removeClippedSubviews={false} data={people.filter((person) => !isBlocked(person.id))} keyExtractor={(person) => person.id} contentContainerStyle={{ paddingHorizontal: 18 }}
         onEndReached={() => { if (userId && hasMore && !loading) { setLoading(true); void load(userId, page + 1); } }} onEndReachedThreshold={0.5}
         renderItem={({ item }) => <Pressable accessibilityRole="link" onPress={() => { onClose(); setTimeout(() => openProfile(item), 140); }} style={({ pressed }) => ({ minHeight: 60, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, opacity: pressed ? 0.7 : 1 })}>
@@ -568,7 +574,7 @@ function PeopleSheet({ userId, kind, onClose }: { userId: string | null; kind: "
           <Text numberOfLines={1} style={[s.cardTitle, { flex: 1 }]}>{item.name}</Text>
           <Icon name="chevron-forward" size={17} color={c.muted} />
         </Pressable>}
-        ListEmptyComponent={loading ? <LoadingSpinner label={`Loading ${kind.toLowerCase()}`} /> : <Text style={[s.small, { paddingVertical: 20 }]}>Nobody here yet.</Text>}
+        ListEmptyComponent={loading ? <LoadingSpinner label={`Loading ${kind.toLowerCase()}`} /> : <Text style={[s.small, { paddingVertical: 20 }]}>{t("Nobody here yet.")}</Text>}
         ListFooterComponent={loading && people.length ? <View style={{ padding: 14, alignItems: "center" }}><InlineSpinner /></View> : null} />
     </View>
   </SheetModal>;
@@ -579,6 +585,7 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
   visible: boolean; onClose: () => void; name: string; compatibility: Compatibility; theirLibrary: Anime[];
   myBesto: ReturnType<typeof useBestoProfile> | null; theirBesto: ReturnType<typeof useBestoProfile> | null; width: number;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -586,7 +593,7 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
   // Each factor's score is a share from 0 to 1 (computeCompatibility), so it is scaled to a percentage here. It used to
   // be printed as it was, which rounded every bar to 0% or 1% beside a 64% match.
   const factor = (label: string, value: { score: number } | null, weight: number) => { const percent = value ? Math.round(value.score * 100) : 0; return <View key={label} style={{ gap: 4 }}>
-    <View style={{ flexDirection: "row" }}><Text style={[s.small, { flex: 1, color: c.text, fontWeight: "700" }]}>{label} <Text style={{ color: c.muted, fontWeight: "400" }}>({Math.round(weight * 100)}%)</Text></Text><Text style={[s.small, { fontVariant: ["tabular-nums"] }]}>{value ? `${percent}%` : "Not enough yet"}</Text></View>
+    <View style={{ flexDirection: "row" }}><Text style={[s.small, { flex: 1, color: c.text, fontWeight: "700" }]}>{t(label)} <Text style={{ color: c.muted, fontWeight: "400" }}>({Math.round(weight * 100)}%)</Text></Text><Text style={[s.small, { fontVariant: ["tabular-nums"] }]}>{value ? `${percent}%` : t("Not enough yet")}</Text></View>
     <View style={{ height: 8, borderRadius: 4, backgroundColor: c.border, overflow: "hidden" }}><View style={{ width: `${percent}%`, height: 8, borderRadius: 4, backgroundColor: (c.accentFill ?? c.accent) }} /></View>
   </View>; };
   const myColor = myBesto ? familyColor(myBesto.overall.primary) : c.accent;
@@ -595,12 +602,12 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
     <ScrollView style={{ maxHeight: height * 0.85, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 18 }}>
       <View style={{ alignItems: "center", gap: 4 }}>
         <Text style={{ color: c.accent, fontSize: 48, lineHeight: 54, ...heavy() }}>{compatibility.percent}%</Text>
-        <Text style={s.cardTitle}>{BAND_WORDS[compatibility.band]}</Text>
-        <Text style={s.small}>You and {name}, worked out on this phone from your AniList lists</Text>
+        <Text style={s.cardTitle}>{t(BAND_WORDS[compatibility.band])}</Text>
+        <Text style={s.small}>{t("You and {name}, worked out on this phone from your AniList lists").replace("{name}", () => name)}</Text>
       </View>
       {myBesto && theirBesto && <View style={{ alignItems: "center", gap: 6 }}>
         <TypeRadar axes={myBesto.overall.axes} color={myColor} compare={{ axes: theirBesto.overall.axes, color: theirColor }} size={Math.min(260, width - 80)} />
-        <Text style={[s.small, { textAlign: "center" }]}><Text style={{ color: myColor, fontWeight: "800" }}>You: {myBesto.name}</Text>{"\n"}<Text style={{ color: theirColor, fontWeight: "800" }}>{name}: {theirBesto.name}</Text></Text>
+        <Text style={[s.small, { textAlign: "center" }]}><Text style={{ color: myColor, fontWeight: "800" }}>{t("You")}: {t(myBesto.overall.primary.name)} × {t(myBesto.overall.secondary.short)}</Text>{"\n"}<Text style={{ color: theirColor, fontWeight: "800" }}>{name}: {t(theirBesto.overall.primary.name)} × {t(theirBesto.overall.secondary.short)}</Text></Text>
       </View>}
       <View style={{ gap: 12 }}>
         {factor("Ratings", compatibility.factors.ratings, COMPATIBILITY_WEIGHTS.ratings)}
@@ -608,18 +615,18 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
         {factor("Themes", compatibility.factors.themes, COMPATIBILITY_WEIGHTS.themes)}
         {factor("Favourites", compatibility.factors.favourites, COMPATIBILITY_WEIGHTS.favourites)}
       </View>
-      {!!compatibility.theyIntroduce.length && <Text style={s.body}>{name} leans into <Text style={{ fontWeight: "800" }}>{compatibility.theyIntroduce.map((axis) => ARCHETYPE_BY_AXIS[axis].short).join(", ")}</Text> more than you do.</Text>}
-      {!!compatibility.youIntroduce.length && <Text style={s.body}>You could get {name} into <Text style={{ fontWeight: "800" }}>{compatibility.youIntroduce.map((axis) => ARCHETYPE_BY_AXIS[axis].short).join(", ")}</Text>.</Text>}
+      {!!compatibility.theyIntroduce.length && <Text style={s.body}>{t("{name} leans into {topics} more than you do.").replace("{topics}", compatibility.theyIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
+      {!!compatibility.youIntroduce.length && <Text style={s.body}>{t("You could get {name} into {topics}.").replace("{topics}", compatibility.youIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
       {!!compatibility.sharedLoves.length && <View style={{ gap: 8 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>You Both Love</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t("You Both Love")}</Text>
         <ProfilePosterRow items={compatibility.sharedLoves.flatMap((id) => { const anime = byId.get(id); return anime ? [{ id, title: anime.title, cover: anime.cover }] : []; })} />
       </View>}
       {!!compatibility.theirPicks.length && <View style={{ gap: 8 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>{name}&apos;s Picks for You</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t("{name}'s Picks for You").replace("{name}", () => name)}</Text>
         <ProfilePosterRow items={compatibility.theirPicks.flatMap((id) => { const anime = byId.get(id); return anime ? [{ id, title: anime.title, cover: anime.cover, score: anime.score }] : []; })} showScore />
       </View>}
       {!!compatibility.biggestGaps.length && <View style={{ gap: 8 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>Biggest Disagreements</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t("Biggest Disagreements")}</Text>
         {compatibility.biggestGaps.slice(0, 5).map(([id, mine, theirs]) => <View key={id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text }]}>{byId.get(id)?.title ?? "Title"}</Text>
           <Text style={[s.small, { color: myColor, fontWeight: "800" }]}>{mine.toFixed(1)}</Text>

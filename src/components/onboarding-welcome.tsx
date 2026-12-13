@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useMemo, useState } from "react";
 import { Animated, Easing, Image, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -57,6 +58,7 @@ function Column({ shows, column, live, onLoad }: { shows: WelcomeShow[]; column:
 }
 
 export function OnboardingWelcome({ shows, onStart, onLogin }: { shows: WelcomeShow[]; onStart: () => void; onLogin: () => void }) {
+  const t = useStrings();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -111,12 +113,12 @@ export function OnboardingWelcome({ shows, onStart, onLogin }: { shows: WelcomeS
     </Animated.View>
 
     <Animated.View style={{ position: "absolute", left: 0, right: 0, top: logoTop + LOGO_H + 22, alignItems: "center", paddingHorizontal: 32, opacity: uiFade }}>
-      <Text style={{ color: "#FFFFFFD9", fontSize: 18, lineHeight: 24, fontWeight: "700", letterSpacing: 0.2, textAlign: "center" }}>Anime • Fandom • Friends</Text>
+      <Text style={{ color: "#FFFFFFD9", fontSize: 18, lineHeight: 24, fontWeight: "700", letterSpacing: 0.2, textAlign: "center" }}>{t("Anime • Fandom • Friends")}</Text>
     </Animated.View>
 
     <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: Math.max(28, insets.bottom + 16), alignItems: "center", gap: 10, paddingHorizontal: 32, opacity: uiFade }}>
-      <Pressable accessibilityRole="button" onPress={onStart} style={({ pressed }) => ({ width: "100%", maxWidth: 320, height: 46, borderRadius: 23, backgroundColor: ACCENT, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}><Text style={{ color: ACCENT_TEXT, fontSize: 15, fontWeight: "800" }}>Get Started</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={onLogin} style={({ pressed }) => ({ width: "100%", maxWidth: 320, height: 46, borderRadius: 23, borderWidth: 1.5, borderColor: "#FFFFFF55", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1 })}><Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "800" }}>I Already Use AniList</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={onStart} style={({ pressed }) => ({ width: "100%", maxWidth: 320, height: 46, borderRadius: 23, backgroundColor: ACCENT, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}><Text style={{ color: ACCENT_TEXT, fontSize: 15, fontWeight: "800" }}>{t("Get Started")}</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={onLogin} style={({ pressed }) => ({ width: "100%", maxWidth: 320, height: 46, borderRadius: 23, borderWidth: 1.5, borderColor: "#FFFFFF55", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1 })}><Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "800" }}>{t("I Already Use AniList")}</Text></Pressable>
     </Animated.View>
   </View>;
 }

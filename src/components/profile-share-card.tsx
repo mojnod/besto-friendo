@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Image } from "expo-image";
@@ -44,6 +45,7 @@ export function ProfileShareCard({ profile, type, width, viewRef, avatarVisible,
   onArtworkError: () => void;
 }) {
   const scale = width / CARD_WIDTH;
+  const t = useStrings();
   const color = type ? familyColor(type.primary) : "#F25C61";
   const bright = lift(color, 0.36);
   const avatar = (type ? 52 : 138) * scale;
@@ -73,8 +75,8 @@ export function ProfileShareCard({ profile, type, width, viewRef, avatarVisible,
           <ProfileShareCharacter id={type.primary.id} scale={scale} onDisplay={onArtReady} onError={onArtworkError} />
         </View>
         <Text allowFontScaling={false} style={{ color: bright, fontSize: 10 * scale, fontWeight: "800", letterSpacing: 1.5 * scale }}>BESTO TYPE</Text>
-        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", marginTop: 2 * scale, fontSize: 31 * scale, lineHeight: 35 * scale, letterSpacing: -0.5 * scale, textAlign: "center", ...heavy() }}>{type.primary.name}</Text>
-        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: MUTED, fontSize: 19 * scale, lineHeight: 23 * scale, textAlign: "center", ...heavy() }}>× {type.secondary.short}</Text>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: "#FFFFFF", marginTop: 2 * scale, fontSize: 31 * scale, lineHeight: 35 * scale, letterSpacing: -0.5 * scale, textAlign: "center", ...heavy() }}>{t(type.primary.name)}</Text>
+        <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ color: MUTED, fontSize: 19 * scale, lineHeight: 23 * scale, textAlign: "center", ...heavy() }}>× {t(type.secondary.short)}</Text>
       </View>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", marginTop: 6 * scale }}>
         <View style={{ backgroundColor: "#0B0B0DB0", borderRadius: 999, padding: 9 * scale, borderWidth: scale, borderColor: "#FFFFFF18" }}>

@@ -16,6 +16,7 @@ function calendar() {
   vm.runInNewContext(compile("src/data/airing-schedule.ts"), { exports: schedule, Date, require: () => ({ createKeyedCache: () => ({}) }) });
   vm.runInNewContext(compile("src/data/schedule-calendar.ts"), { exports: calendar, Date, require: () => schedule });
   const modules = {
+    "../data/languages": { useLanguages: () => ({ locale: "en" }), useStrings: () => key => key },
     react: { memo: (fn) => fn, useCallback: (fn) => fn, useMemo: (fn) => fn(), useState: (value) => [value, () => {}] },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Pressable: "Pressable", RefreshControl: "RefreshControl", Text: "Text", View: "View", useWindowDimensions: () => ({ width: 375, fontScale: 1 }) },
@@ -78,7 +79,7 @@ test("Today's preview shares calendar posters, limits each day, and leaves verti
   const cell = posters[0].type(posters[0].props);
   assert.match(cell.props.accessibilityLabel, /episode 5/);
   cell.props.onPress(); assert.equal(s.pushed[0].params.id, "1");
-  assert.ok(nodes(tree).some((node) => node.type === "Text" && Array.isArray(node.props.children) && node.props.children.join("") === "+3 more"));
+  assert.ok(nodes(tree).some((node) => node.type === "Text" && node.props.children === "+3 more"));
   assert.ok(nodes(tree).some((node) => node.type === "Text" && node.props.children === "No airings"));
   const today = components.find((node) => node.props.day?.today);
   assert.match(today.type(today.props).props.accessibilityLabel, /Today/);

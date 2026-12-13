@@ -43,9 +43,9 @@
         "applicationCategory": "EntertainmentApplication",
         "image": "https://bestofriendo.com/img/share.jpg",
         "screenshot": [
-          "https://bestofriendo.com/img/screens/home.webp",
+          "https://bestofriendo.com/img/screens/today.jpg",
           "https://bestofriendo.com/img/screens/library.webp",
-          "https://bestofriendo.com/img/screens/besto-type.webp"
+          "https://bestofriendo.com/img/screens/type-scores.jpg"
         ],
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -54,7 +54,7 @@
   }
   </script>
   <link rel="preload" href="/fonts/bricolage-800.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=20261211a">
+  <link rel="stylesheet" href="/styles.css?v=20261213a">
 </head>
 <body>
   <!--
@@ -84,70 +84,51 @@
   <main>
     <div class="hero">
       <div class="wrap">
-        <img class="hero-art" src="/img/hero-friends.webp?v=3" alt="Two Besto Type characters, the Eccentric and the Mastermind, clasping hands like old friends" width="1400" height="1096" fetchpriority="high">
-        <p class="eyebrow">Anime &bull; Fandom &bull; Friends</p>
-        <h1>Find your <span class="nowrap">Besto Friendo.</span></h1>
-        <p class="lede">An AniList app that feels like yours. Track anime and manga, see what airs next, find your Besto Type and compare taste with friends. Free, open source, and built entirely on AniList.</p>
-        <div class="actions">
-          <a class="button primary" href="https://groups.google.com/g/bestofriendo">Join Closed Beta</a>
-          <a class="button ghost" href="https://github.com/mojnod/besto-friendo">View on GitHub</a>
+        <div class="hero-copy">
+          <p class="eyebrow">Anime &bull; Fandom &bull; Friends</p>
+          <h1>Find your<br><span class="nowrap">Besto Friendo.</span></h1>
+          <p class="lede">Keep track of anime and manga on AniList. Discover what makes a story click for you, then find people who feel the same way.</p>
+          <div class="actions">
+            <a class="button primary" href="https://groups.google.com/g/bestofriendo">Join Closed Beta</a>
+            <a class="button ghost" href="https://github.com/mojnod/besto-friendo">View on GitHub</a>
+          </div>
+          <p class="beta-note">Closed beta for Android: join the <a href="https://groups.google.com/g/bestofriendo">Google Group</a>, opt in on <a href="https://play.google.com/apps/testing/com.bestofriendo.app">Google Play Testing</a>, then install from <a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">Google Play</a>.</p>
         </div>
-        <p class="beta-note">Closed beta for Android: join the <a href="https://groups.google.com/g/bestofriendo">Google Group</a>, opt in on <a href="https://play.google.com/apps/testing/com.bestofriendo.app">Google Play Testing</a>, then install from <a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">Google Play</a>.</p>
+        <div class="hero-phones">
+          <div class="phone"><img src="/img/screens/library.webp" alt="AniList library with progress and quick episode logging" width="540" height="1152"></div>
+          <div class="phone"><img src="/img/screens/compatibility.webp" alt="A 57% taste match with two overlapping radar charts and a breakdown of shared ratings" width="540" height="1152" fetchpriority="high"></div>
+        </div>
       </div>
     </div>
 
     <section id="features">
       <div class="wrap">
-        <h2>Everything on your AniList, and a little more</h2>
-        <p class="section-lede">Your library, ratings, follows and posts stay on your AniList account. Everything else is worked out on your phone.</p>
+        <h2>From your next episode to your next favourite</h2>
+        <p class="section-lede">Sign in with AniList to bring your library, ratings and friends with you.</p>
         <div class="features">
-        <div class="feature">
-          <div><span class="tag">Today</span><h3>Pick up where you left off</h3><p>Home opens on what you're in the middle of: the next episode or chapter up, how many new ones are out, and a one-tap button to log it. Shows with a fresh episode sit along the top.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/home.webp?v=2" alt="Home screen: Fool Night up next with a Log Ep 7 button, and shows with new episodes" width="540" height="1152" decoding="async"></div></div>
+          <article class="feature">
+            <div class="phone"><img src="/img/screens/today.jpg" alt="Kingdom up next, with a button to log chapter 705 and upcoming episodes below" loading="lazy" width="591" height="1280"></div>
+            <span class="tag">Today</span><h3>Keep your place</h3><p>Log an episode or chapter in one tap. Tap an airing show to jump straight into that episode’s discussion.</p>
+          </article>
+          <article class="feature">
+            <div class="phone"><img src="/img/screens/type-scores.jpg" alt="Besto Type results showing the highest-rated themes and scores for all twelve archetypes" loading="lazy" width="591" height="1280"></div>
+            <span class="tag">Besto Type</span><h3>See what you rate highest</h3><p>Rate 20 titles to unlock your Besto Type. Compare your anime and manga tastes and see which themes you consistently rate above your average.</p>
+          </article>
+          <article class="feature">
+            <div class="phone"><img src="/img/screens/browse.webp" alt="Personalized anime picks in Search with genre and format filters" loading="lazy" width="540" height="1152"></div>
+            <span class="tag">Discover</span><h3>Find a story that fits</h3><p>Browse picks based on your ratings. See why a title fits your taste, check your predicted score and add it to your list.</p>
+          </article>
         </div>
-        <div class="feature">
-          <div><span class="tag">Library</span><h3>Anime and manga, side by side</h3><p>Your AniList lists with status, progress, scores, rewatches and dates. Log the next episode or chapter in one tap, and it syncs both ways.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/library.webp?v=2" alt="Library screen: shows being watched with episode progress" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        <div class="feature">
-          <div><span class="tag">Besto Type</span><h3>Find your Besto Type</h3><p>Twelve archetypes in four families, read from what you watch and how you rate it. You get a main type and a second one, a taste chart across twelve themes, and a separate read for anime and for manga. It sharpens as your list grows, and it is worked out on your phone.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/besto-type.webp?v=2" alt="Besto Type screen: The Lorekeeper × Mastermind, drawn as their two characters, with a taste chart" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        <div class="feature share">
-          <div><span class="tag">Share</span><h3>Cards made for sharing</h3><p>Post your AniList profile, your Besto Type, or a recap of your season or year. Share a ready-made card to your story or group chat.</p></div>
-          <div class="share-shot"><img src="/img/screens/share-card.webp" alt="Besto Type share card: The Mastermind × Lorekeeper, with a taste chart and top archetypes" width="540" height="960" decoding="async"></div>
-        </div>
-        <div class="feature">
-          <div><span class="tag">Compatibility</span><h3>See how your taste lines up</h3><p>Compare with any AniList member: ratings you share, archetypes, genres and favourites, and the shows you disagree on most.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/compatibility.webp" alt="Compatibility breakdown: a 57% match with two overlaid taste charts and the score behind each part" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        <div class="feature">
-          <div><span class="tag">Schedule</span><h3>Know what airs next</h3><p>A weekly schedule of the season and airing alerts for the shows you follow. Today keeps what already aired, so nothing slips past.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/schedule.webp" alt="Weekly airing schedule with posters by day" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        <div class="feature widget">
-          <div><span class="tag">Widget</span><h3>Up Next on your home screen</h3><p>The next episodes of the shows you're watching, with the day and time each one airs in your own time zone. Tap a show to open it.</p></div>
-          <div class="widget-shot"><img src="/img/screens/widget.webp" alt="Up Next widget listing four shows with their next episode and air time" width="654" height="543" decoding="async"></div>
-        </div>
-        <div class="feature">
-          <div><span class="tag">Social</span><h3>Your AniList feed</h3><p>Posts, replies, likes and follows from the people you follow, plus reviews, forums and episode discussions, with AniList's own formatting.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/feed.webp" alt="Feed of AniList activity from people you follow" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        <div class="feature">
-          <div><span class="tag">Browse</span><h3>Browse everything</h3><p>Search and filter by genre, tag, season and format, with picks for you and pages for characters, staff and studios.</p></div>
-          <div class="phone"><div class="screen"><img src="/img/screens/browse.webp?v=2" alt="Search screen with filters and recommended posters" width="540" height="1152" decoding="async"></div></div>
-        </div>
-        </div>
-        <h3 class="more-title">Also in the app</h3>
+        <h3 class="more-title">More ways to use Besto Friendo</h3>
         <div class="grid more">
-          <div class="card"><h3>Season and year recaps</h3><p>What you watched, how long it took and how you rated it, for any season or year you have dates for.</p></div>
-          <div class="card"><h3>Quick Rate</h3><p>Score what you've watched one card at a time. Unrated titles come first, so an imported list fills in fast.</p></div>
-          <div class="card"><h3>Episode discussions</h3><p>Each episode's AniList forum thread, plus what the people you follow said about it.</p></div>
-          <div class="card"><h3>Reviews</h3><p>Read AniList reviews on every title, and write your own.</p></div>
-          <div class="card"><h3>Characters, staff and studios</h3><p>Pages for everyone behind a show, and everything else they've worked on.</p></div>
-          <div class="card"><h3>Title history</h3><p>Every status change and logged episode for a title, newest first.</p></div>
-          <div class="card"><h3>Notifications</h3><p>Your AniList notifications, cleared on AniList when you read them here.</p></div>
-          <div class="card"><h3>Your home, your way</h3><p>Choose and reorder the sections on Home.</p></div>
+          <div class="card"><h3>Find similar people</h3><p>Compare your ratings, favourites and Besto Types with another fan. Find the titles you agree on and the ones that divide you.</p></div>
+          <div class="card"><h3>Private messages</h3><p>Start a conversation from a profile. Read new messages and reply to existing threads in your AniList inbox.</p></div>
+          <div class="card"><h3>Episode and chapter discussions</h3><p>Join a discussion as you watch or read. Follow friends’ posts, share a review or reply with a spoiler hidden.</p></div>
+          <div class="card"><h3>On-device translation</h3><p>Translate posts, reviews and messages, or preview a reply in another language. After the first model download, translation works offline.</p></div>
+          <div class="card"><h3>Five interface languages</h3><p>Use English, Spanish, Brazilian Portuguese, Japanese or Simplified Chinese. Choose a separate language for translations.</p></div>
+          <div class="card"><h3>Airing and social alerts</h3><p>Follow shows for new episode reminders and turn on alerts for activity on AniList. Check your next episode from the Android widget.</p></div>
+          <div class="card"><h3>Season and year recaps</h3><p>Look back at your most watched shows, time spent and ratings. Share a recap with friends.</p></div>
+          <div class="card"><h3>Bring your Zenbu library</h3><p>Import your CSV with scores, progress, dates and favourites. <a href="/import">Open the importer</a>.</p></div>
         </div>
       </div>
     </section>
@@ -160,37 +141,37 @@
           <div class="family thinkers">
             <h3>The Thinkers</h3>
             <p>Strategy, worldbuilding and big questions</p>
-            <div class="stage">
-              <figure class="a-mastermind"><img src="/img/archetypes/mastermind.webp" alt="The Mastermind: a calm young man in a navy and cream coat with a chess-rook pendant" width="352" height="512" decoding="async"><figcaption><a href="/archetypes/mastermind">Mastermind</a></figcaption></figure>
-              <figure class="a-lorekeeper"><img src="/img/archetypes/lorekeeper.webp" alt="The Lorekeeper: a young woman in a trench coat reading a book with a compass on its cover" width="428" height="458" decoding="async"><figcaption><a href="/archetypes/lorekeeper">Lorekeeper</a></figcaption></figure>
-              <figure class="a-philosopher"><img src="/img/archetypes/philosopher.webp" alt="The Philosopher: a man with lavender hair and round glasses, hand on his chin, in a long robe" width="358" height="500" decoding="async"><figcaption><a href="/archetypes/philosopher">Philosopher</a></figcaption></figure>
+            <div class="type-links">
+              <a href="/archetypes/mastermind">Mastermind</a>
+              <a href="/archetypes/lorekeeper">Lorekeeper</a>
+              <a href="/archetypes/philosopher">Philosopher</a>
             </div>
           </div>
           <div class="family feelers">
             <h3>The Feelers</h3>
             <p>Characters, romance and comfort</p>
-            <div class="stage">
-              <figure class="a-empath"><img src="/img/archetypes/empath.webp" alt="The Empath: a laughing pink-haired girl in a cream jacket with a bunny charm" width="285" height="433" decoding="async"><figcaption><a href="/archetypes/empath">Empath</a></figcaption></figure>
-              <figure class="a-romantic"><img src="/img/archetypes/romantic.webp" alt="The Romantic: a red-haired young man in a wine waistcoat with a rose, hand in his hair" width="344" height="520" decoding="async"><figcaption><a href="/archetypes/romantic">Romantic</a></figcaption></figure>
-              <figure class="a-comfort-seeker"><img src="/img/archetypes/comfort-seeker.webp" alt="The Comfort Seeker: a sleepy girl in headphones and a big sweater, sipping from a mug, in bunny slippers" width="236" height="442" decoding="async"><figcaption><a href="/archetypes/comfort-seeker">Comfort Seeker</a></figcaption></figure>
+            <div class="type-links">
+              <a href="/archetypes/empath">Empath</a>
+              <a href="/archetypes/romantic">Romantic</a>
+              <a href="/archetypes/comfort-seeker">Comfort Seeker</a>
             </div>
           </div>
           <div class="family adventurers">
             <h3>The Adventurers</h3>
             <p>Hype, fantasy and pure chaos</p>
-            <div class="stage">
-              <figure class="a-hypebeast"><img src="/img/archetypes/hypebeast.webp" alt="The Hypebeast: a grinning boy in an orange lightning-bolt jacket with goggles and headphones" width="352" height="472" decoding="async"><figcaption><a href="/archetypes/hypebeast">Hypebeast</a></figcaption></figure>
-              <figure class="a-dreamer"><img src="/img/archetypes/dreamer.webp" alt="The Dreamer: a girl in a beret and a star-patterned robe, gazing upward" width="371" height="461" decoding="async"><figcaption><a href="/archetypes/dreamer">Dreamer</a></figcaption></figure>
-              <figure class="a-chaos-enjoyer"><img src="/img/archetypes/chaos-enjoyer.webp" alt="The Chaos Enjoyer: a grinning boy with white hair in a dark charcoal hoodie and graphic tee" width="315" height="470" decoding="async"><figcaption><a href="/archetypes/chaos-enjoyer">Chaos Enjoyer</a></figcaption></figure>
+            <div class="type-links">
+              <a href="/archetypes/hypebeast">Hypebeast</a>
+              <a href="/archetypes/dreamer">Dreamer</a>
+              <a href="/archetypes/chaos-enjoyer">Chaos Enjoyer</a>
             </div>
           </div>
           <div class="family enthusiasts">
             <h3>The Enthusiasts</h3>
             <p>Craft, tension and the strange ones</p>
-            <div class="stage">
-              <figure class="a-connoisseur"><img src="/img/archetypes/connoisseur.webp" alt="The Connoisseur: a woman in a green floral robe holding a sketchbook" width="296" height="464" decoding="async"><figcaption><a href="/archetypes/connoisseur">Connoisseur</a></figcaption></figure>
-              <figure class="a-thrill-seeker"><img src="/img/archetypes/thrill-seeker.webp" alt="The Thrill Seeker: a grinning girl with red hair in a black crop top, red-and-black jacket and combat boots" width="295" height="467" decoding="async"><figcaption><a href="/archetypes/thrill-seeker">Thrill Seeker</a></figcaption></figure>
-              <figure class="a-eccentric"><img src="/img/archetypes/eccentric.webp" alt="The Eccentric: a smiling young man with alien antennae and glasses in a patched lab coat" width="315" height="486" decoding="async"><figcaption><a href="/archetypes/eccentric">Eccentric</a></figcaption></figure>
+            <div class="type-links">
+              <a href="/archetypes/connoisseur">Connoisseur</a>
+              <a href="/archetypes/thrill-seeker">Thrill Seeker</a>
+              <a href="/archetypes/eccentric">Eccentric</a>
             </div>
           </div>
         </div>
@@ -205,8 +186,8 @@
         <div class="facts">
           <div class="fact"><strong>No ads, no purchases</strong><span>Nothing is for sale inside the app.</span></div>
           <div class="fact"><strong>No new account</strong><span>Sign in with AniList. That's it.</span></div>
-          <div class="fact"><strong>No tracking</strong><span>No analytics, no crash reporting, no data sold. <a href="/privacy">Privacy policy</a></span></div>
-          <div class="fact"><strong>Open source</strong><span>Every line is GPL v3.0 on GitHub to read, build or improve.</span></div>
+          <div class="fact"><strong>On-device translation</strong><span>Google ML Kit processes text locally and sends technical metrics. <a href="/privacy">Privacy policy</a></span></div>
+          <div class="fact"><strong>Open source</strong><span>Read, build or improve the app’s GPLv3 source code on GitHub.</span></div>
         </div>
       </div>
     </section>

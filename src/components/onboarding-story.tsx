@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, BackHandler, Easing, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -50,11 +51,12 @@ function Poster({ show, width, height, radius = 5 }: { show?: StoryShow; width: 
 }
 
 function Title({ children, caption }: { children: string; caption: string }) {
+  const t = useStrings();
   const { p } = useClock();
   const { c, s } = useUI();
   return <Animated.View style={{ gap: 8, alignItems: "flex-start", opacity: tween(p, 0, 0.07), transform: [{ translateY: tween(p, 0, 0.09, [14, 0]) }] }}>
-    <Text accessibilityRole="header" style={[s.title, { fontSize: 32, lineHeight: 38 }]}>{children}</Text>
-    <Animated.Text style={[s.body, { color: c.muted, fontSize: 16, lineHeight: 22, opacity: tween(p, 0.03, 0.12) }]}>{caption}</Animated.Text>
+    <Text accessibilityRole="header" style={[s.title, { fontSize: 32, lineHeight: 38 }]}>{t(children)}</Text>
+    <Animated.Text style={[s.body, { color: c.muted, fontSize: 16, lineHeight: 22, opacity: tween(p, 0.03, 0.12) }]}>{t(caption).replace("{count}", String(BESTO_TYPE_MIN_TITLES))}</Animated.Text>
   </Animated.View>;
 }
 
@@ -81,7 +83,7 @@ function TypeScene() {
   const { height, fontScale } = useWindowDimensions();
   const compact = height < 660 || fontScale > 1.3;
   const family = FAMILY_BY_ID[PRIMARY.family];
-  return <Frame title="Meet Your Besto Type" caption={"Rate " + BESTO_TYPE_MIN_TITLES + " anime or manga to reveal your type automatically."} bottomSpace={compact ? 24 : 60}>
+  return <Frame title="Meet Your Besto Type" caption="Rate {count} anime or manga to reveal your type automatically." bottomSpace={compact ? 24 : 60}>
     <View style={{ gap: compact ? 12 : 20 }}>
       <View style={{ gap: 10 }}>
         {TYPE_BARS.map((bar, index) => {
@@ -266,6 +268,7 @@ function padShows(anime: StoryShow[]): StoryShow[] {
 }
 
 export function OnboardingStory({ anime, startAt = 0, onDone, onBack }: { anime: StoryShow[]; startAt?: number; onDone: () => void; onBack: () => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -336,7 +339,7 @@ export function OnboardingStory({ anime, startAt = 0, onDone, onBack }: { anime:
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44, paddingHorizontal: 14 }}>
         <View />
-        <Pressable accessibilityRole="button" accessibilityLabel="Skip the intro" onPress={onDone} hitSlop={10} style={{ minHeight: 40, paddingHorizontal: 8, justifyContent: "center", zIndex: 3 }}><Text style={s.link}>Skip</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Skip the intro" onPress={onDone} hitSlop={10} style={{ minHeight: 40, paddingHorizontal: 8, justifyContent: "center", zIndex: 3 }}><Text style={s.link}>{t("Skip")}</Text></Pressable>
       </View>
       <View style={{ flex: 1 }}>
         {/* The animated wrapper stays put; only the scene inside is re-keyed, or React Native would stop the fade-in when the old wrapper unmounts. */}

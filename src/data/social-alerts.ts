@@ -1,8 +1,9 @@
+import { notificationStrings } from "./languages";
 import * as BackgroundTask from "expo-background-task";
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
-import { unreadSocialNotifications, type AppNotification } from "./anilist/notifications";
+import { notificationText, unreadSocialNotifications, type AppNotification } from "./anilist/notifications";
 import { readHiddenIds } from "./blocks";
 import { readLocal, writeLocal } from "./local-store";
 import { currentUserId, loadSession, onSessionChange } from "./session";
@@ -61,6 +62,7 @@ async function checkSocialAlerts() {
   const [items, hidden, seen] = await Promise.all([
     unreadSocialNotifications(), readHiddenIds(id), readLocal<string[]>(SEEN, id, []),
   ]);
+  const t = await notificationStrings();
   const groups = socialGroups(items, prefs, hidden, new Set(seen));
   // Avoid a burst of sounds after a long offline period.
   const summary = groups.length > 4;
@@ -68,10 +70,10 @@ async function checkSocialAlerts() {
   for (const rows of summary ? [groups.flat()] : groups) {
     if (prefs !== await readSocialPrefs(id) || currentUserId() !== id) return;
     const first = rows[0];
-    const name = first.user?.name ?? "Someone";
-    const body = summary ? `${rows.length} new notifications on AniList`
-      : rows.length > 1 ? `${rows.length} new likes on your ${first.type.includes("REPLY") ? "reply" : first.type.startsWith("THREAD") ? "forum activity" : "post"}`
-      : `${name} ${first.text}`;
+    const name = first.user?.name ?? t("Someone");
+    const body = summary ? t("{n} new notifications on AniList").replace("{n}", String(rows.length))
+      : rows.length > 1 ? t(first.type.startsWith("THREAD") ? "{n} new likes on your forum activity" : first.type.includes("REPLY") ? "{n} new likes on your reply" : "{n} new likes on your post").replace("{n}", String(rows.length))
+      : `${name} ${notificationText(first, t)}`;
     await Notifications.scheduleNotificationAsync({
       identifier: `${SOCIAL_CHANNEL}-${id}-${first.id}`,
       content: { title: "Besto Friendo", body, data: { kind: SOCIAL_CHANNEL, owner: id, route: summary ? null : first.route } },
@@ -105,7 +107,7 @@ export function syncSocialTask() {
     const enabled = id && Object.values(await readSocialPrefs(id)).some(Boolean);
     if (enabled) {
       await Notifications.setNotificationChannelAsync(SOCIAL_CHANNEL, {
-        name: "Social activity", importance: Notifications.AndroidImportance.DEFAULT,
+        name: (await notificationStrings())("Social activity"), importance: Notifications.AndroidImportance.DEFAULT,
       });
       await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
       if (!await TaskManager.isTaskRegisteredAsync(TASK)) throw new Error("Background alerts unavailable");

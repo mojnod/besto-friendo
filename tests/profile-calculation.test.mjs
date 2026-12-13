@@ -14,6 +14,7 @@ function render({ viewer = "1", mine = ready, theirs = ready, titles = [{}] } = 
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0 }) },
     "react-native-reanimated": { default: {} },
     "expo-router": { useFocusEffect() {} },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }), raised: () => ({}) },
     "../design/fonts": { heavy: () => ({}) },
     "../design/lazy-pages": { useMountedPages: () => [true] },

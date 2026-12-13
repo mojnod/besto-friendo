@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useImperativeHandle, useRef, useState, type PropsWithChildren, type Ref } from "react";
 import { haptic } from "./haptics";
 import { CoverImage } from "../components/cover-image";
@@ -101,11 +102,12 @@ export function Section({
   compact?: boolean;
   singleLine?: boolean;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return (
     <View style={s.section}>
       <Text accessibilityRole="header" numberOfLines={singleLine ? 1 : undefined} adjustsFontSizeToFit={singleLine} style={compact ? [s.sectionTitle, s.compactSectionTitle] : s.sectionTitle}>
-        {title}
+        {t(title)}
       </Text>
       {href && (
         <Pressable
@@ -113,7 +115,7 @@ export function Section({
           onPress={() => router.push(href)}
           style={s.textButton}
         >
-          <Text style={quiet ? [s.link, { color: c.muted }] : s.link}>{action || "See All"}</Text>
+          <Text style={quiet ? [s.link, { color: c.muted }] : s.link}>{t(action || "See All")}</Text>
           {!quiet && <Icon name="arrow-forward" size={16} color={c.accent} />}
         </Pressable>
       )}
@@ -139,6 +141,7 @@ export function Button({
    *  button sits with the light behind it rather than fighting its colours. */
   glass?: boolean;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { scale, onPressIn, onPressOut } = usePressMotion();
   return (
@@ -170,7 +173,7 @@ export function Button({
           />
         )}
         <Text style={[s.buttonText, compact && { fontSize: 13 }, secondary && { color: c.text }, glass && { color: secondary ? "#FFFFFF" : "#0B0B0D" }]}>
-          {title}
+          {t(title)}
         </Text>
       </Pressable>
     </Animated.View>

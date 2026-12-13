@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { memo, useLayoutEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
@@ -25,6 +26,7 @@ export const MainTabBar = memo(function MainTabBar({ selected, avatarUrl, onAvat
   selected?: string; avatarUrl?: string | null; onAvatarError?: () => void;
   onNavigate: (name: string) => void;
 }) {
+  const t = useStrings();
   const { c } = useUI();
   const selectedIndex = destinations.findIndex((destination) => destination.name === selected);
   // The tapped tab lights up at once, before the navigator has rendered it; the navigator's answer then takes over.
@@ -53,7 +55,7 @@ export const MainTabBar = memo(function MainTabBar({ selected, avatarUrl, onAvat
   return <View style={{ height: MAIN_TAB_BAR_HEIGHT, flexDirection: "row", alignItems: "center", backgroundColor }}>
     {destinations.map((destination, index) => {
       const focused = selected === destination.name;
-      return <Pressable key={destination.name} accessibilityRole="tab" accessibilityLabel={destination.title} accessibilityState={{ selected: focused }} onPress={() => {
+      return <Pressable key={destination.name} accessibilityRole="tab" accessibilityLabel={t(destination.title)} accessibilityState={{ selected: focused }} onPress={() => {
         setTapped(index);
         if (!focused) haptic("step");
         onNavigate(destination.name);

@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as Updates from "expo-updates";
@@ -11,6 +12,7 @@ const busyLabels = { check: "Checking for updates…", download: "Downloading up
 
 /** Read the same native state as the launch check. A downloaded bundle isn't running until reload. */
 export function AppUpdates({ version }: { version?: string }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const state = Updates.useUpdates();
   const running = state.currentlyRunning;
@@ -58,21 +60,21 @@ export function AppUpdates({ version }: { version?: string }) {
 
   return <View style={{ backgroundColor: c.surface, marginVertical: 12, borderRadius: 16, padding: 16, gap: 6 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <Text accessibilityRole="header" style={[s.cardTitle, { flex: 1 }]}>App updates</Text>
+      <Text accessibilityRole="header" style={[s.cardTitle, { flex: 1 }]}>{t("App updates")}</Text>
       <Text style={s.small}>{[version, running.channel].filter(Boolean).join(" · ")}</Text>
     </View>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       {!disabled && busy && <InlineSpinner />}
-      <Text accessibilityLiveRegion="polite" style={[s.body, { flex: 1, color: c.text }]}>{status()}</Text>
+      <Text accessibilityLiveRegion="polite" style={[s.body, { flex: 1, color: c.text }]}>{t(status())}</Text>
     </View>
-    {(running.isEmbeddedLaunch || running.updateId) && <Text style={s.small}>{running.isEmbeddedLaunch ? "Built-in version" : "Running EAS update"}{running.createdAt ? ` · ${running.createdAt.toLocaleString()}` : ""}</Text>}
+    {(running.isEmbeddedLaunch || running.updateId) && <Text style={s.small}>{t(running.isEmbeddedLaunch ? "Built-in version" : "Running EAS update")}{running.createdAt ? ` · ${running.createdAt.toLocaleString()}` : ""}</Text>}
     {!!running.updateId && <Text selectable style={[s.small, { fontSize: 12 }]}>ID {running.updateId}</Text>}
-    {!!checked && <Text style={s.small}>Last checked {checked.toLocaleString()}</Text>}
+    {!!checked && <Text style={s.small}>{t("Last checked")} {checked.toLocaleString()}</Text>}
     {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error }]}>{error}</Text>}
     {!disabled && <Pressable accessibilityRole="button" disabled={!!busy} accessibilityState={{ busy: !!busy, disabled: !!busy }}
       onPress={() => void run()} style={({ pressed }) => ({ minHeight: 44, marginTop: 4, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: c.accentSoft, opacity: busy || pressed ? 0.6 : 1 })}>
       <Icon name={action === "download" ? "cloud-download-outline" : "refresh"} color={c.accent} size={17} />
-      <Text style={s.link}>{labels[action]}</Text>
+      <Text style={s.link}>{t(labels[action])}</Text>
     </Pressable>}
   </View>;
 }

@@ -1,3 +1,5 @@
+import { Attribution, DraftTranslation } from "./translation";
+import { useStrings } from "../data/languages";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon, useUI, type IconName } from "../design/ui";
@@ -72,6 +74,8 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
   scrolling?: boolean;
 }) {
   const { c, s } = useUI();
+  const t = useStrings();
+  const [draft, setDraft] = useState<{ original: string; code: string } | null>(null);
   const [text, setText] = useState("");
   const [link, setLink] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
@@ -122,7 +126,7 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
   async function submit() {
     if (!trimmed || sending) return;
     setSending(true); setError("");
-    try { await onSubmit(trimmed); setText(""); setPreview(false); setFormatOpen(false); setLinkKind(null); setSelection({ start: 0, end: 0 }); setOpen(false); }
+    try { await onSubmit(trimmed); setDraft(null); setText(""); setPreview(false); setFormatOpen(false); setLinkKind(null); setSelection({ start: 0, end: 0 }); setOpen(false); }
     catch (cause) { setOpen(true); setError(messageOf(cause, "That could not be posted. Try again.")); }
     finally { setSending(false); }
   }
@@ -134,9 +138,9 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
         : <Text style={{ color: selected ? c.accent : c.text, fontSize: 16, fontWeight: "800", textDecorationLine: item.glyph === "U" ? "underline" : "none" }}>{item.glyph}</Text>}
     </Pressable>;
   const tool = (icon: IconName, label: string, onPress: () => void, selected = false) =>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} hitSlop={6} style={({ pressed }) => ({ height: 34, paddingHorizontal: 10, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: selected ? c.accentSoft : "transparent", opacity: pressed ? 0.6 : 1 })}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t(label)} accessibilityState={{ selected }} onPress={onPress} hitSlop={6} style={({ pressed }) => ({ height: 34, paddingHorizontal: 10, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: selected ? c.accentSoft : "transparent", opacity: pressed ? 0.6 : 1 })}>
       <Icon name={icon} size={17} color={selected ? c.accent : c.muted} />
-      {!compact && !hasMarkup && <Text style={[s.small, { color: selected ? c.accent : c.muted }]}>{label}</Text>}
+      {!compact && !hasMarkup && <Text style={[s.small, { color: selected ? c.accent : c.muted }]}>{t(label)}</Text>}
     </Pressable>;
 
   // A toolbar tap can blur the input. Give its action time to run before folding a reply.
@@ -148,18 +152,18 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
     }, 200);
   }
 
-  if (!open) return <Pressable accessibilityRole="button" accessibilityLabel={placeholder} onPress={() => { setOpen(true); setFocusOnOpen(true); }}
+  if (!open) return <Pressable accessibilityRole="button" accessibilityLabel={t(placeholder)} onPress={() => { setOpen(true); setFocusOnOpen(true); }}
     style={({ pressed }) => ({ minHeight: compact ? 42 : 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.8 : 1 })}>
     <Icon name="create-outline" size={18} color={c.muted} />
-    <Text numberOfLines={1} style={[s.body, { flex: 1, color: trimmed ? c.text : c.muted }]}>{trimmed || placeholder}</Text>
+    <Text numberOfLines={1} style={[s.body, { flex: 1, color: trimmed ? c.text : c.muted }]}>{trimmed || t(placeholder)}</Text>
   </Pressable>;
 
   return <View onTouchStart={() => { touchingTools.current = true; }} onTouchEnd={() => { setTimeout(() => { touchingTools.current = false; }, 250); }}
     style={{ gap: 8, padding: 12, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
     {preview && trimmed
-      ? <View style={{ minHeight: 60 }}><AniListText source={trimmed} style={[s.body, { color: c.text }]} /></View>
-      : <TextInput value={text} onChangeText={setText} selection={placed} onSelectionChange={(event) => { setSelection(event.nativeEvent.selection); if (placed) setPlaced(undefined); }} placeholder={placeholder} placeholderTextColor={c.muted} multiline autoFocus={autoFocus || focusOnOpen} onFocus={() => clearTimeout(blurTimer.current)} onBlur={blurred} maxLength={POST_MAX_LENGTH}
-        accessibilityLabel={placeholder} style={[s.body, { color: c.text, minHeight: compact ? 40 : 64, maxHeight: 220, textAlignVertical: "top", padding: 0 }]} />}
+      ? <View style={{ minHeight: 60 }}><AniListText mode="preview" source={trimmed} style={[s.body, { color: c.text }]} /></View>
+      : <TextInput value={text} onChangeText={setText} selection={placed} onSelectionChange={(event) => { setSelection(event.nativeEvent.selection); if (placed) setPlaced(undefined); }} placeholder={t(placeholder)} placeholderTextColor={c.muted} multiline autoFocus={autoFocus || focusOnOpen} onFocus={() => clearTimeout(blurTimer.current)} onBlur={blurred} maxLength={POST_MAX_LENGTH}
+        accessibilityLabel={t(placeholder)} style={[s.body, { color: c.text, minHeight: compact ? 40 : 64, maxHeight: 220, textAlignVertical: "top", padding: 0 }]} />}
     {formatOpen && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ alignItems: "center", gap: 2, paddingVertical: 2 }}
       style={{ marginHorizontal: -4, borderRadius: 12, backgroundColor: c.background }}>
       {FORMATS.map((item) => formatButton(item, () => format(item.before, item.after)))}
@@ -172,11 +176,17 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <TextInput key={linkKind} value={link} onChangeText={setLink} placeholder={LINKS.find((item) => item.kind === linkKind)?.placeholder} placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url" autoFocus onSubmitEditing={addLink}
           accessibilityLabel={LINKS.find((item) => item.kind === linkKind)?.placeholder} style={[s.body, { flex: 1, color: c.text, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: c.background }]} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Add" onPress={addLink} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 8 }}><Text style={s.link}>Add</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("Add")} onPress={addLink} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 8 }}><Text style={s.link}>{t("Add")}</Text></Pressable>
       </View>
-      {linkKind === "link" && selection.start === selection.end && <TextInput value={linkLabel} onChangeText={setLinkLabel} placeholder="Link text (optional)" placeholderTextColor={c.muted} onSubmitEditing={addLink}
-        accessibilityLabel="Link text" style={[s.body, { color: c.text, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: c.background }]} />}
+      {linkKind === "link" && selection.start === selection.end && <TextInput value={linkLabel} onChangeText={setLinkLabel} placeholder={t("Link text (optional)")} placeholderTextColor={c.muted} onSubmitEditing={addLink}
+        accessibilityLabel={t("Link text")} style={[s.body, { color: c.text, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: c.background }]} />}
     </View>}
+    {draft ? <>
+      {!!draft.code && <Attribution code={draft.code} />}
+      <Pressable accessibilityRole="button" disabled={sending} hitSlop={5} onPress={() => { setText(draft.original); setDraft(null); setPlaced(undefined); setPreview(false); }}><Text style={s.link}>{t("Restore draft")}</Text></Pressable>
+    </> : !sending && !preview && !formatOpen && <DraftTranslation preview={result => <AniListText mode="preview" source={result} style={s.body} />} text={text} limit={POST_MAX_LENGTH} adopt={(translated, code) => {
+      setDraft({ original: text, code }); setText(translated); setPlaced(undefined); setPreview(false);
+    }} />}
     {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.error }]}>{error}</Text>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2 }}>
       {tool("text", "Format", () => { setFormatOpen((open) => !open); setLinkKind(null); setError(""); }, formatOpen)}
@@ -185,9 +195,9 @@ export function PostComposer({ placeholder, submitLabel = "Post", onSubmit, auto
       {hasMarkup && tool("eye-outline", "Preview", () => setPreview((open) => !open), preview)}
       <View style={{ marginLeft: "auto", maxWidth: "100%", flexDirection: "row", alignItems: "center" }}>
         {text.length > POST_MAX_LENGTH - 200 && <Text style={[s.small, { marginRight: 8 }]}>{POST_MAX_LENGTH - text.length}</Text>}
-        <Pressable accessibilityRole="button" accessibilityLabel={submitLabel} accessibilityState={{ disabled: !trimmed || sending }} disabled={!trimmed || sending} onPress={() => void submit()}
+        <Pressable accessibilityRole="button" accessibilityLabel={t(submitLabel)} accessibilityState={{ disabled: !trimmed || sending }} disabled={!trimmed || sending} onPress={() => void submit()}
           style={({ pressed }) => ({ minHeight: 36, minWidth: 64, flexShrink: 1, paddingHorizontal: 16, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: trimmed ? (c.accentFill ?? c.accent) : c.border, opacity: pressed ? 0.75 : 1 })}>
-          {sending ? <InlineSpinner color="#FFFFFF" /> : <Text style={{ color: trimmed ? "#FFFFFF" : c.muted, fontWeight: "800", fontSize: 14 }}>{submitLabel}</Text>}
+          {sending ? <InlineSpinner color="#FFFFFF" /> : <Text style={{ color: trimmed ? "#FFFFFF" : c.muted, fontWeight: "800", fontSize: 14 }}>{t(submitLabel)}</Text>}
         </Pressable>
       </View>
     </View>

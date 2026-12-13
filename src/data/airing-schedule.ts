@@ -130,9 +130,6 @@ export async function fetchWeeklySchedule(priority?: GqlOptions["priority"], for
     else if (anime.status === "watching") followed.set(anime.id, "watching");
   }
   const entries = buildSchedule(rows, now);
-  // The Up Next widget draws from what the app last loaded: only what is still to come.
-  const upcoming = entries.filter((entry) => !entry.aired);
-  void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget(upcoming, followed, Boolean(userId))).catch(() => undefined);
   return { entries, followed };
 }
 

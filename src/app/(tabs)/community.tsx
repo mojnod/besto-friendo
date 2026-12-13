@@ -1,3 +1,4 @@
+import { useStrings } from "../../data/languages";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Pressable, Text, View, type FlatList, type ViewToken } from "react-native";
@@ -88,6 +89,7 @@ const FeedPostItem = memo(function FeedPostItem({
  * subscribe to (Following) and the ones you started (You), narrowed by forum category.
  */
 export default function Community() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const top = CHROME_STACK_HEIGHT + useChromeTopInset(); // the chrome, plus the status bar the page runs behind
@@ -323,37 +325,37 @@ export default function Community() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top + 10 }}
         ListHeaderComponent={<View style={{ gap: 10, paddingBottom: 4 }}>
-          {viewerId && which !== "Global" && !forum && <PostComposer placeholder="What are you watching or reading?" onSubmit={publish} />}
+          {viewerId && which !== "Global" && !forum && <PostComposer placeholder={t("What are you watching or reading?")} onSubmit={publish} />}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <FilterMenu label="Show" icon="funnel-outline" values={FILTERS} value={filter} display={(value) => FILTER_LABELS[value as FeedFilter]} onChange={(value) => changeFilter(value as FeedFilter)} />
-            {forum && <FilterMenu label="Category" values={FORUM_CATEGORIES.map((item) => item.name)} value={FORUM_CATEGORIES.find((item) => item.id === category)?.name ?? "All Categories"} onChange={(value) => changeCategory(FORUM_CATEGORIES.find((item) => item.name === value)?.id ?? null)} />}
+            <FilterMenu label={t("Show")} icon="funnel-outline" values={FILTERS} value={filter} display={(value) => FILTER_LABELS[value as FeedFilter]} onChange={(value) => changeFilter(value as FeedFilter)} />
+            {forum && <FilterMenu label={t("Category")} values={FORUM_CATEGORIES.map((item) => item.name)} value={FORUM_CATEGORIES.find((item) => item.id === category)?.name ?? "All Categories"} onChange={(value) => changeCategory(FORUM_CATEGORIES.find((item) => item.name === value)?.id ?? null)} />}
             <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Find People" onPress={() => router.push("/feature/people" as never)} hitSlop={6} style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: c.surface }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("Find People")} onPress={() => router.push("/feature/people" as never)} hitSlop={6} style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: c.surface }}>
               <Icon name="person-add-outline" size={19} color={c.accent} />
             </Pressable>
           </View>
           {showSkeleton && <FeedSkeleton label={`Loading ${which.toLowerCase()} posts`} />}
           {!!state.error && <View style={{ gap: 8, marginTop: 12 }}>
             <Text accessibilityRole="alert" style={s.small}>{state.error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void load(which, 1)} style={{ alignSelf: "flex-start", paddingVertical: 8 }}><Text style={s.link}>Try Again</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void load(which, 1)} style={{ alignSelf: "flex-start", paddingVertical: 8 }}><Text style={s.link}>{t("Try Again")}</Text></Pressable>
           </View>}
         </View>}
         ListEmptyComponent={needsAccount(which)
           ? <View style={{ gap: 12, marginTop: 16 }}>
             <Text style={s.body}>{which === "You" ? "Sign in with AniList to see your own posts and list updates." : "Sign in with AniList to see posts from people you follow."}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 18, borderRadius: 22, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Sign In with AniList</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void signInWithAniList()} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 18, borderRadius: 22, justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.8 : 1 })}><Text style={{ color: "#FFFFFF", fontWeight: "800" }}>{t("Sign In with AniList")}</Text></Pressable>
           </View>
           : state.loaded && !state.loading && !state.error ? <View style={{ gap: 10, marginTop: 16 }}>
             <Text style={s.body}>{forum
               ? which === "Following" ? "Threads you subscribe to on AniList show up here." : which === "You" ? "Threads you start on AniList show up here." : "No threads in this category right now."
               : which === "Following" ? "Nothing here yet. Follow people on AniList, or find fans with your taste." : which === "You" ? "Your posts and list updates show up here." : "No posts to show right now."}</Text>
-            {which === "Following" && !forum && <Pressable accessibilityRole="button" onPress={() => router.push("/feature/people" as never)}><Text style={s.link}>Find People</Text></Pressable>}
+            {which === "Following" && !forum && <Pressable accessibilityRole="button" onPress={() => router.push("/feature/people" as never)}><Text style={s.link}>{t("Find People")}</Text></Pressable>}
           </View> : null}
         ListFooterComponent={<View style={{ minHeight: FEED_BOTTOM_CLEARANCE + insets.bottom }}>
           {state.loadingMore && <FeedPageSkeleton />}
           {!!state.appendError && <Pressable accessibilityRole="button" onPress={() => void load(which, state.page + 1, "more")} style={{ minHeight: 48, justifyContent: "center" }}>
             <Text numberOfLines={2} style={s.small}>{state.appendError}</Text>
-            <Text style={s.link}>Try Again</Text>
+            <Text style={s.link}>{t("Try Again")}</Text>
           </Pressable>}
         </View>}
       />

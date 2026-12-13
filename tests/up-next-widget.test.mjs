@@ -30,3 +30,16 @@ test("rows grow to fill the widget when only a few shows are coming", () => {
   assert.deepEqual(plain(layout(400, 9)), { rows: 5, rowHeight: 63 });
   assert.deepEqual(plain(layout(400, 1)), { rows: 1, rowHeight: 84 });
 });
+
+test("sign-in populates Up Next directly from the library without opening the schedule", () => {
+  const show = (id, hours, status) => ({ id, title: "Show " + id, status, nextEpisode: { episode: 4, airingAt: now / 1000 + hours * 3600 } });
+  const rows = [show(1, 2, "planned"), show(2, 10, "watching"), show(3, -1, "watching"),
+    show(4, 171, "watching"), show(5, 1, "completed"), { ...show(6, 2, "watching"), kind: "manga" }];
+  const snapshot = data.librarySnapshot(rows, true, now);
+  assert.equal(snapshot.signedIn, true);
+  assert.deepEqual(plain(snapshot.items).map(i => i.id), [2, 1]);
+  assert.equal(snapshot.items[0].at, entry(2, 10).at);
+  assert.equal(data.librarySnapshot(null, true, now).unavailable, true);
+  assert.equal(data.librarySnapshot([], true, now).unavailable, false);
+  assert.equal(data.librarySnapshot(rows, false, now).items.length, 0);
+});

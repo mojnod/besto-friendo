@@ -1,3 +1,5 @@
+import { useStrings } from "../../data/languages";
+import { Translatable } from "../../components/translation";
 import { discussionRoute, discussionStart } from "../../data/discussion";
 import { wordsFor } from "../../data/media-words";
 import { noteRatingSaved } from "../../data/review-prompt";
@@ -50,11 +52,12 @@ function ReviewCard({ review, onOpen, compact = false }: { review: AnimeReview; 
 }
 
 function WhereToWatch({ providers, loading, error, active }: { providers: StreamingProvider[]; loading: boolean; error: boolean; active: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return <View style={animeDetailLayout.section}>
-    <View style={animeDetailLayout.sectionHeading}><Text style={s.sectionTitle}>Where to Watch</Text></View>
+    <View style={animeDetailLayout.sectionHeading}><Text style={s.sectionTitle}>{t("Where to Watch")}</Text></View>
     {loading ? <AnimeStreamingSkeleton active={active} />
-      : error ? <Text style={s.small}>Streaming links are unavailable right now.</Text>
+      : error ? <Text style={s.small}>{t("Streaming links are unavailable right now.")}</Text>
         : providers.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {providers.map((provider) => <Pressable key={`${provider.name}-${provider.url}`} accessibilityRole="link" accessibilityLabel={`Watch on ${provider.name}`}
             onPress={() => { void Linking.openURL(provider.url).catch(() => undefined); }}
@@ -62,11 +65,12 @@ function WhereToWatch({ providers, loading, error, active }: { providers: Stream
             <ServiceMark url={provider.url} />
             <Text style={[s.small, { color: c.text, fontWeight: "700" }]}>{provider.name}</Text>
           </Pressable>)}
-        </View> : <Text style={s.small}>No streaming services are listed for this title.</Text>}
+        </View> : <Text style={s.small}>{t("No streaming services are listed for this title.")}</Text>}
   </View>;
 }
 
 export default function AnimeDetail() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -95,7 +99,7 @@ export default function AnimeDetail() {
   const detailError = detailResult?.id === animeId ? detailResult.error : null;
   const loading = Number.isInteger(animeId) && animeId > 0 && detailResult?.id !== animeId;
   const item = detail?.anime ?? preview;
-  const myLog = entryLoading ? null : myLogSummary(entry, item?.episodes ?? 0, item?.kind ?? "anime");
+  const myLog = entryLoading ? null : myLogSummary(entry, item?.episodes ?? 0, item?.kind ?? "anime", t);
   const related = detail?.recommendations.filter((anime) => anime.cover).slice(0, 12) ?? [];
 
   useFocusEffect(useCallback(() => {
@@ -202,7 +206,7 @@ export default function AnimeDetail() {
       <AnimeDetailSkeleton active={focused} canSuggest={Boolean(userId)} banner={banner ? <FullBleedBanner key={`${animeId}:${banner}`} uri={banner} label="Anime banner" height={ANIME_DETAIL_BANNER_HEIGHT} /> : undefined} />
     </ScrollView>
   </>;
-  if (!item) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20 }}><Button title="Back to Explore" secondary onPress={() => router.back()} /><Text style={[s.title, { marginTop: 30 }]}>Anime unavailable</Text><Text style={s.body}>{detailError ?? "This title could not be loaded. Try again when connected."}</Text></SafeAreaView>;
+  if (!item) return <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20 }}><Button title="Back to Explore" secondary onPress={() => router.back()} /><Text style={[s.title, { marginTop: 30 }]}>{t("Anime unavailable")}</Text><Text style={s.body}>{detailError ?? "This title could not be loaded. Try again when connected."}</Text></SafeAreaView>;
   const hasHeaderSpace = bannerLoading || Boolean(headerImage);
   const synopsis = detail?.synopsis || item.description;
   const displayedScore = detail?.communityScore ?? item.community;
@@ -213,6 +217,7 @@ export default function AnimeDetail() {
   const streamingError = !detail && Boolean(detailError);
   const words = wordsFor(item.kind ?? "anime");
   const unit = words.units;
+  const duration = detail?.duration?.replace(/min per ep|hr|min/g, value => t(value));
   const chatEpisode = discussionStart(item, entry?.episodes ?? 0);
   const activeReviews = seededReviews ?? reviewsResult;
   const currentReviews = (activeReviews?.id === animeId && activeReviews.filter === requestedReviewFilter ? activeReviews.reviews : []).filter((review) => !isBlocked(review.userId));
@@ -234,54 +239,56 @@ export default function AnimeDetail() {
           <View style={animeDetailLayout.titleMetadata}>
             <Text accessibilityRole="header" style={[s.title, { fontSize: 29, lineHeight: 35 }]}>{item.title}</Text>
             <Text style={[s.small, { fontSize: 14, lineHeight: 21 }]}>{[item.year, detail?.studio].filter(Boolean).join(" · ") || item.subtitle}</Text>
-            <Text style={[s.small, { color: c.text }]}>{item.episodes ? `${item.episodes} ${unit}` : `${unit[0].toUpperCase()}${unit.slice(1)} TBA`}{detail?.duration ? " · " + detail.duration : ""}</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{item.genres.slice(0, 3).map((genre) => <Pressable key={genre} accessibilityRole="link" accessibilityLabel={`Browse ${genre} ${item.kind === "manga" ? "manga" : "anime"}`} onPress={() => router.push({ pathname: "/browse" as never, params: { kind: item.kind ?? "anime", genre } } as never)} hitSlop={4} style={({ pressed }) => ({ paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: c.secondarySurface, opacity: pressed ? 0.7 : 1 })}><Text style={[s.small, { color: c.text, fontSize: 12, lineHeight: 17 }]}>{genre}</Text></Pressable>)}</View>
+            <Text style={[s.small, { color: c.text }]}>{item.episodes ? t("{n} " + unit).replace("{n}", String(item.episodes)) : t(words.Units + " TBA")}{duration ? " · " + duration : ""}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{item.genres.slice(0, 3).map((genre) => <Pressable key={genre} accessibilityRole="link" accessibilityLabel={`Browse ${genre} ${item.kind === "manga" ? "manga" : "anime"}`} onPress={() => router.push({ pathname: "/browse" as never, params: { kind: item.kind ?? "anime", genre } } as never)} hitSlop={4} style={({ pressed }) => ({ paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: c.secondarySurface, opacity: pressed ? 0.7 : 1 })}><Text style={[s.small, { color: c.text, fontSize: 12, lineHeight: 17 }]}>{t(genre)}</Text></Pressable>)}</View>
           </View>
           <Poster anime={item} large />
         </View>
         <View style={{ gap: 5 }}>
-          <Text numberOfLines={synopsisOpen ? undefined : 2} style={s.body}>{synopsis || "A synopsis is not available for this title yet."}</Text>
+          <Translatable source={synopsis} mode="description" names={[item.title, ...(detail?.credits?.cast.map(member => member.character.name) ?? [])]}>
+            {text => <Text numberOfLines={synopsisOpen ? undefined : 2} style={s.body}>{text || t("A synopsis is not available for this title yet.")}</Text>}
+          </Translatable>
           {synopsis.length > 100 && <Pressable accessibilityRole="button" accessibilityLabel={synopsisOpen ? "Show less synopsis" : "Read full synopsis"} accessibilityHint={synopsisOpen ? "Collapses the synopsis" : "Expands the synopsis"} accessibilityState={{ expanded: synopsisOpen }} onPress={() => setSynopsisOpen(!synopsisOpen)} style={({ pressed }) => ({ height: 24, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : 1 })}><Icon name="ellipsis-horizontal" color={c.accent} size={19} /></Pressable>}
         </View>
         <View style={{ borderBottomWidth: 1, borderColor: c.border, paddingBottom: 13 }}>
           <View style={animeDetailLayout.ratingRow}>
             <View style={animeDetailLayout.score}>
               <View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}><Icon name="star" color={c.accent} size={17} /><Text style={{ color: c.accent, fontSize: 31, fontWeight: "800" }}>{displayedScore > 0 ? displayedScore.toFixed(1) : "—"}</Text></View>
-              {detail?.ratings != null && <Text numberOfLines={1} style={[s.small, { fontSize: 11 }]}>{detail.ratings.toLocaleString()} on AniList</Text>}
+              {detail?.ratings != null && <Text numberOfLines={1} style={[s.small, { fontSize: 11 }]}>{t("{n} on AniList").replace("{n}", detail.ratings.toLocaleString())}</Text>}
             </View>
             {ratingBuckets ? <View style={{ flex: 1 }}><RatingDistribution buckets={ratingBuckets} lowBound={null} highBound={null} tensDownweighted={false} myScore={entry?.score ?? null} /></View>
-                : ratingsUnavailable ? <View style={{ flex: 1, minHeight: 90, justifyContent: "center", alignItems: "flex-end" }}><Text style={s.small}>Distribution unavailable</Text></View>
+                : ratingsUnavailable ? <View style={{ flex: 1, minHeight: 90, justifyContent: "center", alignItems: "flex-end" }}><Text style={s.small}>{t("Distribution unavailable")}</Text></View>
                   : <View style={{ flex: 1 }}><AnimeRatingSkeleton active={focused} /></View>}
           </View>
         </View>
         {/* Once logged, the button says what you did with it ("Completed · You rated 8.75"), as Letterboxd's does. */}
-        <Pressable accessibilityRole="button" accessibilityLabel={myLog ? `${myLog}. Rate, log, add to list, and more` : "Rate, log, add to list, and more"} onPress={() => setActionsOpen(true)} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}><Icon name={myLog ? "checkmark-circle" : "person-circle-outline"} color={myLog ? c.accent : c.muted} /><Text numberOfLines={2} style={[s.small, { flex: 1, color: c.text, fontSize: 14, fontWeight: myLog ? "700" : undefined }]}>{myLog ?? "Rate, Log, Add to List + More"}</Text><Icon name="ellipsis-horizontal" color={c.muted} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={myLog ? `${myLog}. Rate, log, add to list, and more` : "Rate, log, add to list, and more"} onPress={() => setActionsOpen(true)} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}><Icon name={myLog ? "checkmark-circle" : "person-circle-outline"} color={myLog ? c.accent : c.muted} /><Text numberOfLines={2} style={[s.small, { flex: 1, color: c.text, fontSize: 14, fontWeight: myLog ? "700" : undefined }]}>{myLog ?? t("Rate, Log, Add to List + More")}</Text><Icon name="ellipsis-horizontal" color={c.muted} /></Pressable>
         {chatEpisode > 0 && <Pressable accessibilityRole="link" accessibilityLabel={`${words.Unit} ${chatEpisode} discussion`} onPress={() => router.push(discussionRoute(item.id, chatEpisode, item.kind))} style={({ pressed }) => [animeDetailLayout.actions, { ...raised(c), opacity: pressed ? 0.7 : 1 }]}>
-          <Icon name="chatbubble-outline" color={c.muted} /><Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text, fontSize: 14 }]}>Discussion · {words.Unit} {chatEpisode}</Text><Icon name="chevron-forward" color={c.muted} />
+          <Icon name="chatbubble-outline" color={c.muted} /><Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text, fontSize: 14 }]}>{t("Discussion")} · {t(words.Unit + " {n}").replace("{n}", String(chatEpisode))}</Text><Icon name="chevron-forward" color={c.muted} />
         </Pressable>}
         {item.kind !== "manga" && <WhereToWatch providers={providers} loading={streamingLoading} error={streamingError} active={focused} />}
           <View style={animeDetailLayout.section}>
-            <View style={animeDetailLayout.sectionHeading}><Text style={s.sectionTitle}>Popular Reviews</Text><Pressable accessibilityRole="link" accessibilityLabel={`More reviews for ${item.title}`} onPress={() => router.push({ pathname: "/anime/[id]/reviews" as never, params: { id: String(animeId) } })} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}><Text style={s.link}>More</Text><Icon name="chevron-forward" size={16} color={c.link ?? c.accent} /></Pressable></View>
-            {reviewsLoading ? <AnimeReviewsSkeleton active={focused} /> : reviewsError ? <Text style={s.small}>Reviews are unavailable right now.</Text> : currentReviews.length ? currentReviews.slice(0, 3).map((review) => <ReviewCard key={review.id} review={review} compact onOpen={() => openReview(review)} />) : <Text style={s.small}>No reviews on AniList yet.</Text>}
+            <View style={animeDetailLayout.sectionHeading}><Text style={s.sectionTitle}>{t("Popular Reviews")}</Text><Pressable accessibilityRole="link" accessibilityLabel={`More reviews for ${item.title}`} onPress={() => router.push({ pathname: "/anime/[id]/reviews" as never, params: { id: String(animeId) } })} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}><Text style={s.link}>{t("More")}</Text><Icon name="chevron-forward" size={16} color={c.link ?? c.accent} /></Pressable></View>
+            {reviewsLoading ? <AnimeReviewsSkeleton active={focused} /> : reviewsError ? <Text style={s.small}>{t("Reviews are unavailable right now.")}</Text> : currentReviews.length ? currentReviews.slice(0, 3).map((review) => <ReviewCard key={review.id} review={review} compact onOpen={() => openReview(review)} />) : <Text style={s.small}>{t("No reviews on AniList yet.")}</Text>}
           </View>
-          {detail?.credits && <PeopleRail title="Characters" people={detail.credits.cast.map((member) => ({ key: `c${member.character.id}`, person: member.character, role: member.role, onPress: () => openCharacter(member.character.id),
+          {detail?.credits && <PeopleRail title={t("Characters")} people={detail.credits.cast.map((member) => ({ key: `c${member.character.id}`, person: member.character, role: member.role, onPress: () => openCharacter(member.character.id),
             second: member.voiceActor ? { person: member.voiceActor, onPress: () => openStaff(member.voiceActor!.id) } : undefined }))} />}
-          {detail?.credits && <PeopleRail title="Staff" people={detail.credits.crew.map((member, index) => ({ key: `s${member.staff.id}:${index}`, person: member.staff, role: member.role, onPress: () => openStaff(member.staff.id) }))} />}
+          {detail?.credits && <PeopleRail title={t("Staff")} people={detail.credits.crew.map((member, index) => ({ key: `s${member.staff.id}:${index}`, person: member.staff, role: member.role, onPress: () => openStaff(member.staff.id) }))} />}
           {detail?.trailer?.url && <TrailerCard trailer={detail.trailer} title={item.title} />}
           {detail ? <TitleStats kind={item.kind ?? "anime"} rankings={detail.rankings ?? []} statusCounts={detail.statusCounts ?? []} activity={detail.activity ?? []} favourites={detail.favourites ?? null} />
             : !detailError && <TitleStatsSkeleton active={focused} />}
           <FranchiseRail malId={item.id} />
           <View style={{ gap: 2 }}>
-            <Text style={s.sectionTitle}>Details</Text>
-            {!!detail?.type && <Fact label="Type" value={detail.type} />}{detail?.credits?.studios.length ? <View style={{ flexDirection: "row", paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: c.border, gap: 12 }}>
-              <Text style={[s.small, { width: 88 }]}>{detail.credits.studios.length > 1 ? "Studios" : "Studio"}</Text>
+            <Text style={s.sectionTitle}>{t("Details")}</Text>
+            {!!detail?.type && <Fact label={t("Type")} value={t(detail.type)} />}{detail?.credits?.studios.length ? <View style={{ flexDirection: "row", paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: c.border, gap: 12 }}>
+              <Text style={[s.small, { width: 88 }]}>{t(detail.credits.studios.length > 1 ? "Studios" : "Studio")}</Text>
               <Text style={[s.small, { flex: 1, color: c.text }]}>{detail.credits.studios.map((studio, index) => <Text key={studio.id}>{index > 0 ? ", " : ""}<Text accessibilityRole="link" onPress={() => openStudio(studio.id)} style={{ color: c.link ?? c.accent, fontWeight: studio.main ? "700" : "400" }}>{studio.name}</Text></Text>)}</Text>
-            </View> : !!detail?.studio && <Fact label="Studio" value={detail.studio} />}{!!detail?.source && <Fact label="Source" value={detail.source} />}{!!detail?.duration && <Fact label="Duration" value={detail.duration} />}{!!detail?.startDate && <Fact label="Started" value={new Date(detail.startDate).toLocaleDateString()} />}
-            {item.kind !== "manga" && <Fact label="Season" value={`${item.season}${item.year ? ` ${item.year}` : ""}`} />}<Fact label={item.kind === "manga" ? "Chapters" : "Episodes"} value={item.episodes ? String(item.episodes) : "TBA"} />
-            {!!detail?.siteUrl && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(detail.siteUrl ?? anilistUrl(item.kind ?? "anime", item.id)).catch(() => undefined); }} style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>Open on AniList</Text><Icon name="open-outline" size={15} color={c.link ?? c.accent} /></Pressable>}
-            {!!item.genres.length && <Fact label="Genres" value={item.genres.join(", ")} />}
+            </View> : !!detail?.studio && <Fact label={t("Studio")} value={detail.studio} />}{!!detail?.source && <Fact label={t("Source")} value={t(detail.source)} />}{!!duration && <Fact label={t("Duration")} value={duration} />}{!!detail?.startDate && <Fact label={t("Started")} value={new Date(detail.startDate).toLocaleDateString()} />}
+            {item.kind !== "manga" && <Fact label={t("Season")} value={`${t(item.season)}${item.year ? ` ${item.year}` : ""}`} />}<Fact label={t(item.kind === "manga" ? "Chapters" : "Episodes")} value={item.episodes ? String(item.episodes) : t("TBA")} />
+            {!!detail?.siteUrl && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(detail.siteUrl ?? anilistUrl(item.kind ?? "anime", item.id)).catch(() => undefined); }} style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>{t("Open on AniList")}</Text><Icon name="open-outline" size={15} color={c.link ?? c.accent} /></Pressable>}
+            {!!item.genres.length && <Fact label={t("Genres")} value={item.genres.map(t).join(", ")} />}
           </View>
-          {related.length > 0 && <View style={{ gap: 12 }}><Text style={s.sectionTitle}>Recommended by AniList Fans</Text><PosterRail items={related} /></View>}
+          {related.length > 0 && <View style={{ gap: 12 }}><Text style={s.sectionTitle}>{t("Recommended by AniList Fans")}</Text><PosterRail items={related} /></View>}
         {!!(detailError || error) && <Text accessibilityRole="alert" style={[s.small, { color: c.accent }]}>{detailError || error}</Text>}
       </View>
     </ScrollView>

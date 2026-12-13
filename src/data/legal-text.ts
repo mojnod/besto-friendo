@@ -7,10 +7,10 @@ export type LegalDocument = { title: string; updated: string; sections: LegalSec
 export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
   privacy: {
     title: "Privacy Policy",
-    updated: "December 9, 2026",
+    updated: "December 13, 2026",
     sections: [
       { heading: "The short version", paragraphs: [
-        "Besto Friendo is a free, open-source app for AniList. It has no servers, no accounts of its own, no ads and no analytics. The developer never receives your data.",
+        "Besto Friendo is a free, open-source app for AniList. It has no servers, no accounts of its own, no ads and no developer-operated analytics. The developer never receives your data.",
         "When you sign in, the app talks to AniList on your behalf. Everything else it works out, such as your Besto Type, compatibility, score predictions and recommendations, is calculated on your phone.",
       ] },
       { heading: "What goes to AniList", paragraphs: [
@@ -30,7 +30,13 @@ export const LEGAL_TEXT: Record<LegalPage, LegalDocument> = {
         "Picture and video hosts linked in posts. When a post contains an image, GIF or video thumbnail from a site such as Tenor, Giphy, Imgur, YouTube or Dailymotion, the app loads it from that site, which sees your IP address as it would in a web browser.",
         "Links you open go to your browser or the matching app.",
       ] },
+      { heading: "Language identification and translation", paragraphs: [
+        "Google Translate powers local translation through Google ML Kit. The SDK processes source text and results on this device. Translations are cached only in memory. If you choose to publish a translated draft, it goes to AniList like any other post.",
+        "Language detection can run automatically on displayed text. Google receives model requests and diagnostic and usage metrics over HTTPS, including detected and configured languages, app and device information, installation identifiers, input and output sizes, SDK configuration, events, performance and errors. Google also documents remote configuration and installation diagnostics. See policies.google.com/privacy.",
+        "In Settings, open Translation to turn off translation actions and automatic translation, change Wi-Fi preferences or remove downloaded models.",
+      ] },
       { heading: "Notifications", paragraphs: [
+        "Optional background checks read unread activity from AniList. Notifications can show names and activity types on the lock screen. Message bodies are omitted.",
         "New-episode alerts are scheduled by the app on your phone from AniList's airing times. No push server is involved. You can turn them off in the app's settings or your phone's settings.",
       ] },
       { heading: "Your choices", paragraphs: [

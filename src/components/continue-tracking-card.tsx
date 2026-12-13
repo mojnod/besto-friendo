@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useChapterNote } from "../data/reported-chapter";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -26,10 +27,14 @@ type TrackingProps = {
 
 function useTrackingNote(anime: Anime, active: boolean, early: boolean, nextIn: string | undefined, waiting: number) {
   const words = wordsFor(kindOf(anime));
-  const unit = words.short === "ch" ? "Ch" : "Ep";
+  const t = useStrings();
+  const unit = t(words.short === "ch" ? "Ch" : "Ep");
   const next = anime.watched + 1;
   const chapter = useChapterNote(anime, active);
-  const note = chapter ?? (early && nextIn ? `${unit} ${next} in ${nextIn}` : waiting > 1 ? `${waiting} new ${words.short === "ch" ? "chapters" : "episodes"} out` : waiting === 1 ? `${unit} ${next} is out` : null);
+  const note = chapter ? chapter.replace(/^Ch /, t("Ch") + " ") : early && nextIn
+    ? t("{unit} {n} in {time}").replace("{unit}", unit).replace("{n}", String(next)).replace("{time}", nextIn)
+    : waiting > 1 ? t(words.short === "ch" ? "{n} new chapters out" : "{n} new episodes out").replace("{n}", String(waiting))
+    : waiting === 1 ? t("{unit} {n} is out").replace("{unit}", unit).replace("{n}", String(next)) : null;
   return { words, unit, next, note };
 }
 
@@ -41,13 +46,14 @@ export function ContinueTrackingHero({ anime, active = false, busy = false, earl
   const { c } = useUI();
   const { words, unit, next, note } = useTrackingNote(anime, active, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
+  const t = useStrings();
   const art = anime.banner ?? anime.cover;
   const status = [`${unit} ${anime.watched}${anime.episodes ? ` of ${anime.episodes}` : ""}`, busy ? null : note].filter(Boolean).join(" · ");
   return <Pressable accessibilityRole="button" accessibilityLabel={`Up next: ${anime.title}, ${status}`} accessibilityHint="Opens rating, list, and other actions. Long press to quick log" delayLongPress={350} onLongPress={onLongPress} onPress={onOpen}
     style={({ pressed }) => ({ height: 190, borderRadius: 20, overflow: "hidden", backgroundColor: c.surface, justifyContent: "flex-end", padding: 16, opacity: pressed ? 0.85 : 1 })}>
     {!!art && <FadeImage source={{ uri: art }} contentFit="cover" blurRadius={anime.banner ? 0 : 20} accessible={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />}
     <LinearGradient pointerEvents="none" colors={["rgba(11,11,13,0.3)", "rgba(11,11,13,0.72)", "rgba(11,11,13,0.95)"]} locations={[0, 0.45, 0.85]} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />
-    <Text style={{ color: c.accent, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginBottom: 3 }}>UP NEXT</Text>
+    <Text style={{ color: c.accent, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginBottom: 3 }}>{t("UP NEXT")}</Text>
     <Text style={{ color: "#FFFFFF", fontSize: 24, lineHeight: 28, letterSpacing: -0.4, marginBottom: 6, ...heavy() }} numberOfLines={2}>{anime.title}</Text>
     <Text style={{ color: "#D8D8DC", fontSize: 12.5, marginBottom: 10 }} numberOfLines={1}>{status}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -57,7 +63,7 @@ export function ContinueTrackingHero({ anime, active = false, busy = false, earl
       <Pressable accessibilityRole="button" accessibilityLabel={busy ? `Saving ${words.unit} ${anime.watched} of ${anime.title}` : early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onLog} hitSlop={8}
         style={({ pressed }) => ({ height: 36, paddingHorizontal: 16, borderRadius: 18, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: early ? "rgba(255,255,255,0.14)" : "#FFFFFF", opacity: pressed ? 0.7 : 1 })}>
         <Icon name={busy ? "hourglass-outline" : early ? "time-outline" : "add"} size={16} color={early ? "#FFFFFF" : "#0B0B0D"} />
-        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{busy ? "Saving…" : early && nextIn ? nextIn : `Log ${unit} ${next}`}</Text>
+        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{busy ? t("Saving…") : early && nextIn ? nextIn : t("Log {unit} {n}").replace("{unit}", unit).replace("{n}", String(next))}</Text>
       </Pressable>
     </View>
   </Pressable>;

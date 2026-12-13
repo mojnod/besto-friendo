@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { AniListSignInButton } from "./anilist-sign-in-button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, Text, View } from "react-native";
@@ -31,7 +32,7 @@ const goals = [
 /** What signing in with AniList means here, said once before the browser opens. */
 const CONNECT_POINTS = [
   ["cloud-outline", "Your list stays on AniList", "Anime and manga you add or rate here are saved to your AniList account, and everything already there shows up."],
-  ["phone-portrait-outline", "Your Besto Type is worked out on this phone", "Besto Friendo has no servers and no accounts of its own. Nothing about you is sent anywhere but AniList."],
+  ["phone-portrait-outline", "Your Besto Type is worked out on this phone", "Besto Friendo has no servers and no accounts of its own. Google ML Kit processes text on your device and sends diagnostics and usage metrics to Google."],
   ["heart-outline", "Free and open source", "No ads, no subscriptions."],
 ] as const;
 
@@ -40,6 +41,7 @@ const CONNECT_POINTS = [
  * so the last step is the only sign-in; someone without an AniList account makes one on AniList and comes back.
  */
 export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplete: (preferences: OnboardingPreferences) => void; startAtLogin?: boolean }) {
+  const t = useStrings();
   const { catalog } = useCatalogData();
   const { c, s } = useUI();
   const [step, setStep] = useState(startAtLogin ? CONNECT_STEP : 0);
@@ -137,11 +139,11 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 22, paddingTop: 12, paddingBottom: 12, maxWidth: 620, width: "100%", alignSelf: "center" }}>
       <StepTransition changeKey={step} direction={direction} style={{ flex: 1, gap: 24 }}>
       {step === 2 && <>
-        <Reveal><View style={{ gap: 8 }}><Text accessibilityRole="header" style={s.title}>What Brings You Here?</Text><Text style={s.body}>Choose any that fit. This sets the order of your Home essentials.</Text></View></Reveal>
+        <Reveal><View style={{ gap: 8 }}><Text accessibilityRole="header" style={s.title}>{t("What Brings You Here?")}</Text><Text style={s.body}>{t("Choose any that fit. This sets the order of your Home essentials.")}</Text></View></Reveal>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {goals.map(([goal, icon], index) => {
             const selected = selectedGoals.includes(goal);
-            return <Reveal key={goal} index={index + 1} style={{ width: index === goals.length - 1 ? "100%" : "48%" }}><Reveal changeKey={selected} distance={0} scaleFrom={0.95} fade={false}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => toggleGoal(goal)} style={({ pressed }) => ({ width: "100%", minHeight: index === goals.length - 1 ? 92 : 118, borderRadius: 20, padding: 16, justifyContent: "space-between", backgroundColor: selected ? c.accentSoft : c.surface, borderWidth: 1, borderColor: selected ? c.accent : c.border, opacity: pressed ? 0.68 : 1 })}><Icon name={icon} color={selected ? c.accent : c.muted} size={26} /><View style={{ gap: 5 }}><Text style={s.cardTitle}>{goal}</Text>{selected && <Text style={s.meta}>Selected</Text>}</View></Pressable></Reveal></Reveal>;
+            return <Reveal key={goal} index={index + 1} style={{ width: index === goals.length - 1 ? "100%" : "48%" }}><Reveal changeKey={selected} distance={0} scaleFrom={0.95} fade={false}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => toggleGoal(goal)} style={({ pressed }) => ({ width: "100%", minHeight: index === goals.length - 1 ? 92 : 118, borderRadius: 20, padding: 16, justifyContent: "space-between", backgroundColor: selected ? c.accentSoft : c.surface, borderWidth: 1, borderColor: selected ? c.accent : c.border, opacity: pressed ? 0.68 : 1 })}><Icon name={icon} color={selected ? c.accent : c.muted} size={26} /><View style={{ gap: 5 }}><Text style={s.cardTitle}>{t(goal)}</Text>{selected && <Text style={s.meta}>{t("Selected")}</Text>}</View></Pressable></Reveal></Reveal>;
           })}
         </View>
         <View style={{ flex: 1 }} />
@@ -149,13 +151,13 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
 
       {step === CONNECT_STEP && <View style={{ gap: 20 }}>
         <Reveal><View style={{ gap: 8 }}>
-          <Text accessibilityRole="header" style={s.title}>Sign In with AniList</Text>
-          <Text style={s.body}>Besto Friendo runs on your AniList account. AniList opens in a browser to ask for your permission, then sends you back here.</Text>
+          <Text accessibilityRole="header" style={s.title}>{t("Sign in with AniList")}</Text>
+          <Text style={s.body}>{t("Besto Friendo runs on your AniList account. AniList opens in a browser to ask for your permission, then sends you back here.")}</Text>
         </View></Reveal>
         <View style={{ gap: 14 }}>
           {CONNECT_POINTS.map(([icon, title, body], index) => <Reveal key={title} index={index + 1}><View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
             <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}><Icon name={icon} size={20} color={c.accent} /></View>
-            <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>{title}</Text><Text style={s.small}>{body}</Text></View>
+            <View style={{ flex: 1, gap: 3 }}><Text style={s.cardTitle}>{t(title)}</Text><Text style={s.small}>{t(body)}</Text></View>
           </View></Reveal>)}
         </View>
         {!isAuthConfigured && <Text accessibilityRole="alert" style={[s.small, { color: c.error }]}>This build has no AniList client ID, so sign-in cannot open. Set EXPO_PUBLIC_ANILIST_CLIENT_ID (see the README).</Text>}
@@ -167,7 +169,7 @@ export function OnboardingFlow({ onComplete, startAtLogin = false }: { onComplet
       {step === 2 && <Button title="Continue" onPress={() => move(CONNECT_STEP)} disabled={!selectedGoals.length} />}
       {step === CONNECT_STEP && <>
         <AniListSignInButton onPress={() => void connect()} busy={busy} disabled={!isAuthConfigured} />
-        <View style={{ alignItems: "center" }}><Pressable accessibilityRole="link" onPress={() => void Linking.openURL(ANILIST_SIGNUP)} hitSlop={8} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12 }}><Text style={s.link}>New to AniList? Create a Free Account</Text></Pressable></View>
+        <View style={{ alignItems: "center" }}><Pressable accessibilityRole="link" onPress={() => void Linking.openURL(ANILIST_SIGNUP)} hitSlop={8} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12 }}><Text style={s.link}>{t("New to AniList? Create a Free Account")}</Text></Pressable></View>
       </>}
     </View>
   </SafeAreaView></GestureDetector>;

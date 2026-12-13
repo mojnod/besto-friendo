@@ -16,6 +16,7 @@ function spread(scores, { picked = null } = {}) {
     "./chart-motion": chartMotionMock({ picked }),
     "../data/rating-buckets": loadModule("src/data/rating-buckets.ts"),
     "../data/profile-stats": stats,
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: { surface: "#111111", border: "#333333", text: "#ffffff", muted: "#888888", accent: "#F2C14E" } }) },
   };
   vm.runInNewContext(transpile("src/components/profile-score-spread.tsx"), { exports, require: (name) => modules[name] ?? {}, Math, Number, String });

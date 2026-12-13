@@ -15,6 +15,7 @@ function setup({ dev = false, emergency = false, fail = false } = {}) {
       return [state[slot], value => { state[slot] = value; }];
     } },
     "react-native": { Pressable: "Pressable", Text: "Text" },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) },
     "expo-updates": {
       isEnabled: true, useUpdates: () => native,

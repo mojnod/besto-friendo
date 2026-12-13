@@ -18,6 +18,7 @@ test("jumping ahead in ongoing manga keeps unread chapters behind a spoiler warn
     "react-native": { Platform: { OS: "android" }, StyleSheet: {}, FlatList: "List" },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     "expo-router": { useLocalSearchParams: () => discussionRoute(42, 705, "manga").params },
+    "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) },
     "../data/auth": { currentUserId: () => "1" },
     "../data/app-data": { useNoticeActions: () => ({}) },

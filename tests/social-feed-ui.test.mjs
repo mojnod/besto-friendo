@@ -23,6 +23,8 @@ function renderComponent(file, name, props, opened = []) {
   const state = [];
   let cursor = 0;
   const modules = {
+    "../data/languages": { useStrings: () => text => text },
+    "./translation": { Translatable: ({ children, source }) => children(source), DraftTranslation: "DraftTranslation", Attribution: "Attribution" },
     react: { ...reactMock, useState(initial) {
       const i = cursor++;
       if (!(i in state)) state[i] = typeof initial === "function" ? initial() : initial;
@@ -122,6 +124,29 @@ test("discussion editors start on one line, preserve drafts while scrolling and 
   await new Promise(setImmediate);
   assert.deepEqual(sent, ["draft"]);
   assert.equal(control("Format"), undefined);
+});
+
+test("a translated preview is editable, restores the exact draft and never submits by itself", async () => {
+  const sent = [];
+  const render = renderComponent("src/components/post-composer.tsx", "PostComposer", {
+    autoFocus: true, placeholder: "Draft", onSubmit: async text => sent.push(text),
+  });
+  const input = () => render().find(node => node.type === "Input").props;
+  const translate = () => render().find(node => node.type === "DraftTranslation").props;
+  const draft = "  Esta es **mi historia**  ";
+  input().onChangeText(draft);
+  assert.equal(translate().text, draft);
+  translate().adopt("This is **my story**", "es");
+  assert.equal(input().value, "This is **my story**");
+  input().onChangeText("my edit");
+  render().find(node => node.type === "Pressable" && node.props.children?.props.children === "Restore draft").props.onPress();
+  assert.equal(input().value, draft);
+  translate().adopt("My story", "es");
+  input().onChangeText("Final edit");
+  assert.deepEqual(sent, []);
+  render().find(node => node.props.accessibilityLabel === "Post").props.onPress();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ["Final edit"]);
 });
 
 test("Preview uses compact tools and keeps the counter and Post together in a wrapping row", () => {

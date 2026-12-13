@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -98,6 +99,7 @@ function SheetChips<T extends string>({ label, options, value, onChange }: {
   value: T | null;
   onChange: (next: T) => void;
 }) {
+  const t = useStrings();
   const { c } = useUI();
   return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
     {options.map((option) => {
@@ -119,7 +121,7 @@ function SheetChips<T extends string>({ label, options, value, onChange }: {
           opacity: pressed ? 0.7 : 1,
         })}
       >
-        <Text style={{ color: selected ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{option.label}</Text>
+        <Text style={{ color: selected ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{t(option.label)}</Text>
       </Pressable>;
     })}
   </View>;
@@ -143,6 +145,7 @@ function groupByDay(entries: DiaryEntry[]): DiaryDay[] {
  * logged, starts, finishes and drops). "Plans to watch" says nothing about watching, so it is left out.
  */
 export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKey: number }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -249,7 +252,7 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
       >
         <Icon name="funnel-outline" size={15} color={activeFilters ? c.accent : c.muted} />
         <Text style={{ color: activeFilters ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>
-          Filters{activeFilters ? ` · ${activeFilters}` : ""}
+          {t("Filters")}{activeFilters ? ` · ${activeFilters}` : ""}
         </Text>
       </Pressable>
       {activeTags.length > 0 && (
@@ -274,7 +277,7 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
                 opacity: pressed ? 0.7 : 1,
               })}
             >
-              <Text style={{ color: c.text, fontSize: 12, fontWeight: "600" }}>{tag.label}</Text>
+              <Text style={{ color: c.text, fontSize: 12, fontWeight: "600" }}>{t(tag.label)}</Text>
               <Icon name="close" size={13} color={c.muted} />
             </Pressable>
           ))}
@@ -292,12 +295,12 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
         </View>
       </View>)}
     </LoadingGroup>}
-    {!!error && <Pressable onPress={() => void load(loaded ? page + 1 : 1, dateFilter)} style={{ paddingVertical: 12 }}><Text style={s.small}>{error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+    {!!error && <Pressable onPress={() => void load(loaded ? page + 1 : 1, dateFilter)} style={{ paddingVertical: 12 }}><Text style={s.small}>{error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>}
     {loaded && !error && !days.length && <View style={{ paddingVertical: 12, gap: 8 }}>
       <Text style={s.small}>
-        {activeFilters > 0 ? "No entries match the current filters." : "Nothing logged yet. Episodes and chapters you log show up here, day by day."}
+        {activeFilters > 0 ? t("No entries match the current filters.") : t("Nothing logged yet. Episodes and chapters you log show up here, day by day.")}
       </Text>
-      {activeFilters > 0 && <Pressable accessibilityRole="button" onPress={resetFilters} style={{ alignSelf: "flex-start" }}><Text style={s.link}>Clear filters</Text></Pressable>}
+      {activeFilters > 0 && <Pressable accessibilityRole="button" onPress={resetFilters} style={{ alignSelf: "flex-start" }}><Text style={s.link}>{t("Clear filters")}</Text></Pressable>}
     </View>}
     {days.map((day) => {
       return <View key={day.key} style={{ gap: 10 }}>
@@ -322,18 +325,18 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
         </View>
       </View>;
     })}
-    {hasMore && loaded && entries.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={() => void load(page + 1, dateFilter)} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>Show More</Text>}</Pressable>}
+    {hasMore && loaded && entries.length > 0 && <Pressable accessibilityRole="button" disabled={loading} onPress={() => void load(page + 1, dateFilter)} style={{ minHeight: 48, justifyContent: "center", alignItems: "center" }}>{loading ? <InlineSpinner /> : <Text style={s.link}>{t("Show More")}</Text>}</Pressable>}
     <SheetModal visible={filtersOpen} onClose={() => setFiltersOpen(false)} closeLabel="Close diary filters" grabber>
       <View style={{ maxHeight: height * 0.85, paddingTop: 24, paddingBottom: Math.max(bottom, 16), borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: c.background }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingBottom: 12 }}>
-          <Text accessibilityRole="header" style={s.sectionTitle}>Diary Filters</Text>
+          <Text accessibilityRole="header" style={s.sectionTitle}>{t("Diary Filters")}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Reset diary filters" onPress={resetFilters} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
-            <Text style={{ color: c.accent, fontWeight: "700", fontSize: 14 }}>Reset</Text>
+            <Text style={{ color: c.accent, fontWeight: "700", fontSize: 14 }}>{t("Reset")}</Text>
           </Pressable>
         </View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 20 }}>
           <View style={{ gap: 10 }}>
-            <Text accessibilityRole="header" style={s.cardTitle}>Date</Text>
+            <Text accessibilityRole="header" style={s.cardTitle}>{t("Date")}</Text>
             <SheetChips
               label="Date range"
               options={DATE_PRESETS}
@@ -360,17 +363,17 @@ export function ProfileDiary({ userId, refreshKey }: { userId: string; refreshKe
             </View>
           </View>
           <View style={{ gap: 10 }}>
-            <Text accessibilityRole="header" style={s.cardTitle}>Media</Text>
+            <Text accessibilityRole="header" style={s.cardTitle}>{t("Media")}</Text>
             <SheetChips label="Media filter" options={MEDIA_FILTERS} value={mediaFilter} onChange={setMediaFilter} />
           </View>
           <View style={{ gap: 10 }}>
-            <Text accessibilityRole="header" style={s.cardTitle}>Activity</Text>
+            <Text accessibilityRole="header" style={s.cardTitle}>{t("Activity")}</Text>
             <SheetChips label="Activity filter" options={ACTIVITY_FILTERS} value={activityFilter} onChange={setActivityFilter} />
           </View>
         </ScrollView>
         <Pressable accessibilityRole="button" accessibilityLabel="Done filtering diary" onPress={() => setFiltersOpen(false)} style={({ pressed }) => ({ minHeight: 46, marginHorizontal: 20, marginTop: 20, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: c.accentFill ?? c.accent, opacity: pressed ? 0.7 : 1 })}>
           <Text style={{ color: c.accentText, fontSize: 14, fontWeight: "800" }}>
-            {loading && !loaded ? "Loading…" : `Show ${filtered.length.toLocaleString()} ${filtered.length === 1 ? "entry" : "entries"}`}
+            {loading && !loaded ? t("Loading…") : t(filtered.length === 1 ? "Show {n} entry" : "Show {n} entries").replace("{n}", filtered.length.toLocaleString())}
           </Text>
         </Pressable>
       </View>

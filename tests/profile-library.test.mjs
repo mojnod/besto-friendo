@@ -25,6 +25,7 @@ function setup(library, overrides = {}, readRewatches = async () => new Set()) {
     useEffect(effect, deps) { const held = hooks, index = cursor++; if (!held[index] || deps.some((value, i) => value !== held[index].deps[i])) pending.push(() => { held[index]?.cleanup?.(); held[index] = { deps, cleanup: effect() }; }); }, useSyncExternalStore: (_subscribe, get) => get(),
   };
   const { ProfileLibrary } = loadModule("src/components/profile-library.tsx", {
+  "../data/languages": { useStrings: () => key => key },
     "./library-controls": { LibraryControls },
     react, "react/jsx-runtime": jsxRuntime,
     "react-native": { View: "View", ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", Pressable: "Pressable", Keyboard: { dismiss() {} }, useWindowDimensions: () => window },

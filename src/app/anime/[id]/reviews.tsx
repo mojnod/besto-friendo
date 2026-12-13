@@ -1,3 +1,4 @@
+import { useStrings } from "../../../data/languages";
 import { isBlocked, useBlockedUsers } from "../../../data/blocks";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
@@ -18,6 +19,7 @@ import { ScreenHeader } from "../../../components/screen-header";
 const filters: AnimeReviewFilter[] = ["Popular", "Newest", "Friends", "You"];
 
 function ReviewItem({ review, onOpen }: { review: AnimeReview; onOpen: () => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   return <View style={{ padding: 15, borderRadius: 16, backgroundColor: c.surface, gap: 12 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -35,12 +37,13 @@ function ReviewItem({ review, onOpen }: { review: AnimeReview; onOpen: () => voi
       <Text style={s.small}>{review.likeCount.toLocaleString()}/{review.ratingAmount.toLocaleString()}</Text>
       <Text style={s.small}>· {new Date(review.createdAt).toLocaleDateString()}</Text>
       <View style={{ flex: 1 }} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Open full review" onPress={onOpen} style={{ width: 44, height: 40, alignItems: "flex-end", justifyContent: "center" }}><Icon name="chevron-forward" size={18} color={c.muted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("Open full review")} onPress={onOpen} style={{ width: 44, height: 40, alignItems: "flex-end", justifyContent: "center" }}><Icon name="chevron-forward" size={18} color={c.muted} /></Pressable>
     </View>
   </View>;
 }
 
 function ReviewsList({ animeId, filter, onOpen }: { animeId: number; filter: AnimeReviewFilter; onOpen: (review: AnimeReview) => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const [result, setResult] = useState<{ id: number; filter: AnimeReviewFilter; reviews: AnimeReview[]; error: boolean } | null>(null);
 
@@ -69,23 +72,24 @@ function ReviewsList({ animeId, filter, onOpen }: { animeId: number; filter: Ani
     contentContainerStyle={{ paddingHorizontal: 18, paddingTop: CHROME_TAB_BAR_HEIGHT + 18, paddingBottom: 30, gap: 12 }}
     renderItem={({ item }) => <ReviewItem review={item} onOpen={() => onOpen(item)} />}
     ListEmptyComponent={loading ? <PostSkeleton label={`Loading ${filter.toLowerCase()} reviews`} />
-      : error ? <Text style={s.small}>Reviews are unavailable right now.</Text>
+      : error ? <Text style={s.small}>{t("Reviews are unavailable right now.")}</Text>
       : <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
-        <Text style={s.cardTitle}>{filter === "Friends" ? "No reviews from people you follow yet" : filter === "You" ? "You haven’t reviewed this title yet" : "No reviews yet"}</Text>
-        <Text style={[s.small, { textAlign: "center" }]}>{filter === "Friends" ? "Reviews from people you follow will show here." : "AniList reviews are long-form: a summary, a score and at least 2,200 characters."}</Text>
-        {filter === "You" && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/anime/[id]/write-review" as never, params: { id: String(animeId) } } as never)} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>Write a Review</Text></Pressable>}
+        <Text style={s.cardTitle}>{t(filter === "Friends" ? "No reviews from people you follow yet" : filter === "You" ? "You haven’t reviewed this title yet" : "No reviews yet")}</Text>
+        <Text style={[s.small, { textAlign: "center" }]}>{t(filter === "Friends" ? "Reviews from people you follow will show here." : "AniList reviews are long-form: a summary, a score and at least 2,200 characters.")}</Text>
+        {filter === "You" && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/anime/[id]/write-review" as never, params: { id: String(animeId) } } as never)} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>{t("Write a Review")}</Text></Pressable>}
       </View>}
   />;
 }
 
 export default function AnimeReviewsPage() {
+  const t = useStrings();
   const { c } = useUI();
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
   const animeId = Number(rawId);
   const { library } = useLibraryData();
   const { catalog } = useCatalogData();
   const preview = library.find((anime) => anime.id === animeId) ?? catalog.find((anime) => anime.id === animeId);
-  const [title, setTitle] = useState(preview?.title ?? "Anime reviews");
+  const [title, setTitle] = useState(preview?.title ?? "");
   const [filter, setFilter] = useState<AnimeReviewFilter>("Popular");
 
   useEffect(() => {
@@ -102,8 +106,8 @@ export default function AnimeReviewsPage() {
   return <>
     <Stack.Screen options={{ headerShown: false }} />
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.background }}>
-      <ScreenHeader title={`Reviews of ${title}`} backLabel="Back to anime" />
-      <SwipeTabs tabs={filters} value={filter} onChange={setFilter} renderPage={(page) => <ReviewsList animeId={animeId} filter={page} onOpen={openReview} />} />
+      <ScreenHeader title={t("Reviews of {title}").replace("{title}", () => title || t("Anime reviews"))} backLabel="Back to anime" />
+      <SwipeTabs tabs={filters} labels={Object.fromEntries(filters.map(key => [key, t(key)]))} value={filter} onChange={setFilter} renderPage={(page) => <ReviewsList animeId={animeId} filter={page} onOpen={openReview} />} />
     </SafeAreaView>
   </>;
 }

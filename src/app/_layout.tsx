@@ -201,6 +201,7 @@ function Navigation() {
             <Stack.Screen name="browse" options={{ headerShown: false }} />
             {/* Where a Google or Discord sign-in comes back to: it only redirects, so it draws no header (its route name, "auth/callback", flashed up as one). */}
             <Stack.Screen name="auth/callback" options={{ headerShown: false, animation: "none" }} />
+            <Stack.Screen name="messages" options={{ headerShown: false }} />
             <Stack.Screen name="notifications" options={{ headerShown: false, animation: reduced ? "none" : "ios_from_left" }} />
             <Stack.Screen name="home-settings" options={{ headerShown: false }} />
             <Stack.Screen name="library-settings" options={{ headerShown: false }} />
@@ -230,6 +231,7 @@ function Navigation() {
             <Stack.Screen name="title-history" options={{ title: "History" }} />
             {/* Draws its own header; without this it also got the default one. */}
             <Stack.Screen name="blocked-users" options={{ headerShown: false }} />
+            <Stack.Screen name="translation" options={{ headerShown: false }} />
             <Stack.Screen name="notification-settings" options={{ headerShown: false }} />
             <Stack.Screen name="copyright" options={{ headerShown: false }} />
             <Stack.Screen name="help" options={{ headerShown: false }} />

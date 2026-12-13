@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- The pager position is held in Reanimated shared values. */
-import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Gesture } from "react-native-gesture-handler";
 import { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -20,26 +20,50 @@ export function useSwipeTabMotion(index: number, count: number, width: number, o
   const target = useSharedValue(index);
   const origin = useSharedValue(index);
   const dragging = useSharedValue(false);
-  const commitSwipe = useEventCallback((next: number) => { if (target.value === next) onSwipe(next); });
+  // React may commit the previous page after the next gesture has already begun.
+  // Remember selections we sent to React so their echoes cannot restart a slide.
+  const pending = useRef<number[]>([]);
+  const rendered = useRef(index);
+  const remember = useCallback((next: number) => {
+    if (next === rendered.current && !pending.current.length) return;
+    // A reversal can return to the displayed tab before React paints the middle one.
+    pending.current = [...pending.current.filter(page => page !== next), next];
+  }, []);
+  const commitSwipe = useEventCallback((next: number) => {
+    if (dragging.value || target.value !== next) return;
+    remember(next);
+    onSwipe(next);
+  });
   const tabWidth = width / count;
 
   const moveTo = useCallback((next: number, animated = true) => {
+    remember(next);
     dragging.value = false;
     target.value = next;
     if (!animated) {
       position.value = next;
       anchor.value = next;
+      setChromeBlurPaused(false);
       return;
     }
     const transition = tabTransition(Math.abs(next - position.value), reduced);
     setChromeBlurPaused(true);
     anchor.value = withTiming(next, transition);
     position.value = withTiming(next, transition, (finished) => { if (finished) scheduleOnRN(setChromeBlurPaused, false); });
-  }, [anchor, dragging, position, reduced, target]);
+  }, [anchor, dragging, position, reduced, remember, target]);
 
-  // Restore a selection requested by navigation or a deep link. A completed swipe
-  // already has the correct position when React commits its active pane.
-  useLayoutEffect(() => { if (target.value !== index) moveTo(index); }, [index, moveTo, target]);
+  useLayoutEffect(() => {
+    if (rendered.current === index) return;
+    rendered.current = index;
+    const acknowledged = pending.current.lastIndexOf(index);
+    if (acknowledged >= 0) {
+      pending.current.splice(0, acknowledged + 1);
+      return;
+    }
+    // A new controlled value from outside the pager (e.g. a deep link).
+    pending.current = [];
+    if (target.value !== index) moveTo(index);
+  }, [index, moveTo, target]);
   // A pager that leaves mid-slide never reaches its finish callback, which would leave the glass solid.
   useEffect(() => () => setChromeBlurPaused(false), []);
 
@@ -71,7 +95,9 @@ export function useSwipeTabMotion(index: number, count: number, width: number, o
         if (!success || !dragging.value) return;
         const advance = Math.abs(event.translationX) > width * 0.2 || Math.abs(event.velocityX) > 420;
         const delta = advance ? (event.translationX < 0 ? 1 : -1) : 0;
-        settle(Math.max(0, Math.min(count - 1, Math.round(origin.value) + delta)));
+        // The finger follows the live position, but each flick advances from the
+        // last intended tab even if its animation is less than halfway done.
+        settle(Math.max(0, Math.min(count - 1, target.value + delta)));
       })
       .onFinalize((_event, success) => { if (!success && dragging.value) settle(target.value); });
   }, [anchor, commitSwipe, count, dragging, origin, position, reduced, target, width]);

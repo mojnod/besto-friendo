@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +8,7 @@ import { SectionOrderList } from "../components/section-order-list";
 import { ScreenHeader } from "../components/screen-header";
 
 export default function HomeSettings() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const [preferences, setPreferences] = useState<HomePreferences>(defaultHomePreferences);
@@ -29,7 +31,7 @@ export default function HomeSettings() {
     }).finally(() => setPending((count) => count - 1));
   }
   return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={["top"]}>
-    <ScreenHeader title="Home Settings" right={<>
+    <ScreenHeader title={t("Home Settings")} right={<>
       <View style={{ minHeight: 36, minWidth: 64, paddingHorizontal: 14, borderRadius: 18, alignItems: "center", justifyContent: "center", marginRight: 4, backgroundColor: c.surface }}>
         <Text style={{ color: c.muted, fontSize: 14, fontWeight: "800" }}>{loading ? "Loading…" : pending ? "Saving…" : error ? "Not saved" : "Saved"}</Text>
       </View>

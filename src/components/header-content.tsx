@@ -11,9 +11,9 @@ export type HeaderVariant = "default" | "home" | "community" | "profile";
 
 /** The app header's presentation, shared with Theme Studio without its live inbox subscriptions. */
 /** Memoised: the header around it re-renders each time it hides or comes back on a scroll. */
-export const HeaderContent = memo(function HeaderContent({ variant = "default", immersive = false, unreadNotificationCount = 0, onScrollToTop, onNotifications, openProfileShare, onSettings }: {
+export const HeaderContent = memo(function HeaderContent({ variant = "default", immersive = false, unreadNotificationCount = 0, onScrollToTop, notificationsLabel, onNotifications, onMessages, messagesLabel, openProfileShare, onSettings }: {
   variant?: HeaderVariant; immersive?: boolean; unreadNotificationCount?: number;
-  onScrollToTop?: () => void; onNotifications?: () => void;
+  onScrollToTop?: () => void; notificationsLabel?: string; onNotifications?: () => void; onMessages?: () => void; messagesLabel?: string;
   openProfileShare?: (() => void) | null; onSettings?: () => void;
 }) {
   const { c } = useUI();
@@ -27,9 +27,11 @@ export const HeaderContent = memo(function HeaderContent({ variant = "default", 
   return <View pointerEvents={variant === "profile" ? "box-none" : "auto"} style={styles.header}>
         {variant !== "profile" && <Pressable accessibilityRole="button" accessibilityLabel="Scroll to top" onPress={() => onScrollToTop?.()} style={StyleSheet.absoluteFill} />}
         {/* Android caches the SVG drawable with its tint. Remount only the image when its color changes. */}
-        {variant !== "profile" && <View pointerEvents="box-none" style={styles.logoWrap}><Pressable accessibilityRole="button" accessibilityLabel="Besto Friendo, scroll to top" onPress={() => onScrollToTop?.()} style={styles.logoHit}><Wordmark color={logoColor} size={17} /></Pressable></View>}
-        {variant !== "profile" && <Pressable accessibilityRole="button" accessibilityLabel={unreadNotificationCount ? `Notifications, ${unreadNotificationCount} unread` : "Notifications"} hitSlop={8} onPress={() => onNotifications?.()} style={({ pressed }) => [styles.icon, styles.notificationButton, { opacity: pressed ? 0.55 : 1 }]}><View style={styles.iconFrame}><Image key={iconColor} source={CHROME_ICON_SOURCES["notifications-outline"]} tintColor={iconColor} cachePolicy="memory" accessible={false} contentFit="contain" transition={0} style={{ width: 24, height: 24 }} /></View>{unreadNotificationCount > 0 && <View style={styles.messageBadge}><Text style={styles.messageBadgeText}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</Text></View>}</Pressable>}
-        <View style={styles.rightActions}>{variant === "profile" && openProfileShare && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={openProfileShare} style={styles.icon}><View style={iconDisc}><Icon name="share-social-outline" size={23} color={iconColor} /></View></Pressable>}{onSettings && <Pressable accessibilityRole="button" accessibilityLabel="Open settings" hitSlop={8} onPress={onSettings} style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.55 : 1 }]}><View style={iconDisc ?? styles.iconFrame}><Icon name="settings-outline" size={24} color={iconColor} /></View></Pressable>}</View>
+        {variant !== "profile" && <View pointerEvents="box-none" style={styles.logoWrap}><Pressable accessibilityRole="button" accessibilityLabel="Besto Friendo, scroll to top" onPress={() => onScrollToTop?.()} style={[styles.logoHit, { maxWidth: "100%" }]}><Wordmark color={logoColor} size={17} style={{ maxWidth: "96%" }} /></Pressable></View>}
+        {variant !== "profile" && <Pressable accessibilityRole="button" accessibilityLabel={notificationsLabel ?? "Notifications"} hitSlop={8} onPress={() => onNotifications?.()} style={({ pressed }) => [styles.icon, styles.notificationButton, { opacity: pressed ? 0.55 : 1 }]}><View style={styles.iconFrame}><Image key={iconColor} source={CHROME_ICON_SOURCES["notifications-outline"]} tintColor={iconColor} cachePolicy="memory" accessible={false} contentFit="contain" transition={0} style={{ width: 24, height: 24 }} /></View>{unreadNotificationCount > 0 && <View style={styles.messageBadge}><Text style={styles.messageBadgeText}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</Text></View>}</Pressable>}
+        <View style={styles.rightActions}>
+          {onMessages && variant !== "profile" && <Pressable accessibilityRole="button" accessibilityLabel={messagesLabel} onPress={onMessages} style={styles.icon}><Icon name="mail-outline" size={24} color={iconColor} /></Pressable>}
+          {variant === "profile" && openProfileShare && <Pressable accessibilityRole="button" accessibilityLabel="Share your profile card" onPress={openProfileShare} style={styles.icon}><View style={iconDisc}><Icon name="share-social-outline" size={23} color={iconColor} /></View></Pressable>}{variant === "profile" && onSettings && <Pressable accessibilityRole="button" accessibilityLabel="Open settings" hitSlop={{ bottom: 4, top: 4 }} onPress={onSettings} style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.55 : 1 }]}><View style={iconDisc ?? styles.iconFrame}><Icon name="settings-outline" size={24} color={iconColor} /></View></Pressable>}</View>
   </View>;
 });
 

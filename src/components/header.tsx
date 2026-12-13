@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
@@ -14,6 +15,7 @@ import { useChromeGlass } from "../design/chrome-blur";
 
 export function Header({ variant = "default" }: { variant?: Exclude<HeaderVariant, "profile"> }) {
   const { c } = useUI();
+  const t = useStrings();
   const unreadNotificationCount = useUnreadNotificationCount();
   const chrome = useScrollChromeState();
   const scrollToTop = useScrollChromeActions()?.scrollToTop;
@@ -50,11 +52,12 @@ export function Header({ variant = "default" }: { variant?: Exclude<HeaderVarian
     <SafeAreaView edges={["top"]} pointerEvents="box-none">
       <Reanimated.View style={[{ backgroundColor: overBanner || glass ? "transparent" : c.background }, motionStyle]}>
         {overBanner && !glass && <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.background }, backgroundStyle]} />}
-        <HeaderContent variant={variant} unreadNotificationCount={unreadNotificationCount} onScrollToTop={onScrollToTop} onNotifications={openNotifications} onSettings={openSettings} />
+        <HeaderContent variant={variant} unreadNotificationCount={unreadNotificationCount} onScrollToTop={onScrollToTop} notificationsLabel={unreadNotificationCount ? t("Notifications, {n} unread").replace("{n}", String(unreadNotificationCount)) : t("Notifications")} onNotifications={openNotifications} onMessages={openMessages} messagesLabel={t("Private messages")} />
       </Reanimated.View>
     </SafeAreaView>
   </View>;
 }
 
 const openNotifications = () => router.push("/notifications");
-const openSettings = () => router.push("/settings");
+
+const openMessages = () => router.push("/messages");

@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { discussionRoute } from "../data/discussion";
 import { keepIfSame, keepIfSameJson } from "../data/same-content";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -53,13 +54,14 @@ const starterLinks = [
 ] as const;
 
 function TodayStarter({ showPicks }: { showPicks: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { catalog } = useCatalogData();
   const picks = useMemo(() => showPicks ? catalog.filter((anime) => anime.cover && !anime.unreleased)
     .sort((a, b) => (b.members ?? 0) - (a.members ?? 0) || b.community - a.community).slice(0, 3) : [], [catalog, showPicks]);
   return <View style={{ gap: 20 }}>
     <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Get started</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Get started")}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {starterLinks.map(({ label, icon, href }) => <Pressable key={href} accessibilityRole="link" onPress={() => router.push(href)}
           style={({ pressed }) => ({ minHeight: 44, flexGrow: 1, justifyContent: "center", alignItems: "center", flexDirection: "row", gap: 6, paddingHorizontal: 9, paddingVertical: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.65 : 1 })}>
@@ -68,7 +70,7 @@ function TodayStarter({ showPicks }: { showPicks: boolean }) {
       </View>
     </View>
     {!!picks.length && <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Popular anime</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Popular anime")}</Text>
       <View style={{ flexDirection: "row", gap: 10 }}>
         {picks.map((anime) => <Pressable key={anime.id} accessibilityRole="link" accessibilityLabel={`Open ${anime.title}`} onPress={() => openAnime(anime.id)}
           style={({ pressed }) => ({ flex: 1, minWidth: 0, maxWidth: 190, gap: 6, opacity: pressed ? 0.7 : 1 })}>
@@ -133,6 +135,7 @@ const TrendingReviewCard = memo(function TrendingReviewCard({ item, width }: { i
 });
 
 export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRefreshComplete }: { activePane: boolean; pageSwipeGesture: GestureType; refreshToken?: number; onRefreshComplete?: () => void }) {
+  const t = useStrings();
   const { library, libraryUserId: viewerId, libraryLoading, libraryFailed, refreshLibrary } = useLibraryData();
   const signedIn = libraryLoading ? null : Boolean(viewerId);
   const { showNotice } = useNoticeActions();
@@ -331,7 +334,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
             <View style={{ width: 74, height: 74, borderRadius: 37, borderWidth: 2, borderStyle: "dashed", borderColor: c.accent, alignItems: "center", justifyContent: "center", backgroundColor: c.accentSoft }}>
               <Icon name="add" size={30} color={c.accent} />
             </View>
-            <Text numberOfLines={1} style={[s.cardTitle, { fontSize: 11, width: 82, textAlign: "center" }]}>Follow Shows</Text>
+            <Text numberOfLines={1} style={[s.cardTitle, { fontSize: 11, width: 82, textAlign: "center" }]}>{t("Follow Shows")}</Text>
           </Pressable>
           {visibleStories.map((story) => {
             // Opened episodes sit at the end of the row, grayed out.
@@ -356,7 +359,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
 
       // Pulled up into the gap under the schedule, with a shorter heading row, so more of the page below is on screen.
       tracking: !starting && <View style={{ gap: 8, marginTop: -8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={s.sectionTitle}>Continue Tracking</Text><Pressable accessibilityRole="button" hitSlop={6} onPress={() => router.push("/library")} style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 5 }}><Text style={s.link}>Library</Text><Icon name="arrow-forward" size={16} color={c.link ?? c.accent} /></Pressable></View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={s.sectionTitle}>{t("Continue Tracking")}</Text><Pressable accessibilityRole="button" hitSlop={6} onPress={() => router.push("/library")} style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 5 }}><Text style={s.link}>{t("Library")}</Text><Icon name="arrow-forward" size={16} color={c.link ?? c.accent} /></Pressable></View>
         {watching.length ? <>
           <ContinueTrackingHero {...trackingProps(watching[0])} />
           {watching.length > 1 && <ContinueTrackingList surface={surface}>
@@ -376,7 +379,7 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       </View>,
 
       seasonal: <View style={{ gap: 12 }}>
-        <Section title="Schedule Calendar" action="See All" href="/?section=Seasonal&view=calendar" />
+        <Section title={t("Schedule Calendar")} action="See All" href="/?section=Seasonal&view=calendar" />
         {calendar && <>
           {(calendar.followed.size > 0 || calendarFollowing) && <Pressable accessibilityRole="button" accessibilityLabel="Following" accessibilityState={{ selected: calendarFollowing }} onPress={() => setCalendarFollowing((value) => !value)} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 36, paddingHorizontal: 12, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: calendarFollowing ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}><Text style={[s.small, { color: calendarFollowing ? c.accent : c.text, fontWeight: "700" }]}>Following</Text></Pressable>}
           {calendarFailed && <Text accessibilityRole="alert" style={s.small}>Could not refresh. Showing the last loaded schedule.</Text>}
@@ -387,11 +390,11 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
       </View>,
 
       around: <View style={{ gap: 12 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>Trending on AniList</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t("Trending on AniList")}</Text>
         {!!trending.anime.length && <View style={{ gap: 10 }}><RailHeading icon="tv-outline" title="Anime" /><PosterRail items={trending.anime} /></View>}
         {!!trending.manga.length && <View style={{ gap: 10 }}><RailHeading icon="document-text-outline" title="Manga" /><PosterRail items={trending.manga} /></View>}
         {!!railReviews.length && <View style={{ gap: 10 }}>
-          <RailHeading icon="chatbox-ellipses-outline" title="New Reviews" />
+          <RailHeading icon="chatbox-ellipses-outline" title={t("New Reviews")} />
           <TrendingRail items={railReviews} width={railCardWidth} pageSwipeGesture={pageSwipeGesture} render={(item) => <TrendingReviewCard item={item} width={railCardWidth} />} />
         </View>}
         {!trending.anime.length && !trending.manga.length && !railReviews.length && (aroundLoading ? <AroundSkeleton /> : <Text style={s.small}>Trending anime, manga and reviews from AniList appear here.</Text>)}

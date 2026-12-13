@@ -1,3 +1,4 @@
+import { useStrings } from "../../data/languages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { BackHandler, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
@@ -43,6 +44,7 @@ type Loadable<T> = { items: T; loading: boolean; error: string };
 
 /** Home: Today (your feed), the season's anime and this week's schedule, AniList's charts, and new reviews. */
 export default function Explore() {
+  const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const top = CHROME_STACK_HEIGHT + useChromeTopInset(); // the chrome, plus the status bar the page runs behind
@@ -216,7 +218,7 @@ export default function Explore() {
       onPress={() => { setCalendarRequest(0); setSeasonView(seasonView === "Season" ? "Schedule" : "Season"); }}
       hitSlop={4} style={({ pressed }) => ({ height: 36, paddingHorizontal: 12, borderRadius: 18, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, elevation: 6, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, opacity: pressed ? 0.8 : 1 })}>
       <Icon name={seasonView === "Season" ? "calendar-outline" : "grid-outline"} size={16} />
-      <Text style={{ color: c.text, fontSize: 13, fontWeight: "800", includeFontPadding: false }}>{seasonView === "Season" ? "Schedule" : "Season"}</Text>
+      <Text style={{ color: c.text, fontSize: 13, fontWeight: "800", includeFontPadding: false }}>{t(seasonView === "Season" ? "Schedule" : "Season")}</Text>
     </Pressable>
   </ScrollFloating>;
 
@@ -232,7 +234,7 @@ export default function Explore() {
       header={<>
         <View style={{ gap: 2 }}>
           <View style={{ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <View style={{ flex: 1, alignItems: "flex-start" }}><FilterMenu variant="header" label="Season" values={seasonOptions.map((option) => option.season + " " + option.year)} value={seasonKey} onChange={setSeasonChoice} /></View>
+            <View style={{ flex: 1, alignItems: "flex-start" }}><FilterMenu variant="header" label="Season" values={seasonOptions.map((option) => option.season + " " + option.year)} value={seasonKey} display={key => { const [season, year] = key.split(" "); return t("{season} {year}").replace("{season}", t(season)).replace("{year}", year); }} onChange={setSeasonChoice} /></View>
             <SeasonStep direction="previous" target={seasonOptions[seasonOptions.indexOf(selectedSeason) + 1]} onStep={setSeasonChoice} />
             <SeasonStep direction="next" target={seasonOptions[seasonOptions.indexOf(selectedSeason) - 1]} onStep={setSeasonChoice} />
           </View>
@@ -247,7 +249,7 @@ export default function Explore() {
           <FilterMenu label="Genre" values={GENRES} value={seasonGenre} onChange={setSeasonGenre} />
         </ScrollView>}
       </>}
-      empty={seasonal.loading ? <PosterRailSkeleton /> : seasonal.error ? <Text style={s.small}>{seasonal.error}</Text> : <Text style={s.small}>No titles match this season and filter.</Text>} />);
+      empty={seasonal.loading ? <PosterRailSkeleton /> : seasonal.error ? <Text style={s.small}>{seasonal.error}</Text> : <Text style={s.small}>{t("No titles match this season and filter.")}</Text>} />);
     if (pane === "Charts") {
       const chartMenu = <FilterMenu label="Chart" values={["Anime", "Manga", "Characters"]} value={chartPick} onChange={(value) => { setChartPick(value as typeof chartPick); setChartFormat("All"); setFilterOpen(false); }} />;
       if (showCharacters) return wrap(<CharacterChart listRef={paneRefs.Charts} layout={listLayout(pane)} items={characters.items} loadingMore={characters.loading && characters.items.length > 0}
@@ -255,11 +257,11 @@ export default function Explore() {
         onFavourite={favouriteCharacter}
         header={<>
           <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>{chartMenu}</View>
-          <Text style={s.small}>The most favourited characters on AniList. Tap the heart to add one to your favourites.</Text>
-          {!!characters.error && characters.items.length > 0 && <Pressable accessibilityRole="button" onPress={() => void loadCharacters(characters.page + 1)}><Text accessibilityRole="alert" style={s.small}>{characters.error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+          <Text style={s.small}>{t("The most favourited characters on AniList. Tap the heart to add one to your favourites.")}</Text>
+          {!!characters.error && characters.items.length > 0 && <Pressable accessibilityRole="button" onPress={() => void loadCharacters(characters.page + 1)}><Text accessibilityRole="alert" style={s.small}>{characters.error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>}
         </>}
-        empty={characters.error ? <Pressable accessibilityRole="button" onPress={() => void loadCharacters(1)}><Text accessibilityRole="alert" style={s.small}>{characters.error}</Text><Text style={s.link}>Try Again</Text></Pressable>
-          : !characters.loaded ? <CharacterRowsSkeleton /> : <Text style={s.small}>No characters to show right now.</Text>} />);
+        empty={characters.error ? <Pressable accessibilityRole="button" onPress={() => void loadCharacters(1)}><Text accessibilityRole="alert" style={s.small}>{characters.error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>
+          : !characters.loaded ? <CharacterRowsSkeleton /> : <Text style={s.small}>{t("No characters to show right now.")}</Text>} />);
       return wrap(<RankedList listRef={paneRefs.Charts} layout={listLayout(pane)} items={chart.items} view={rankedView}
       header={<>
         <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -275,7 +277,7 @@ export default function Explore() {
           <FilterMenu label="Genre" values={GENRES} value={chartGenre} onChange={setChartGenre} />
         </ScrollView>}
       </>}
-      empty={chart.loading ? <PosterRailSkeleton /> : chart.error ? <Text style={s.small}>{chart.error}</Text> : <Text style={s.small}>No titles match these filters.</Text>} />);
+      empty={chart.loading ? <PosterRailSkeleton /> : chart.error ? <Text style={s.small}>{chart.error}</Text> : <Text style={s.small}>{t("No titles match these filters.")}</Text>} />);
     }
     return wrap(<Reanimated.FlatList<ProfileReview> showsVerticalScrollIndicator={false} key={`reviews:${reviewSort}`} ref={paneRefs.Reviews as never} {...listLayout(pane)}
       data={reviews.items.filter((review) => !isBlocked(review.userId))}
@@ -283,9 +285,9 @@ export default function Explore() {
       renderItem={({ item }) => <View style={{ paddingBottom: 12 }}><ProfileReviewCard review={item} lines={3} showAuthor /></View>}
       onEndReached={() => { if (reviews.hasMore && !reviews.loading && !reviews.error && reviews.items.length) void loadReviews(reviews.page + 1); }} onEndReachedThreshold={0.6}
       ListHeaderComponent={<View style={{ gap: 10, paddingBottom: 14 }}>
-        <Text accessibilityRole="header" style={s.sectionTitle}>{reviewSort === "new" ? "New Reviews on AniList" : "Top Reviews on AniList"}</Text>
+        <Text accessibilityRole="header" style={s.sectionTitle}>{t(reviewSort === "new" ? "New Reviews on AniList" : "Top Reviews on AniList")}</Text>
         <View style={{ alignItems: "flex-start" }}><FilterMenu label="Sort" values={["Newest", "Top rated"]} value={reviewSort === "new" ? "Newest" : "Top rated"} onChange={(value) => setReviewSort(value === "Newest" ? "new" : "top")} /></View>
-        {!!reviews.error && <Pressable accessibilityRole="button" onPress={() => void loadReviews(reviews.items.length ? reviews.page + 1 : 1)}><Text accessibilityRole="alert" style={s.small}>{reviews.error}</Text><Text style={s.link}>Try Again</Text></Pressable>}
+        {!!reviews.error && <Pressable accessibilityRole="button" onPress={() => void loadReviews(reviews.items.length ? reviews.page + 1 : 1)}><Text accessibilityRole="alert" style={s.small}>{reviews.error}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>}
       </View>}
       ListEmptyComponent={reviews.loading ? <ReviewCardsSkeleton lines={3} active={tab === pane} /> : null}
       ListFooterComponent={<LoadMoreFooter loading={reviews.loading && reviews.items.length > 0} />} />);

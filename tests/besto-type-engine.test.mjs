@@ -83,3 +83,19 @@ test("the twentieth positive rating unlocks Besto Type even with missing tags or
   progress.notePersonaProgress("1", true);
   assert.equal(reveals, 1);
 });
+
+test("the card always names the overall top two, even with distinct anime and manga leaders", () => {
+  const anime = library([[["Drama"], 26, 8]]);
+  const manga = library([[["Romance"], 120, 8]]).map(row => ({ ...row, kind: "manga" }));
+  const profile = engine.computeBestoProfile([...anime, ...manga]);
+  const [first, second] = profile.overall.ranked;
+  assert.notEqual(profile.anime.primary.id, profile.manga.primary.id);
+  assert.notEqual(first.archetype.id, profile.anime.primary.id);
+  assert.equal(profile.name, first.archetype.name + " × " + second.archetype.short);
+});
+
+test("a plan-to-read backlog cannot shift the overall anime baseline", () => {
+  const anime = library([[["Action"], 26, 8], [["Romance"], 10, 6], [["Drama"], 10, 9]]);
+  const plans = Array.from({ length: 200 }, () => title(["Comedy"], null, { kind: "manga", status: "planned" }));
+  assert.deepEqual(engine.computeBestoProfile([...anime, ...plans]).overall, engine.computeBestoProfile(anime).overall);
+});

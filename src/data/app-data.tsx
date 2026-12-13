@@ -98,6 +98,15 @@ export function AppDataProvider({ children }: PropsWithChildren) {
     account.pending = pending;
     return pending;
   }, []);
+  useEffect(() => {
+    if (libraryUserId === undefined || libraryLoading) return;
+    let active = true;
+    const rows = libraryFailed && !library.length ? null : library;
+    void import("../widget/update").then(({ refreshUpNextWidget }) =>
+      active ? refreshUpNextWidget(rows, Boolean(libraryUserId)) : undefined
+    ).catch(() => undefined);
+    return () => { active = false; };
+  }, [library, libraryUserId, libraryLoading, libraryFailed]);
   const [catalog, setCatalog] = useState<Anime[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -157,8 +166,8 @@ export function AppDataProvider({ children }: PropsWithChildren) {
         forgetFeeds(); forgetProfileCaches(); forgetUserProfiles(); forgetMediaCache(); forgetTrending();
         forgetTitleSearches(); forgetAlertSchedules(); forgetWeeklySchedules(); forgetAniListResponses(); void clearDeviceCache();
         void rescheduleAiringAlerts([], { enabled: false, minutesAfter: 0 }).catch(() => undefined);
-        // The home screen widget showed the last account's shows; it redraws empty until the schedule loads again.
-        void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget([], new Map(), false)).catch(() => undefined);
+        // Clear the previous member immediately during a direct account switch.
+        if (next) void import("../widget/update").then(({ refreshUpNextWidget }) => refreshUpNextWidget(null, true)).catch(() => undefined);
       }
       if (next) {
         warmOwnProfile(next);

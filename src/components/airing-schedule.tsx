@@ -1,3 +1,4 @@
+import { useLanguages, useStrings } from "../data/languages";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { PullToRefresh } from "./pull-to-refresh";
 import { Pressable, Text, View } from "react-native";
@@ -16,6 +17,7 @@ import { FadeImage } from "./fade-image";
 type Row = { type: "day"; key: string; label: string } | { type: "show"; key: string; entry: ScheduleEntry };
 
 const ScheduleRow = memo(function ScheduleRow({ entry, state }: { entry: ScheduleEntry; state: "plan" | "watching" | undefined }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const time = localTime(entry.at);
   return <Pressable accessibilityRole="link" accessibilityLabel={`${entry.title}${entry.episode ? `, episode ${entry.episode}` : ""}, ${time}${entry.projected ? ", estimated time" : ""}${entry.aired ? ", aired" : ""}${state === "watching" ? ", you are watching" : state === "plan" ? ", on your watchlist" : ""}`}
@@ -25,7 +27,7 @@ const ScheduleRow = memo(function ScheduleRow({ entry, state }: { entry: Schedul
     <FadeImage source={entry.cover ? { uri: entry.cover } : undefined} contentFit="cover" accessibilityLabel={`${entry.title} poster`} style={{ width: 44, height: 62, borderRadius: 8, backgroundColor: c.surface }} />
     <View style={{ flex: 1, gap: 3 }}>
       <Text numberOfLines={2} style={[s.cardTitle, { fontSize: 14, lineHeight: 18 }]}>{entry.title}</Text>
-      <Text style={[s.small, { fontSize: 12 }]}>{entry.episode ? `Episode ${entry.episode}${entry.total ? ` of ${entry.total}` : ""}` : "New episode"}{entry.aired ? " · Aired" : ""}{state === "watching" ? " · Watching" : state === "plan" ? " · Planned" : ""}</Text>
+      <Text style={[s.small, { fontSize: 12 }]}>{entry.episode ? t("Episode {n}").replace("{n}", String(entry.episode)) + (entry.total ? " / " + entry.total : "") : t("New episode")}{entry.aired ? " · " + t("Aired") : ""}{state ? " · " + t(state === "watching" ? "Watching" : "Planned") : ""}</Text>
     </View>
   </Pressable>;
 });
@@ -35,6 +37,8 @@ const ScheduleRow = memo(function ScheduleRow({ entry, state }: { entry: Schedul
  * every show with an episode coming out, whatever season the show belongs to.
  */
 export function AiringSchedule({ listRef, layout, header, pageSwipeGesture, calendarRequest = 0 }: { listRef?: Ref<unknown>; layout: ExploreListLayout; header?: ReactNode; pageSwipeGesture: GestureType; calendarRequest?: number }) {
+  const { locale } = useLanguages();
+  const t = useStrings();
   const { c, s } = useUI();
   const [state, setState] = useState<{ entries: ScheduleEntry[]; at: number; followed: Map<number, "plan" | "watching"> } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -87,7 +91,7 @@ export function AiringSchedule({ listRef, layout, header, pageSwipeGesture, cale
   const controls = <View style={{ gap: 8, paddingBottom: 20 }}>
     <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
       {header}
-      <Pressable accessibilityRole="switch" accessibilityLabel="Calendar view" accessibilityState={{ checked: view === "Week" }} accessibilityValue={{ text: view === "Week" ? "Weekly calendar" : "Schedule list" }}
+      <Pressable accessibilityRole="switch" accessibilityLabel={t("Calendar view")} accessibilityState={{ checked: view === "Week" }} accessibilityValue={{ text: view === "Week" ? "Weekly calendar" : "Schedule list" }}
         accessibilityHint={view === "Week" ? "Switch to schedule list" : "Switch to weekly calendar"}
         onPress={() => { const next = view === "List" ? "Week" : "List"; viewChanged.current = true; setView(next); void saveScheduleView(next); }}
         hitSlop={4} style={({ pressed }) => ({ width: 68, height: 36, padding: 2, borderRadius: 18, flexDirection: "row", backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
@@ -96,18 +100,18 @@ export function AiringSchedule({ listRef, layout, header, pageSwipeGesture, cale
         <View pointerEvents="none" style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}><Icon name="calendar-outline" size={16} color={view === "Week" ? c.accent : c.muted} /></View>
       </Pressable>
       <View style={{ flex: 1 }} />
-      {canFilter && <Pressable accessibilityRole="button" accessibilityLabel="Following" accessibilityState={{ selected: followingOnly }} onPress={() => setFollowingOnly((value) => !value)} hitSlop={4} style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", backgroundColor: followingOnly ? c.accentSoft : c.surface, opacity: pressed ? 0.65 : 1 })}><Text style={[s.small, { color: followingOnly ? c.accent : c.text, fontWeight: "700" }]}>Following</Text></Pressable>}
+      {canFilter && <Pressable accessibilityRole="button" accessibilityLabel={t("Following")} accessibilityState={{ selected: followingOnly }} onPress={() => setFollowingOnly((value) => !value)} hitSlop={4} style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", backgroundColor: followingOnly ? c.accentSoft : c.surface, opacity: pressed ? 0.65 : 1 })}><Text style={[s.small, { color: followingOnly ? c.accent : c.text, fontWeight: "700" }]}>{t("Following")}</Text></Pressable>}
     </View>
-    {failed && state && <Text accessibilityRole="alert" style={s.small}>Could not refresh. Showing the last loaded schedule.</Text>}
+    {failed && state && <Text accessibilityRole="alert" style={s.small}>{t("Could not refresh. Showing the last loaded schedule.")}</Text>}
   </View>;
   const empty = state == null && !failed ? "Loading the schedule…" : failed && !state ? "The schedule could not be loaded. Pull down to try again." : followingOnly ? "None of the shows you follow air in the next 7 days." : "No episodes are scheduled in the next 7 days.";
   if (view === "Week" && state) return <PullToRefresh refreshing={refreshing} onRefresh={refresh} indicatorTop={CHROME_TAB_BAR_HEIGHT}><ScheduleCalendar days={calendarDays} followed={state.followed} listRef={listRef} layout={layout} pageSwipeGesture={pageSwipeGesture}
-    header={<>{controls}{!entries.length && <Text style={s.small}>{empty}</Text>}</>} /></PullToRefresh>;
+    header={<>{controls}{!entries.length && <Text style={s.small}>{t(empty)}</Text>}</>} /></PullToRefresh>;
   return <PullToRefresh refreshing={refreshing} onRefresh={refresh} indicatorTop={CHROME_TAB_BAR_HEIGHT}><Reanimated.FlatList<Row> showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} ref={listRef as never} {...layout} data={rows}
     keyExtractor={(row) => row.key}
     renderItem={({ item }) => item.type === "day"
-      ? <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 12, fontWeight: "800", letterSpacing: 0.4, paddingTop: 16, paddingBottom: 2 }}>{item.label}</Text>
+      ? <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 12, fontWeight: "800", letterSpacing: 0.4, paddingTop: 16, paddingBottom: 2 }}>{item.label === "Today" || item.label === "Tomorrow" ? t(item.label) : new Date(item.key.slice(4) + "T12:00:00").toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })}</Text>
       : <ScheduleRow entry={item.entry} state={state?.followed.get(item.entry.id)} />}
     ListHeaderComponent={controls}
-    ListEmptyComponent={<Text accessibilityRole={failed && !state ? "alert" : undefined} style={s.small}>{empty}</Text>} /></PullToRefresh>;
+    ListEmptyComponent={<Text accessibilityRole={failed && !state ? "alert" : undefined} style={s.small}>{t(empty)}</Text>} /></PullToRefresh>;
 }

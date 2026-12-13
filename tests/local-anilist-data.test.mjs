@@ -192,6 +192,7 @@ test("refreshing after broadcast preserves a delayed alert until its delivery ti
   const aired = Math.floor(Date.now() / 1000) - 300;
   const scheduled = [];
   const alerts = load("airing-alerts", {
+    "./languages": { notificationStrings: async () => key => key },
     "expo-notifications": {
       getPermissionsAsync: async () => ({ granted: true }),
       getNotificationChannelAsync: async () => null,
@@ -222,6 +223,7 @@ test("airing-alerts caches upcoming episodes per mediaId so adding a show reques
   const requests = [];
   const soon = Math.floor(Date.now() / 1000) + 3600;
   const make = () => load("airing-alerts", {
+    "./languages": { notificationStrings: async () => key => key },
     "expo-notifications": {},
     "react-native": { Platform: { OS: "android" } },
     "./anilist/client": { gql: async (_query, variables) => {

@@ -24,6 +24,7 @@ function detail({ preview, banner = null, focused = true } = {}) {
     "../../components/anime-detail-skeleton": skeletons,
     "../../components/title-persona-toggle": { usePersonaTitleStats: () => null },
     "../../components/service-mark": { ServiceMark: "ServiceMark" },
+    "../../data/languages": { useStrings: () => key => key },
     "../../design/ui": ui,
     "../../data/app-data": { useLibraryData: () => ({ library: [] }), useCatalogData: () => ({ catalog: preview ? [preview] : [] }), useNoticeActions: () => ({}) },
     "../../data/anime-detail": { getCachedAnimePreview: () => null },

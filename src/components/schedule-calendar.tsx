@@ -1,3 +1,4 @@
+import { useLanguages, useStrings } from "../data/languages";
 import { memo, useCallback, useMemo, useState, type ReactNode, type Ref } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Reanimated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
@@ -26,10 +27,13 @@ const SchedulePoster = memo(function SchedulePoster({ entry, state, metrics }: {
 });
 
 function ScheduleDayHeading({ day, metrics }: { day: CalendarDay; metrics: Metrics }) {
+  const { locale } = useLanguages();
+  const date = new Date(day.key + "T12:00:00");
+  const t = useStrings();
   const { c, s } = useUI();
-  return <View accessible accessibilityRole="header" accessibilityLabel={`${day.today ? "Today, " : ""}${day.weekday}, ${day.date}, ${day.items.length} airings`} style={{ width: metrics.columnWidth, height: metrics.headerHeight, paddingHorizontal: 4, gap: 2, borderBottomWidth: day.today ? 2 : 0, borderBottomColor: c.accent }}>
-    <Text numberOfLines={1} style={{ color: day.today ? c.accent : c.text, fontSize: 12, lineHeight: 16, fontWeight: "700" }}>{day.today ? "Today" : day.weekday}</Text>
-    <Text numberOfLines={1} style={[s.small, { fontSize: 11, lineHeight: 14 }]}>{day.date}</Text>
+  return <View accessible accessibilityRole="header" accessibilityLabel={`${day.today ? t("Today") + ", " : ""}${date.toLocaleDateString(locale, { weekday: "long", month: "short", day: "numeric" })}, ${t("{n} airings").replace("{n}", String(day.items.length))}`} style={{ width: metrics.columnWidth, height: metrics.headerHeight, paddingHorizontal: 4, gap: 2, borderBottomWidth: day.today ? 2 : 0, borderBottomColor: c.accent }}>
+    <Text numberOfLines={1} style={{ color: day.today ? c.accent : c.text, fontSize: 12, lineHeight: 16, fontWeight: "700" }}>{day.today ? t("Today") : date.toLocaleDateString(locale, { weekday: "short" })}</Text>
+    <Text numberOfLines={1} style={[s.small, { fontSize: 11, lineHeight: 14 }]}>{date.toLocaleDateString(locale, { month: "short", day: "numeric" })}</Text>
   </View>;
 }
 
@@ -37,6 +41,7 @@ function ScheduleDayHeading({ day, metrics }: { day: CalendarDay; metrics: Metri
 export function ScheduleCalendarPreview({ days, followed, pageSwipeGesture }: {
   days: CalendarDay[]; followed: ReadonlyMap<number, FollowState>; pageSwipeGesture: GestureType;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const [width, setWidth] = useState(Math.min(620, windowWidth - 40));
@@ -47,8 +52,8 @@ export function ScheduleCalendarPreview({ days, followed, pageSwipeGesture }: {
       {days.map((day) => <View key={day.key} style={{ width: metrics.columnWidth, gap: metrics.gap }}>
         <ScheduleDayHeading day={day} metrics={metrics} />
         {day.items.slice(0, 2).map((entry) => <SchedulePoster key={`${entry.id}@${entry.at}`} entry={entry} state={followed.get(entry.id)} metrics={metrics} />)}
-        {!day.items.length && <View style={{ height: metrics.posterHeight, borderRadius: 6, backgroundColor: c.surface, padding: 12, justifyContent: "center" }}><Text style={[s.small, { fontSize: 12, textAlign: "center" }]}>No airings</Text></View>}
-        {day.items.length > 2 && <Text style={[s.small, { fontSize: 11 }]}>+{day.items.length - 2} more</Text>}
+        {!day.items.length && <View style={{ height: metrics.posterHeight, borderRadius: 6, backgroundColor: c.surface, padding: 12, justifyContent: "center" }}><Text style={[s.small, { fontSize: 12, textAlign: "center" }]}>{t("No airings")}</Text></View>}
+        {day.items.length > 2 && <Text style={[s.small, { fontSize: 11 }]}>{t("+{n} more").replace("{n}", String(day.items.length - 2))}</Text>}
       </View>)}
     </Reanimated.ScrollView></GestureDetector>
   </View>;

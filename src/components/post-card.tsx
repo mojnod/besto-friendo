@@ -1,3 +1,5 @@
+import { requestTranslation, translator } from "../data/translation";
+import { useStrings } from "../data/languages";
 import { memo, useState } from "react";
 import { Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
@@ -32,7 +34,7 @@ export function openPost(post: FeedPost) {
  * One AniList activity in a feed: a status post, a list update or a profile message. Tapping the body opens the post
  * with its replies; the heart likes it on AniList.
  */
-export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, detail = false, visible = true }: {
+export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, detail = false, visible }: {
   post: FeedPost;
   now: number;
   onLike: (post: FeedPost) => void;
@@ -43,6 +45,7 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
   visible?: boolean;
 }) {
   const { c, s } = useUI();
+  const t = useStrings();
   if (post.kind === "thread") return <ThreadCard post={post} now={now} onLike={onLike} onMenu={onMenu} />;
   const open = detail ? undefined : () => openPost(post);
   return <View style={{ flexDirection: "row", gap: 11, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, borderBottomWidth: detail ? 0 : StyleSheet.hairlineWidth, borderColor: c.border }}>
@@ -57,7 +60,7 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
           <Text numberOfLines={1} style={[s.cardTitle, { flexShrink: 1, fontSize: 15 }]} onPress={() => openProfile(post.recipient)}>{post.recipient.name}</Text>
           {post.private && <Icon name="lock-closed-outline" size={13} color={c.muted} />}
         </>}
-        <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(post.createdAt, now)}</Text>
+        <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(post.createdAt, now, t)}</Text>
         <View style={{ flex: 1 }} />
         <Pressable accessibilityRole="button" accessibilityLabel="Post options" onPress={() => onMenu(post)} hitSlop={10} style={{ width: 28, height: 24, alignItems: "flex-end", justifyContent: "center" }}>
           <Icon name="ellipsis-horizontal" size={18} color={c.muted} />
@@ -65,16 +68,16 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
       </View>
       <Pressable disabled={!open} onPress={open} accessibilityRole={open ? "button" : undefined} accessibilityLabel={open ? `${post.user.name}: ${postSummary(post).slice(0, 140)}. Open post` : undefined}>
         {post.kind === "list"
-          ? <Pressable accessibilityRole="link" accessibilityLabel={`${listAction(post)} ${post.media.title}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(post.media.id) } })} style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.75 : 1 })}>
+          ? <Pressable accessibilityRole="link" accessibilityLabel={`${listAction(post, t)} ${post.media.title}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(post.media.id) } })} style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.75 : 1 })}>
             <CoverImage uri={post.media.cover} width={46} style={{ width: 40, height: 58, borderRadius: 6, backgroundColor: c.surface }} />
             <Text style={[s.body, { flex: 1, color: c.text }]}>
-              <Text>{listAction(post)} </Text>
+              <Text>{listAction(post, t)} </Text>
               <Text style={{ fontWeight: "800" }}>{post.media.title}</Text>
             </Text>
           </Pressable>
-          : <AniListText source={post.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
+          : <AniListText source={post.text} postId={post.id} names={[post.user.name, ...(post.kind === "message" ? [post.recipient.name] : [])]} mode={post.kind === "text" && (detail || visible !== undefined) ? "post" : undefined} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}
         {/* The author's own first reply reads as part of the post, under what it comments on. */}
-        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
+        {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} postId={post.kind === "list" ? post.id : undefined} names={[post.user.name, ...(post.kind === "list" ? [post.media.title] : [])]} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
       </Pressable>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 36 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}`} disabled={!open} onPress={open} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 32 }}>
@@ -112,6 +115,7 @@ const compactCount = new Intl.NumberFormat(undefined, { notation: "compact", max
  * views and replies, and its categories. Tapping opens the thread with its comments.
  */
 const ThreadCard = memo(function ThreadCard({ post, now, onLike, onMenu }: { post: ThreadPost; now: number; onLike: (post: FeedPost) => void; onMenu: (post: FeedPost) => void }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const preview = plainPreview(post.text);
   const last = post.replyUser ?? post.user;
@@ -141,7 +145,7 @@ const ThreadCard = memo(function ThreadCard({ post, now, onLike, onMenu }: { pos
       </Pressable>
       <Text numberOfLines={1} style={[s.small, { flex: 1, fontSize: 12 }]}>
         <Text style={{ color: c.text, fontWeight: "700" }} onPress={() => openProfile(last)}>{last.name}</Text>
-        {post.replyUser ? " replied " : " posted "}{timeAgo(post.createdAt, now)}
+        {" "}{t(post.replyUser ? "replied" : "posted")}{" "}{timeAgo(post.createdAt, now, t)}
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Icon name="eye-outline" size={15} color={c.muted} /><Text style={[s.small, { fontSize: 12 }]}>{compactCount.format(post.viewCount)}</Text>
@@ -176,18 +180,20 @@ export function PostMenu({ post, viewerId, onClose, onDelete, onHide }: {
   onDelete: (post: FeedPost) => void;
   onHide: (post: FeedPost) => void;
 }) {
+  const t = useStrings();
   const [shown, setShown] = useState<FeedPost | null>(null);
   if (post && post !== shown) setShown(post);
   const target = post ?? shown;
   const mine = Boolean(target && viewerId && (target.user.id === viewerId || (target.kind === "message" && target.recipient.id === viewerId)));
   const items: ActionSheetItem[] = !target ? [] : [
+    ...(translator && target.kind !== "thread" && (target.kind !== "list" || target.authorNote) ? [{ label: t("Translate with Google"), icon: "globe-outline" as const, onPress: () => requestTranslation(target.id) }] : []),
     ...(target.siteUrl ? [
-      { label: "Share", icon: "share-social-outline" as const, onPress: () => { void Share.share({ message: target.siteUrl! }); } },
-      { label: "Open on AniList", icon: "open-outline" as const, onPress: () => { void Linking.openURL(target.siteUrl!).catch(() => undefined); } },
+      { label: t("Share"), icon: "share-social-outline" as const, onPress: () => { void Share.share({ message: target.siteUrl! }); } },
+      { label: t("Open on AniList"), icon: "open-outline" as const, onPress: () => { void Linking.openURL(target.siteUrl!).catch(() => undefined); } },
     ] : []),
-    ...(mine && target.kind !== "thread" ? [{ label: "Delete", icon: "trash-outline" as const, destructive: true, onPress: () => onDelete(target) }] : []),
-    ...(!mine && target.siteUrl ? [{ label: "Report on AniList", icon: "flag-outline" as const, onPress: () => reportOnAniList(target.siteUrl!, target.kind === "thread" ? "thread" : "post") }] : []),
+    ...(mine && target.kind !== "thread" ? [{ label: t("Delete"), icon: "trash-outline" as const, destructive: true, onPress: () => onDelete(target) }] : []),
+    ...(!mine && target.siteUrl ? [{ label: t("Report on AniList"), icon: "flag-outline" as const, onPress: () => reportOnAniList(target.siteUrl!, target.kind === "thread" ? "thread" : "post") }] : []),
     ...(!mine && viewerId && target.user.id !== viewerId ? [{ label: `Hide ${target.user.name}`, icon: "eye-off-outline" as const, destructive: true, onPress: () => onHide(target) }] : []),
   ];
-  return <ActionSheet visible={Boolean(post)} title={target ? postSummary(target).slice(0, 80) : undefined} items={items} onClose={onClose} />;
+  return <ActionSheet visible={Boolean(post)} title={target ? postSummary(target, t).slice(0, 80) : undefined} items={items} onClose={onClose} />;
 }

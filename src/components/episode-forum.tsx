@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { ActionSheet } from "./action-sheet";
 import { useDiscussionComposer } from "./use-discussion-composer";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
@@ -43,6 +44,7 @@ function openMember(user: ForumComment["user"], onMissing: () => void) {
  * discussion thread) and by any thread opened from Socials.
  */
 export function EpisodeForum({ thread, header, discussionLabel, order, signedIn, locked = false, openingOpen = false }: { thread: EpisodeThread; header: ReactElement; discussionLabel?: string; order: "recent" | "top"; signedIn: boolean; locked?: boolean; openingOpen?: boolean }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const { showNotice } = useNoticeActions();
   const [comments, setComments] = useState<ForumComment[]>([]);
@@ -126,13 +128,13 @@ export function EpisodeForum({ thread, header, discussionLabel, order, signedIn,
         <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Text numberOfLines={1} style={[s.cardTitle, { flexShrink: 1, fontSize: 14 }]} onPress={() => openMember(row.user, () => showNotice("That profile could not be opened."))}>{row.user.name}</Text>
-            <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(row.createdAt, now)}</Text>
+            <Text style={[s.small, { fontSize: 12 }]}>· {timeAgo(row.createdAt, now, t)}</Text>
             <View style={{ flex: 1 }} />
             {(mine(row) || !!thread.siteUrl) && <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${row.user.name}’s comment`} onPress={() => setMenu(row)} hitSlop={10} style={{ width: 26, height: 24, alignItems: "center", justifyContent: "center" }}>
               <Icon name="ellipsis-horizontal" size={17} color={c.muted} />
             </Pressable>}
           </View>
-          <AniListText source={row.text} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
+          <AniListText names={[row.user.name]} source={row.text} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
               <Pressable accessibilityRole="button" accessibilityLabel={row.liked ? "Unlike comment" : "Like comment"} accessibilityState={{ selected: row.liked }} onPress={() => like(row)} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
@@ -141,7 +143,7 @@ export function EpisodeForum({ thread, header, discussionLabel, order, signedIn,
               <LikeCount id={row.id} type="THREAD_COMMENT" count={row.likeCount} showLabel={false} compact />
             </View>
             {signedIn && !locked && <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${row.user.name}`} onPress={() => { composer.show(); setReplyTo(row); }} hitSlop={8} style={{ minHeight: 28, justifyContent: "center" }}>
-              <Text style={[s.small, { fontWeight: "700" }]}>Reply</Text>
+              <Text style={[s.small, { fontWeight: "700" }]}>{t("Reply")}</Text>
             </Pressable>}
           </View>
         </View>
@@ -156,7 +158,7 @@ export function EpisodeForum({ thread, header, discussionLabel, order, signedIn,
       <View style={{ maxHeight: bodyOpen ? undefined : 180, overflow: "hidden" }}><AniListText source={thread.body} style={[s.body, { color: c.text, fontSize: 14, lineHeight: 20 }]} /></View>
       <Pressable accessibilityRole="button" onPress={() => setBodyOpen((open) => !open)} hitSlop={6}><Text style={s.link}>{bodyOpen ? "Show Less" : "Read the Opening Post"}</Text></Pressable>
     </>}
-    {!!thread.siteUrl && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(thread.siteUrl ?? "").catch(() => undefined); }} hitSlop={6}><Text style={s.link}>Open on AniList</Text></Pressable>}
+    {!!thread.siteUrl && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(thread.siteUrl ?? "").catch(() => undefined); }} hitSlop={6}><Text style={s.link}>{t("Open on AniList")}</Text></Pressable>}
   </View>;
 
   return <View style={{ flex: 1 }}>

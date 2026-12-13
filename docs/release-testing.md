@@ -1,5 +1,20 @@
 # Release testing log
 
+## 2026-12-13 — SDK 57 maintenance, partial validation
+
+Local working tree based on `e12c054`, including translation, widget, type and dependency changes.
+Lockfile SHA-256 `874A77E258F28E8D9E27E5F9C08278B356C81D1482CD8DD4C52B20EDEAA92743`.
+Clean npm install and Expo Android prebuild in an isolated directory. Local x86_64 debug development APK
+SHA-256 `FFED7A35B58B71BB7A641C76B0A55F4AF7C63D2E170D928A3BEC00E7F9CEB4A8`.
+Pixel_10_Pro_Fold read-only emulator, fresh install. Cold launch through the development URL loaded Metro,
+confirmed runtime `aa7f0a3e03135ebe066822df39c275b1455f0233` and rendered the signed-out welcome screen.
+Android System UI briefly stopped responding on the emulator and recovered after waiting.
+
+Expo Doctor 21/21, dependency check, npm audit, 824 tests, typecheck, lint and Android export passed.
+The earlier EAS development APK uses the previous native dependencies. This smoke test does not clear
+Play release. Signed-in upgrade, OAuth, authenticated reads, library write, session persistence and
+feature-specific device checks remain outstanding.
+
 Every native build must pass a development-build check before it goes to Play Console (AGENTS.md). One entry per
 check, newest first. Unit tests, typecheck, a JavaScript export and Expo Go do not count.
 

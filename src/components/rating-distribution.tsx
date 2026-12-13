@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -23,6 +24,7 @@ export function RatingDistribution({ buckets, lowBound, highBound, tensDownweigh
   /** The signed-in member's rating of this title, if they have one. */
   myScore?: number | null;
 }) {
+  const t = useStrings();
   const { c, s } = useUI();
   const [width, setWidth] = useState(0);
   const [touched, setTouched] = useState<number | null>(null);
@@ -50,7 +52,7 @@ export function RatingDistribution({ buckets, lowBound, highBound, tensDownweigh
     return Gesture.Race(drag, tap);
   }, [show, release]);
 
-  if (!total) return <Text style={[s.small, { flex: 1, textAlign: "right" }]}>No ratings yet</Text>;
+  if (!total) return <Text style={[s.small, { flex: 1, textAlign: "right" }]}>{t("No ratings yet")}</Text>;
   const outlierCount = buckets.filter((bucket) => bucket.count > 0 && ((lowBound != null && bucket.score < lowBound) || (highBound != null && bucket.score > highBound))).length;
   const shown = touched != null ? buckets[touched] : null;
 
@@ -78,10 +80,10 @@ export function RatingDistribution({ buckets, lowBound, highBound, tensDownweigh
       </View>
     </GestureDetector>
     {/* One line under the chart: the touched bar's count while a finger is on it, otherwise the scale and the member's own rating. */}
-    {shown ? <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.small, { fontSize: 11, color: c.text, fontWeight: "700", textAlign: "center" }]}>{formatBucketScore(shown.score)}{"  "}<Text style={{ color: c.muted, fontWeight: "500" }}>{bucketSummary(shown.count, total)}{touched === mine ? " · your rating" : ""}</Text></Text>
+    {shown ? <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.small, { fontSize: 11, color: c.text, fontWeight: "700", textAlign: "center" }]}>{formatBucketScore(shown.score)}{"  "}<Text style={{ color: c.muted, fontWeight: "500" }}>{bucketSummary(shown.count, total, t)}{touched === mine ? " · " + t("your rating") : ""}</Text></Text>
       : <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <Text style={[s.small, { fontSize: 9 }]}>1</Text>
-        {myScore != null && mine != null ? <Text numberOfLines={1} style={[s.small, { fontSize: 10, color: c.text, fontWeight: "700" }]}>You rated {formatBucketScore(myScore)}</Text> : <Text style={[s.small, { fontSize: 9 }]}>5.5</Text>}
+        {myScore != null && mine != null ? <Text numberOfLines={1} style={[s.small, { fontSize: 10, color: c.text, fontWeight: "700" }]}>{t("You rated {n}").replace("{n}", formatBucketScore(myScore))}</Text> : <Text style={[s.small, { fontSize: 9 }]}>5.5</Text>}
         <Text style={[s.small, { fontSize: 9 }]}>10</Text>
       </View>}
   </View>;

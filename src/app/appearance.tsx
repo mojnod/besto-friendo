@@ -1,3 +1,4 @@
+import { useStrings } from "../data/languages";
 import { Pressable, Switch, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useTheme, palettes, type Palette } from "../design/theme";
@@ -14,6 +15,7 @@ const PRESETS = Object.keys(palettes) as Palette[];
  * app icons are in view without scrolling. The header already says "Appearance", so the page has no title of its own.
  */
 export default function Appearance() {
+  const t = useStrings();
   const { palette, setPalette, custom, colors } = useTheme();
   const { c, s } = useUI();
   const animation = useAnimationSetting();
@@ -22,11 +24,11 @@ export default function Appearance() {
 
   return <Page>
     <View style={{ gap: 10 }}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Theme</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{t("Theme")}</Text>
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 12 }}>
         {PRESETS.map((key) => <ThemeCard key={key} label={palettes[key].label} line={palettes[key].dark ? "Dark" : "Light"} colors={palettes[key].colors}
           selected={!custom && palette === key} onPress={() => setPalette(key)} />)}
-        <ThemeCard label="Theme Studio" line={custom ? custom.name : "Your own colours"} colors={custom ? colors : null} selected={!!custom} studio
+        <ThemeCard label={t("Theme Studio")} line={custom ? custom.name : "Your own colours"} colors={custom ? colors : null} selected={!!custom} studio
           onPress={() => router.push("/theme-studio")} />
       </View>
     </View>
@@ -35,14 +37,14 @@ export default function Appearance() {
 
     <View style={{ borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 14 }}>
       <View style={{ minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Text style={[s.cardTitle, { flex: 1 }]}>Animations</Text>
-        {animation.phoneReduced && <Text style={s.small}>Off in phone settings</Text>}
-        <Switch accessibilityLabel="Animations" value={animation.enabled && !animation.phoneReduced} disabled={animation.phoneReduced} onValueChange={animation.setEnabled}
+        <Text style={[s.cardTitle, { flex: 1 }]}>{t("Animations")}</Text>
+        {animation.phoneReduced && <Text style={s.small}>{t("Off in phone settings")}</Text>}
+        <Switch accessibilityLabel={t("Animations")} value={animation.enabled && !animation.phoneReduced} disabled={animation.phoneReduced} onValueChange={animation.setEnabled}
           trackColor={{ true: c.accentFill ?? c.accent, false: c.border }} thumbColor={thumb} />
       </View>
       {haptics.available && <View style={{ minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 10 }}>
-        <View style={{ flex: 1, gap: 2 }}><Text style={s.cardTitle}>Haptics</Text><Text style={s.small}>A light tap on buttons, tabs and sliders.</Text></View>
-        <Switch accessibilityLabel="Haptics" value={haptics.enabled} onValueChange={haptics.setEnabled} trackColor={{ true: c.accentFill ?? c.accent, false: c.border }} thumbColor={thumb} />
+        <View style={{ flex: 1, gap: 2 }}><Text style={s.cardTitle}>{t("Haptics")}</Text><Text style={s.small}>{t("A light tap on buttons, tabs and sliders.")}</Text></View>
+        <Switch accessibilityLabel={t("Haptics")} value={haptics.enabled} onValueChange={haptics.setEnabled} trackColor={{ true: c.accentFill ?? c.accent, false: c.border }} thumbColor={thumb} />
       </View>}
     </View>
   </Page>;
