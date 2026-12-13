@@ -153,11 +153,15 @@ def render_cta(show_index_link=True):
         <div class="wrap">
           <h2>Find out which one you are</h2>
           <p class="section-lede">Besto Friendo reads your Besto Type from your AniList: what you watch and read, and how you rate it. You get a main type, a second one beside it and a taste chart across twelve themes, all worked out on your phone.</p>
-          <p>Closed beta for Android: join the <a href="https://groups.google.com/g/bestofriendo">Google Group</a>, opt in on <a href="https://play.google.com/apps/testing/com.bestofriendo.app">Google Play Testing</a>, then install from <a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">Google Play</a>.</p>
           <div class="actions">
             <a class="button primary" href="https://groups.google.com/g/bestofriendo">Join Closed Beta</a>
             <a class="button ghost" href="https://discord.gg/v4PjpxPG97">Join Discord</a>{extra}
           </div>
+          <ol class="beta-steps">
+            <li><a href="https://groups.google.com/g/bestofriendo">Join the group</a></li>
+            <li><a href="https://play.google.com/apps/testing/com.bestofriendo.app">Opt in</a></li>
+            <li><a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">Install</a></li>
+          </ol>
         </div>
       </section>"""
 
