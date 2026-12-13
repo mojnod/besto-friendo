@@ -46,13 +46,11 @@ a:hover { color: var(--accent); }
 .top nav a { color: var(--muted); text-decoration: none; }
 .top nav a:hover, .top nav a[aria-current="page"] { color: var(--text); }
 
-/* Hero, over the app's grainy wash: a smooth colour field stretched to fit, with the grain tiled on top at the
-   screen's own pixel size (a 256px tile drawn at 128px), so it stays crisp however wide the window is. */
 /* The hero runs up under the frosted header (60px tall, plus its 1px edge), so its wash reaches the top of the page. */
 .hero { position: relative; overflow: hidden; margin-top: -61px; border-bottom: 1px solid var(--border); }
-.hero::before { content: ""; position: absolute; inset: 0; background: url("img/grain.png") 0 0 / 128px 128px repeat, url("img/wash-night-smooth.jpg") right center / cover no-repeat; opacity: 0.9; }
+.hero::before { content: ""; position: absolute; inset: 0; background: url("img/wash.jpg") right center / cover no-repeat; opacity: 0.9; }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, rgba(11, 11, 13, 0.75) 45%, rgba(11, 11, 13, 0.15) 100%); }
-.hero .wrap { position: relative; z-index: 1; }
+.hero .wrap { position: relative; z-index: 1; padding-block: 140px 88px; }
 .eyebrow { margin: 0 0 14px; color: var(--accent); font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
 .hero h1 { margin: 0; max-width: 620px; font-size: clamp(36px, 6vw, 60px); line-height: 1.05; letter-spacing: -0.02em; }
 .hero p.lede { max-width: 540px; margin: 20px 0 0; color: var(--muted); font-size: 18px; }
@@ -106,20 +104,18 @@ footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
 footer a { color: var(--muted); }
 
 .mark-wrap { display: inline-grid; place-items: center; }
-.hero .wrap { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 36px; padding-block: 130px 76px; }
-.hero-copy { min-width: 0; }
-.hero-phones { display: grid; align-items: center; justify-items: center; width: 100%; max-width: 480px; margin: auto; }
-.hero-phones .phone { grid-area: 1/1; width: 53%; }
-.hero-phones .phone:first-child { transform: translate(-39%, -4%) rotate(-6deg); }
-.hero-phones .phone:last-child { transform: translate(39%, 4%) rotate(6deg); }
-.features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-.feature .phone { margin: 0 auto 30px; }
+.features { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 960px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 44px; } }
+.feature .phone, .share-preview { margin: 0 auto 30px; }
+.share-preview { display: grid; align-items: center; max-width: 280px; aspect-ratio: 1 / 1.96; }
+.share-preview img { border-radius: 20px; border: 1px solid var(--border); box-shadow: 0 20px 50px #0007; }
+/* Frame the comparison sheet without the emulator backdrop. */
+.share-preview .match { width: 100%; aspect-ratio: 720 / 1098; object-fit: cover; object-position: bottom; }
 .feature h3 { margin: 0 0 10px; font-size: clamp(22px, 2.6vw, 28px); line-height: 1.2; letter-spacing: -0.01em; }
 .feature p { margin: 0; max-width: 460px; color: var(--muted); font-size: 17px; }
 .feature .tag { display: inline-block; margin-bottom: 12px; color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
 .phone { position: relative; justify-self: center; width: 100%; max-width: 280px; padding: 10px; border-radius: 40px; background: linear-gradient(160deg, #2a2a30, #121215 60%); border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
-.phone img { width: 100%; aspect-ratio: 540 / 1152; object-fit: cover; border-radius: 30px; background: var(--bg); }
-.feature img { aspect-ratio: 540 / 1100; object-position: top; }
+.phone img { width: 100%; aspect-ratio: 540 / 1100; object-fit: cover; object-position: top; border-radius: 30px; background: var(--bg); }
 .feature img[src$=".jpg"] { object-position: center 70%; }
 
 .more-title { margin: 40px 0 16px; padding-top: 36px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: clamp(20px, 2.2vw, 24px); }
@@ -139,9 +135,8 @@ footer a { color: var(--muted); }
 .family.adventurers { --family: #F08E3E; }
 .family.enthusiasts { --family: #5FC97A; }
 @media (max-width: 860px) {
-  .hero .wrap { grid-template-columns: 1fr; gap: 56px; padding-block: 105px 54px; }
-  .hero-phones { max-width: 380px; }
-  .features { gap: 18px; }
+  .hero .wrap { padding-block: 105px 54px; }
+  .features { column-gap: 18px; }
 }
 @media (max-width: 760px) { .families { grid-template-columns: 1fr; } }
 
@@ -154,9 +149,8 @@ footer a { color: var(--muted); }
   section { padding: 56px 0; }
   .features { grid-template-columns: 1fr; gap: 44px; }
   .feature { max-width: 390px; margin: auto; }
-  .feature .phone { max-width: 250px; }
-  .hero-phones .phone { padding: 5px; border-radius: 24px; }
-  .hero-phones img { border-radius: 19px; }
+  .feature .phone, .share-preview { max-width: 250px; }
+  .share-preview { aspect-ratio: auto; }
   .hero .actions { gap: 8px; }
   .hero .button { padding-inline: 14px; font-size: 14px; }
   .hero h1 { font-size: clamp(32px, 10vw, 52px); }

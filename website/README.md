@@ -47,4 +47,4 @@ change, so it ships in a new build.
 
 ## Screenshots
 
-The homepage uses Android captures from img/screens/. The Today and Besto Type score screens are phone captures, with the system bars clipped by CSS. Library, compatibility and search come from the emulator. Keep personal details and character illustrations out of public screenshots. All archetype pages use the brand share card. Regenerate them with python scripts/archetype-pages.py after changing the taxonomy or homepage stylesheet version.
+The homepage shows the Today phone capture, the artwork-free Besto Type share card, the compatibility sheet and the Search emulator screenshot from img/screens/. The compatibility shot uses two synthetic libraries scored with the app’s engine in a Pixel 9 emulator preview. The hero uses the original monochrome widget gradient from img/wash.jpg. Keep personal details and character illustrations out of public screenshots. All archetype pages use the brand share card. Regenerate them with python scripts/archetype-pages.py after changing the taxonomy or homepage stylesheet version.

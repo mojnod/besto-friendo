@@ -257,7 +257,7 @@ def build():
         encoding="utf-8", newline="\n")
 
     # Sitemap: the two hand-written pages plus everything generated here.
-    urls = [("/", ["/img/screens/today.jpg", "/img/screens/type-scores.jpg", "/img/screens/compatibility.webp"]), ("/archetypes/", [])]
+    urls = [("/", ["/img/screens/today.jpg", "/img/screens/share-card.webp", "/img/screens/compatibility-1-1.png", "/img/screens/browse.webp"]), ("/archetypes/", [])]
     urls += [(f"/archetypes/{a['id']}", []) for a in ARCHETYPES]
     urls += [("/privacy", [])]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
