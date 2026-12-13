@@ -1,7 +1,7 @@
 import { useStrings } from "../data/languages";
 import { PullToRefresh } from "../components/pull-to-refresh";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Gesture, GestureDetector, type GestureType } from "react-native-gesture-handler";
 import Reanimated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { CoverImage } from "../components/cover-image";
@@ -14,7 +14,7 @@ import { fetchPublicAnimeCatalog, type HomeRecommendation } from "../data/home-f
 import { SEARCH_RECOMMENDATION_TARGET, useRecommendationQueue, useRecommendationTopUp } from "../data/use-recommendation-queue";
 import { useSimilarPeople } from "../data/use-similar-people";
 import { searchPeople, searchStudios, searchTitles, type SearchPerson, type StudioSearchItem } from "../data/search";
-import { FilterMenu, IconButton } from "../components/app-ui";
+import { FilterMenu, IconButton, usePosterGrid } from "../components/app-ui";
 import { DirectoryRowsSkeleton, PeopleSkeleton, PosterGridSkeleton } from "../components/home-skeletons";
 import { SwipeTabs } from "../components/swipe-tabs";
 import { usePosterQuickAction } from "../components/poster-quick-actions";
@@ -48,7 +48,7 @@ export default function Search() {
   const { catalog, catalogLoading, catalogError } = useCatalogData();
   const insets = useSafeAreaInsets();
   const behindStatusBar = useChromeTopInset();
-  const { width: windowWidth } = useWindowDimensions();
+  const { columns, width: posterWidth } = usePosterGrid(4);
   const params = useLocalSearchParams<{ q?: string; focus?: string; mode?: string }>();
   const libraryMode = params.mode === "library";
   const input = useRef<TextInput>(null);
@@ -341,17 +341,16 @@ export default function Search() {
     {currentScope !== "Manga" && <Text numberOfLines={1} style={[s.small, { marginLeft: 2 }]}>{currentScope === "Studios" && selectedStudio ? `${studioTitles.length} titles` : `${currentScope === "Studios" ? studios.length : titleResults.length} ${currentScope === "Studios" && !selectedStudio ? "studios" : "titles"}`}</Text>}
   </ScrollView>;
 
-  const posterWidth = Math.floor((Math.min(windowWidth, 620) - 40 - 24) / 4);
   const searchLabel = t(libraryMode ? "Search shows" : SEARCH_LABELS[scope]);
   const renderSearchPage = (page: SearchTab, swipe: GestureType | undefined, active: boolean) => {
     const rows: SearchRow[] = [];
     const add = (key: string, render: () => ReactNode, gap = 18) => rows.push({ key, render, gap });
     const message = (key: string, text: string) => add(key, () => <Text style={s.body}>{text}</Text>);
-    const loadingPosters = (key: string, label: string) => add(key, () => <PosterGridSkeleton label={label} posterWidth={posterWidth} showTitles={showTitles} />);
+    const loadingPosters = (key: string, label: string) => add(key, () => <PosterGridSkeleton columns={columns} label={label} posterWidth={posterWidth} showTitles={showTitles} />);
     const posters = (prefix: string, items: Anime[], emptyMessage: string, onOpen?: () => void, onSelect?: (anime: Anime) => void) => {
       if (!items.length) { message(`${prefix}:empty`, emptyMessage); return; }
-      for (let offset = 0; offset < items.length; offset += 4) {
-        const group = items.slice(offset, offset + 4);
+      for (let offset = 0; offset < items.length; offset += columns) {
+        const group = items.slice(offset, offset + columns);
         add(`${prefix}:${group[0].id}`, () => <AnimePosterGrid anime={group} width={posterWidth} showTitles={showTitles} onOpen={onOpen} onSelect={onSelect} libraryMode={libraryMode} />, 10);
       }
     };
@@ -461,8 +460,8 @@ export default function Search() {
       onScroll={active ? onScroll : undefined} scrollEventThrottle={16}
       onEndReached={active ? () => void loadMoreAtBottom() : undefined} onEndReachedThreshold={0.8}
       overScrollMode="never"
-      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: headerHeight + behindStatusBar + 10, paddingBottom: 124 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}
-      ListFooterComponent={active && socialKey === activeSocialKey && socialLoadingMore ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : page === "Studios" ? <DirectoryRowsSkeleton label="Loading more studios" kind="studio" rows={2} /> : <PosterGridSkeleton label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: headerHeight + behindStatusBar + 10, paddingBottom: 124 + insets.bottom, maxWidth: page === "Users" || (page === "Studios" && !selectedStudio) ? 620 : undefined, width: "100%", alignSelf: "center" }}
+      ListFooterComponent={active && socialKey === activeSocialKey && socialLoadingMore ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : page === "Studios" ? <DirectoryRowsSkeleton label="Loading more studios" kind="studio" rows={2} /> : <PosterGridSkeleton columns={columns} label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
     /></PullToRefresh></RetainedSearchPage>;
   };
 

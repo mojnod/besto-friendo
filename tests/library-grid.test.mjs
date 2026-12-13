@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
-import { loadModule } from "./helpers/chart-mocks.mjs";
+import { loadModule, reactMock } from "./helpers/chart-mocks.mjs";
 
 const compile = (path) => ts.transpileModule(fs.readFileSync(path, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -57,7 +57,7 @@ function screen(width = 375, options = {}) {
     "../data/use-page-preference": { usePagePreference: (key) => react.useState(key === "librarySort" ? options.sort ?? "Recent" : key === "libraryKind" ? options.kind ?? "anime" : options.showScores ?? true) },
     "../data/library-layout": layout, "../data/library-sections": sections,
     "../data/library-preferences": { defaultLibraryPreferences: { showRatings: true }, loadLibraryColumns: async () => density, loadLibraryPreferences: async () => ({ showRatings: true }), quickLogSession: async () => null, saveLibraryColumns: (value) => persisted.push(value), saveCollapsedSections: (titles) => folded.push(titles) },
-    "./app-ui": { POSTER_GRID_GAP: 8, FilterButton: "FilterButton", FilterMenu: "FilterMenu" },
+    "./app-ui": { ...loadModule("src/components/app-ui.tsx", { react: reactMock, "react-native": { useWindowDimensions: () => ({ width }) } }), FilterButton: "FilterButton", FilterMenu: "FilterMenu" },
     "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: options.colors ?? {}, s: {} }), Icon: "Icon" },
     "./poster-quick-actions": { usePosterQuickAction: () => (title) => opened.push(title.id) },
@@ -74,7 +74,7 @@ function screen(width = 375, options = {}) {
   const exports = {};
   vm.runInNewContext(compile("src/components/library-grid.tsx"), { exports, Set, Map, require: (name) => modules[name] ?? {} });
   const render = () => { index = 0; focusHandlers = []; return exports.LibraryGrid({ initialStatus }); };
-  return { render, persisted, opened, folded, pushed, scrollToTop: (animated = true) => scrollToTop(animated), setStatus: (value) => { initialStatus = value; }, setDensity: (value) => { density = value; }, focus: async () => { focusHandlers.forEach(fn => fn()); await new Promise((resolve) => setImmediate(resolve)); }, list: (tree) => nodes(tree).find((node) => node.type === "SectionList") };
+  return { render, resize: (next) => { width = next; }, persisted, opened, folded, pushed, scrollToTop: (animated = true) => scrollToTop(animated), setStatus: (value) => { initialStatus = value; }, setDensity: (value) => { density = value; }, focus: async () => { focusHandlers.forEach(fn => fn()); await new Promise((resolve) => setImmediate(resolve)); }, list: (tree) => nodes(tree).find((node) => node.type === "SectionList") };
 }
 
 test("cold Library uses the poster grid’s density and keeps its shimmer idle offscreen", async () => {
@@ -130,9 +130,10 @@ test("poster rows fit small phones and landscape at every saved density and reta
       const list = s.list(s.render());
       const row = list.props.renderItem({ item: list.props.sections[0].data[0] });
       const posters = nodes(row).filter((node) => typeof node.type === "function");
-      assert.equal(posters.length, count);
-      const used = posters[0].props.width * count + (count - 1) * 8;
-      assert.ok(used <= width - 40 && used > width - 40 - count);
+      const expected = width === 844 ? [4, 6, 9, 11][count - 2] : count;
+      assert.equal(posters.length, expected);
+      const used = posters[0].props.width * expected + (expected - 1) * 8;
+      assert.ok(used <= width - 40 && used > width - 40 - expected);
       assert.ok(posters[0].props.width >= 48);
       posters[0].props.onTap(posters[0].props.anime);
     }
@@ -343,4 +344,27 @@ test("Liked shows every hearted title, whatever its status, and a liked link ope
   assert.equal(JSON.stringify(shown), "[1,2]");
   nodes(tree).find(node => node.type === "FilterButton").props.onPress();
   assert.equal(nodes(s.render()).find(node => node.type === "FilterMenu" && node.props.label === "Status").props.value, "Liked");
+});
+
+test("unfolding and folding reflows every title without changing the saved density", async () => {
+  const grid = screen(375, { columns: 3 });
+  grid.render();
+  await grid.focus();
+  for (const [width, expected] of [[375, 3], [844, 6], [1024, 8], [375, 3]]) {
+    grid.resize(width);
+    const rows = grid.list(grid.render()).props.sections[0].data;
+    assert.equal(rows[0].anime.length, expected);
+    assert.deepEqual(Array.from(rows.flatMap(row => row.anime), item => item.id), Array.from({ length: 23 }, (_, i) => i));
+  }
+  assert.deepEqual(grid.persisted, []);
+});
+
+test("taste panels split on unfolded windows and stack with large text", () => {
+  const { tasteLayout } = loadModule("src/design/taste-layout.ts");
+  for (const [width, scale, split] of [[390, 1, false], [719, 1, false], [720, 1, true], [844, 1.5, false], [1280, 1, true]]) {
+    const layout = tasteLayout(width, scale);
+    assert.equal(layout.split, split);
+    assert.equal(layout.panelWidth * (split ? 2 : 1) + (split ? layout.gap : 0) + 40, layout.contentWidth);
+    assert.ok(layout.contentWidth <= width && layout.contentWidth <= 1040);
+  }
 });

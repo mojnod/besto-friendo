@@ -1,3 +1,4 @@
+import { tasteLayout } from "../design/taste-layout";
 import { useStrings } from "../data/languages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
@@ -588,7 +589,9 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
   const t = useStrings();
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
+  const layout = tasteLayout(width, fontScale);
+  const split = layout.split && !!myBesto && !!theirBesto;
   const byId = useMemo(() => new Map(theirLibrary.map((anime) => [anime.id, anime])), [theirLibrary]);
   // Each factor's score is a share from 0 to 1 (computeCompatibility), so it is scaled to a percentage here. It used to
   // be printed as it was, which rounded every bar to 0% or 1% beside a 64% match.
@@ -599,24 +602,28 @@ function CompatibilitySheet({ visible, onClose, name, compatibility, theirLibrar
   const myColor = myBesto ? familyColor(myBesto.overall.primary) : c.accent;
   const theirColor = theirBesto ? familyColor(theirBesto.overall.primary) : c.muted;
   return <SheetModal visible={visible} onClose={onClose} closeLabel="Close compatibility" grabber>
-    <ScrollView style={{ maxHeight: height * 0.85, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 18 }}>
+    <ScrollView style={{ maxHeight: height * 0.85, backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 18, width: "100%", maxWidth: layout.contentWidth, alignSelf: "center" }}>
       <View style={{ alignItems: "center", gap: 4 }}>
         <Text style={{ color: c.accent, fontSize: 48, lineHeight: 54, ...heavy() }}>{compatibility.percent}%</Text>
         <Text style={s.cardTitle}>{t(BAND_WORDS[compatibility.band])}</Text>
-        <Text style={s.small}>{t("You and {name}, worked out on this phone from your AniList lists").replace("{name}", () => name)}</Text>
+        <Text style={[s.small, { textAlign: "center" }]}>{t("You and {name}, worked out on this phone from your AniList lists").replace("{name}", () => name)}</Text>
       </View>
-      {myBesto && theirBesto && <View style={{ alignItems: "center", gap: 6 }}>
-        <TypeRadar axes={myBesto.overall.axes} color={myColor} compare={{ axes: theirBesto.overall.axes, color: theirColor }} size={Math.min(260, width - 80)} />
-        <Text style={[s.small, { textAlign: "center" }]}><Text style={{ color: myColor, fontWeight: "800" }}>{t("You")}: {t(myBesto.overall.primary.name)} × {t(myBesto.overall.secondary.short)}</Text>{"\n"}<Text style={{ color: theirColor, fontWeight: "800" }}>{name}: {t(theirBesto.overall.primary.name)} × {t(theirBesto.overall.secondary.short)}</Text></Text>
-      </View>}
-      <View style={{ gap: 12 }}>
-        {factor("Ratings", compatibility.factors.ratings, COMPATIBILITY_WEIGHTS.ratings)}
-        {factor("Archetypes", compatibility.factors.archetypes, COMPATIBILITY_WEIGHTS.archetypes)}
-        {factor("Themes", compatibility.factors.themes, COMPATIBILITY_WEIGHTS.themes)}
-        {factor("Favourites", compatibility.factors.favourites, COMPATIBILITY_WEIGHTS.favourites)}
+      <View style={{ flexDirection: split ? "row" : "column", gap: split ? layout.gap : 18, alignItems: split ? "center" : "stretch" }}>
+        {myBesto && theirBesto && <View style={{ flex: split ? 1 : undefined, alignItems: "center", gap: 6 }}>
+          <TypeRadar axes={myBesto.overall.axes} color={myColor} compare={{ axes: theirBesto.overall.axes, color: theirColor }} size={split ? 288 : Math.min(260, width - 80)} />
+          <Text style={[s.small, { textAlign: "center" }]}><Text style={{ color: myColor, fontWeight: "800" }}>{t("You")}: {t(myBesto.overall.primary.name)} × {t(myBesto.overall.secondary.short)}</Text>{"\n"}<Text style={{ color: theirColor, fontWeight: "800" }}>{name}: {t(theirBesto.overall.primary.name)} × {t(theirBesto.overall.secondary.short)}</Text></Text>
+        </View>}
+        <View style={{ flex: split ? 1 : undefined, gap: 18 }}>
+          <View style={{ gap: 12 }}>
+            {factor("Ratings", compatibility.factors.ratings, COMPATIBILITY_WEIGHTS.ratings)}
+            {factor("Archetypes", compatibility.factors.archetypes, COMPATIBILITY_WEIGHTS.archetypes)}
+            {factor("Themes", compatibility.factors.themes, COMPATIBILITY_WEIGHTS.themes)}
+            {factor("Favourites", compatibility.factors.favourites, COMPATIBILITY_WEIGHTS.favourites)}
+          </View>
+          {!!compatibility.theyIntroduce.length && <Text style={s.body}>{t("{name} leans into {topics} more than you do.").replace("{topics}", compatibility.theyIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
+          {!!compatibility.youIntroduce.length && <Text style={s.body}>{t("You could get {name} into {topics}.").replace("{topics}", compatibility.youIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
+        </View>
       </View>
-      {!!compatibility.theyIntroduce.length && <Text style={s.body}>{t("{name} leans into {topics} more than you do.").replace("{topics}", compatibility.theyIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
-      {!!compatibility.youIntroduce.length && <Text style={s.body}>{t("You could get {name} into {topics}.").replace("{topics}", compatibility.youIntroduce.map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
       {!!compatibility.sharedLoves.length && <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={s.sectionTitle}>{t("You Both Love")}</Text>
         <ProfilePosterRow items={compatibility.sharedLoves.flatMap((id) => { const anime = byId.get(id); return anime ? [{ id, title: anime.title, cover: anime.cover }] : []; })} />

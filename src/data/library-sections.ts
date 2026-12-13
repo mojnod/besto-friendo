@@ -1,6 +1,6 @@
 import type { Anime, MediaKind } from "./anime";
 import { wordsFor } from "./media-words";
-import { DEFAULT_LIBRARY_COLUMNS, normalizeLibraryColumns } from "./library-layout";
+import { DEFAULT_LIBRARY_COLUMNS, MIN_LIBRARY_COLUMNS } from "./library-layout";
 export type LibraryRow = { key: string; anime: Anime[]; tracker: boolean };
 export type LibrarySection = { title: string; count: number; data: LibraryRow[]; quickRateIds?: number[] };
 
@@ -23,7 +23,8 @@ export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<num
     const index = tracking ? 0 : needsRating ? 1 : statusIndex > 0 ? statusIndex + 1 : statusIndex;
     groups[index < 0 ? groups.length - 1 : index].push(anime);
   }
-  const posterColumns = normalizeLibraryColumns(columns);
+  // The saved density is a phone preference. An unfolded row can fit more than five.
+  const posterColumns = Number.isFinite(columns) ? Math.max(MIN_LIBRARY_COLUMNS, Math.round(columns)) : DEFAULT_LIBRARY_COLUMNS;
   if (releaseDate && groups[0].length > 1) {
     const now = Date.now();
     groups[0] = groups[0].map((anime) => ({ anime, at: releasedEpisodeAt(releaseDate(anime.id), now) }))

@@ -32,7 +32,7 @@ export function TypeRadar({ axes, color, size = 240, compare, labels = true, ove
   return <View accessible accessibilityRole="image" accessibilityLabel={`Taste radar: ${ranked}`} style={{ width: size, height: size, alignSelf: "center" }}>
     <Image source={{ uri: source }} contentFit="contain" transition={0} onDisplay={onReady} onError={onError} style={{ width: size, height: size }} />
     {labels && AXES.map((axis, index) => {
-      const point = radarPoint(index, 100, overArtwork ? 99 : undefined);
+      const point = radarPoint(index, 100, overArtwork ? 99 : 92);
       const score = axes[axis];
       const strong = score >= 60;
       const muted = overArtwork ? "#C9CAD3" : c.muted;

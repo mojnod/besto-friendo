@@ -34,21 +34,24 @@ export function openPost(post: FeedPost) {
  * One AniList activity in a feed: a status post, a list update or a profile message. Tapping the body opens the post
  * with its replies; the heart likes it on AniList.
  */
-export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, detail = false, visible }: {
+export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, onOpen, selected, detail = false, visible }: {
   post: FeedPost;
   now: number;
   onLike: (post: FeedPost) => void;
   onMenu: (post: FeedPost) => void;
   /** On the post's own page: no tap-through, and the text is never shortened. */
   detail?: boolean;
+  onOpen?: (post: FeedPost) => void;
+  selected?: boolean;
   /** True while this post is on screen: prioritizes its images and plays GIFs. */
   visible?: boolean;
 }) {
   const { c, s } = useUI();
   const t = useStrings();
   if (post.kind === "thread") return <ThreadCard post={post} now={now} onLike={onLike} onMenu={onMenu} />;
-  const open = detail ? undefined : () => openPost(post);
-  return <View style={{ flexDirection: "row", gap: 11, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, borderBottomWidth: detail ? 0 : StyleSheet.hairlineWidth, borderColor: c.border }}>
+  const openMedia = post.kind === "list" ? () => router.push({ pathname: "/anime/[id]", params: { id: String(post.media.id) } }) : undefined;
+  const open = detail ? undefined : () => (onOpen ?? openPost)(post);
+  return <View style={{ flexDirection: "row", gap: 11, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, backgroundColor: selected ? c.accentSoft : undefined, borderBottomWidth: detail ? 0 : StyleSheet.hairlineWidth, borderColor: c.border }}>
     <Pressable accessibilityRole="link" accessibilityLabel={`Open ${post.user.name}'s profile`} onPress={() => openProfile(post.user)} hitSlop={4}>
       <UserAvatar userId={post.user.id} url={post.user.avatar} name={post.user.name} size={AVATAR} />
     </Pressable>
@@ -66,13 +69,13 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, deta
           <Icon name="ellipsis-horizontal" size={18} color={c.muted} />
         </Pressable>
       </View>
-      <Pressable disabled={!open} onPress={open} accessibilityRole={open ? "button" : undefined} accessibilityLabel={open ? `${post.user.name}: ${postSummary(post).slice(0, 140)}. Open post` : undefined}>
+      <Pressable disabled={!open} accessibilityState={{ selected }} onPress={open} accessibilityRole={open ? "button" : undefined} accessibilityLabel={open ? `${post.user.name}: ${postSummary(post).slice(0, 140)}. Open post` : undefined}>
         {post.kind === "list"
-          ? <Pressable accessibilityRole="link" accessibilityLabel={`${listAction(post, t)} ${post.media.title}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(post.media.id) } })} style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.75 : 1 })}>
+          ? <Pressable accessibilityRole={onOpen ? "button" : "link"} accessibilityLabel={`${listAction(post, t)} ${post.media.title}`} onPress={onOpen ? open : openMedia} style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.75 : 1 })}>
             <CoverImage uri={post.media.cover} width={46} style={{ width: 40, height: 58, borderRadius: 6, backgroundColor: c.surface }} />
             <Text style={[s.body, { flex: 1, color: c.text }]}>
               <Text>{listAction(post, t)} </Text>
-              <Text style={{ fontWeight: "800" }}>{post.media.title}</Text>
+              <Text accessibilityRole="link" onPress={openMedia} style={{ fontWeight: "800" }}>{post.media.title}</Text>
             </Text>
           </Pressable>
           : <AniListText source={post.text} postId={post.id} names={[post.user.name, ...(post.kind === "message" ? [post.recipient.name] : [])]} mode={post.kind === "text" && (detail || visible !== undefined) ? "post" : undefined} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} />}

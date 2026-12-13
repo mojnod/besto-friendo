@@ -1,3 +1,4 @@
+import { tasteLayout } from "../design/taste-layout";
 import { useStrings } from "../data/languages";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
@@ -42,7 +43,8 @@ export default function BestoTypeScreen() {
   const type: BestoType | null = !profile ? null : view === "overall" ? profile.overall : profile[view];
   const heading = own ? t("Your Besto Type") : params.name ? t("{name}'s Besto Type").replace("{name}", () => params.name!) : t("Besto Type");
   const [artReady, markArtReady] = useArtReady(type ? `${type.primary.id}:${type.secondary.id}` : "");
-  const pairWidth = Math.min(useWindowDimensions().width, 620) - 40;
+  const { width, fontScale } = useWindowDimensions();
+  const { split, contentWidth, gap, panelWidth: pairWidth } = tasteLayout(width, fontScale);
   const overDark = Boolean(type);
 
   // Shares the Besto Type as an image (BestoTypeShareCard, drawn off screen below), not a line of text.
@@ -96,7 +98,7 @@ export default function BestoTypeScreen() {
         <Text style={s.body}>{own ? t("Rate {n} anime or manga on AniList. Your type appears automatically.").replace("{n}", String(BESTO_TYPE_MIN_TITLES)) : t("Their AniList list is private or too short to work out a Besto Type.")}</Text>
         {own && <Pressable accessibilityRole="button" onPress={() => router.push("/quick-rate")} style={{ minHeight: 44, justifyContent: "center" }}><Text style={s.link}>{t("Rate a few titles")}</Text></Pressable>}
       </View>
-      : <ScrollView contentContainerStyle={{ padding: 20, gap: 22, paddingBottom: 30 + insets.bottom, maxWidth: 620, width: "100%", alignSelf: "center" }}>
+      : <ScrollView contentContainerStyle={{ padding: 20, gap: 22, paddingBottom: 30 + insets.bottom, maxWidth: contentWidth, width: "100%", alignSelf: "center" }}>
         <View accessibilityRole="tablist" style={{ flexDirection: "row", padding: 3, borderRadius: 22, backgroundColor: "rgba(255, 255, 255, 0.1)", borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.14)" }}>
           {(["overall", "anime", "manga"] as View3[]).map((option) => {
             const available = option === "overall" || Boolean(profile[option] && profile[option]!.confidence !== "none");
@@ -107,26 +109,32 @@ export default function BestoTypeScreen() {
           })}
         </View>
         {type && <>
-          <View style={{ alignItems: "center", gap: 6, opacity: artReady ? 1 : 0 }}>
-            <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.06) }} />
-            <Text style={[s.small, { fontSize: 12, textAlign: "center" }]}>
-              <Text style={{ color: familyColor(type.primary), fontWeight: "800" }}>{t(FAMILY_BY_ID[type.primary.family].name)}</Text>
-              {type.confidence === "provisional" ? <Text style={{ color: "#B4B7BF" }}>{"  ·  " + t("Still forming")}</Text> : null}
-            </Text>
-            <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 32, lineHeight: 37, letterSpacing: -0.5, textAlign: "center", ...heavy() }}>
-              {t(type.primary.name)} <Text style={{ color: "#B4B7BF" }}>×</Text> {t(type.secondary.short)}
-            </Text>
-            <Text style={[s.body, { color: "#E4E5EA", textAlign: "center", marginTop: 2 }]}>{t(type.primary.blurb)}</Text>
+          <View style={{ flexDirection: split ? "row" : "column", gap }}>
+            <View style={{ flex: split ? 1 : undefined, gap: 22 }}>
+              <View style={{ alignItems: "center", gap: 6, opacity: artReady ? 1 : 0 }}>
+                <ArchetypePair primary={type.primary.id} secondary={type.secondary.id} width={pairWidth} onReady={markArtReady} style={{ marginBottom: -Math.round(pairWidth * 0.06) }} />
+                <Text style={[s.small, { fontSize: 12, textAlign: "center" }]}>
+                  <Text style={{ color: familyColor(type.primary), fontWeight: "800" }}>{t(FAMILY_BY_ID[type.primary.family].name)}</Text>
+                  {type.confidence === "provisional" ? <Text style={{ color: "#B4B7BF" }}>{"  ·  " + t("Still forming")}</Text> : null}
+                </Text>
+                <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 32, lineHeight: 37, letterSpacing: -0.5, textAlign: "center", ...heavy() }}>
+                  {t(type.primary.name)} <Text style={{ color: "#B4B7BF" }}>×</Text> {t(type.secondary.short)}
+                </Text>
+                <Text style={[s.body, { color: "#E4E5EA", textAlign: "center", marginTop: 2 }]}>{t(type.primary.blurb)}</Text>
+              </View>
+              <View style={{ paddingVertical: 14 }}>
+                <TypeRadar axes={type.axes} color={familyColor(type.primary)} size={Math.min(270, pairWidth - 28)} overArtwork />
+              </View>
+              <View style={{ alignItems: "center", gap: 4 }}>
+                <Text style={[s.small, { color: "#E4E5EA", textAlign: "center" }]}><Text style={{ fontWeight: "800", color: "#FFFFFF" }}>{t("Loves")} </Text>{t(type.primary.loves)}</Text>
+                <Text style={[s.small, { fontSize: 11, color: "#B4B7BF", textAlign: "center" }]}>{t(type.basis === 1 ? "From {n} title" : "From {n} titles").replace("{n}", String(type.basis))}</Text>
+              </View>
+            </View>
+            <View style={{ flex: split ? 1 : undefined, gap: 22 }}>
+              <RatedHighest type={type} own={own} />
+              {dark ? barsAndTraits : <ThemePreviewProvider theme={DARK_WASH_THEME}>{barsAndTraits}</ThemePreviewProvider>}
+            </View>
           </View>
-          <View style={{ paddingVertical: 14 }}>
-            <TypeRadar axes={type.axes} color={familyColor(type.primary)} size={Math.min(270, pairWidth - 28)} overArtwork />
-          </View>
-          <View style={{ alignItems: "center", gap: 4 }}>
-            <Text style={[s.small, { color: "#E4E5EA", textAlign: "center" }]}><Text style={{ fontWeight: "800", color: "#FFFFFF" }}>{t("Loves")} </Text>{t(type.primary.loves)}</Text>
-            <Text style={[s.small, { fontSize: 11, color: "#B4B7BF", textAlign: "center" }]}>{t(type.basis === 1 ? "From {n} title" : "From {n} titles").replace("{n}", String(type.basis))}</Text>
-          </View>
-          <RatedHighest type={type} own={own} />
-          {dark ? barsAndTraits : <ThemePreviewProvider theme={DARK_WASH_THEME}>{barsAndTraits}</ThemePreviewProvider>}
         </>}
         <Pressable accessibilityRole="link" onPress={() => router.push("/archetypes" as never)} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, opacity: pressed ? 0.7 : 1 })}>
           <Icon name="compass-outline" color="#FFFFFF" />

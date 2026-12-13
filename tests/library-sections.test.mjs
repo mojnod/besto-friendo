@@ -83,7 +83,7 @@ test("On hold contains every paused title whether rated, unrated, started or not
 
 test("every grid density preserves all titles while watching remains one-tap tracker rows", () => {
   const items = [anime(9000, { status: "watching" }), ...Array.from({ length: 5000 }, (_, id) => anime(id))];
-  for (const columns of [2, 3, 4, 5]) {
+  for (const columns of [2, 3, 4, 5, 8, 11]) {
     const [watching, planned] = exports.groupLibrarySections(items, new Set(), columns);
     assert.equal(watching.data[0].anime.length, 1);
     assert.equal(planned.data.length, Math.ceil(5000 / columns));
@@ -92,9 +92,9 @@ test("every grid density preserves all titles while watching remains one-tap tra
   }
 });
 
-test("invalid row counts cannot exceed the 2–5 poster bounds", () => {
+test("rendered rows support unfolded widths and guard against invalid counts", () => {
   const items = Array.from({ length: 12 }, (_, id) => anime(id));
-  for (const [input, expected] of [[0, 2], [100, 5], [NaN, 4], [2.8, 3]]) {
+  for (const [input, expected] of [[0, 2], [12, 12], [Infinity, 4], [NaN, 4], [2.8, 3]]) {
     assert.equal(exports.groupLibrarySections(items, new Set(), input)[0].data[0].anime.length, expected);
   }
 });

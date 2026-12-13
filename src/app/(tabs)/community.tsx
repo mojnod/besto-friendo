@@ -1,7 +1,7 @@
 import { useStrings } from "../../data/languages";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Pressable, Text, View, type FlatList, type ViewToken } from "react-native";
+import { BackHandler, Pressable, Text, View, useWindowDimensions, type FlatList, type ViewToken } from "react-native";
 import Reanimated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, useUI } from "../../design/ui";
@@ -20,6 +20,8 @@ import { BackToTop } from "../../components/scroll-floating";
 import { SwipeTabs } from "../../components/swipe-tabs";
 import { FilterMenu } from "../../components/app-ui";
 import { PostCard, PostMenu } from "../../components/post-card";
+import { PostDetail } from "../../components/post-detail";
+import { feedLayout } from "../../design/feed-layout";
 import { PostComposer } from "../../components/post-composer";
 import { FeedPageSkeleton, FeedSkeleton } from "../../components/feed-skeleton";
 import { FadeInOnce } from "../../design/motion";
@@ -72,15 +74,16 @@ function createVisibilityStore(): VisibilityStore {
 }
 
 const FeedPostItem = memo(function FeedPostItem({
-  post, which, active, now, onLike, onMenu, visibility,
+  post, which, active, now, onLike, onMenu, visibility, onOpen, selected,
 }: {
+  onOpen?: (post: FeedPost) => void; selected: boolean;
   post: FeedPost; which: FeedTab; active: boolean; now: number;
   onLike: (post: FeedPost) => void; onMenu: (post: FeedPost) => void; visibility: VisibilityStore;
 }) {
   const subscribe = useCallback((listener: () => void) => visibility.subscribe(which, post.key, listener), [visibility, which, post.key]);
   const snapshot = useCallback(() => visibility.isVisible(which, post.key), [visibility, which, post.key]);
   const onScreen = useSyncExternalStore(subscribe, snapshot, () => true);
-  return <FadeInOnce id={`post:${post.key}`}><PostCard post={post} now={now} onLike={onLike} onMenu={onMenu} visible={active && onScreen} /></FadeInOnce>;
+  return <FadeInOnce id={`post:${post.key}`}><PostCard post={post} now={now} onLike={onLike} onMenu={onMenu} selected={selected} onOpen={onOpen} visible={active && onScreen} /></FadeInOnce>;
 });
 
 /**
@@ -125,6 +128,33 @@ export default function Community() {
   const chrome = useScrollChromeActions();
   const blockedVersion = useBlockedUsers();
 
+  const visible = useMemo(() => {
+    void blockedVersion;
+    return Object.fromEntries(tabs.map((which) => [which, feeds[which].posts.filter((post) => !isBlocked(post.user.id))])) as Record<FeedTab, FeedPost[]>;
+  }, [feeds, blockedVersion]);
+
+  const { width } = useWindowDimensions();
+  const [selection, setSelection] = useState<{ tab: FeedTab; key: string } | null>(null);
+  const selected = selection?.tab === tab ? visible[tab].find((row) => row.key === selection.key) : undefined;
+  // Drop stale selections immediately on a tab switch, deletion, block or feed reset.
+  if (selection && !selected) setSelection(null);
+  const { wide, split, column, gutter } = feedLayout(width, !!selected);
+  const openPane = useCallback((post: FeedPost) => setSelection({ tab, key: post.key }), [tab]);
+  const closePane = useCallback(() => setSelection(null), []);
+
+  // Keep the same detail and reply draft mounted when the display folds.
+  const paneOpen = !!selected;
+  useFocusEffect(useCallback(() => {
+    if (!paneOpen) return;
+    chrome?.progress.set(0);
+    chrome?.navigationProgress.set(0);
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      closePane();
+      return true;
+    });
+    return () => back.remove();
+  }, [paneOpen, chrome, closePane]));
+
   const restart = useCallback(() => {
     for (const request of Object.values(requests.current)) request?.abort();
     requests.current = {};
@@ -163,7 +193,7 @@ export default function Community() {
     router.setParams({ section: undefined });
   }, [requested]));
 
-  const onScroll = useChromeScroll((offset) => { offsets.current[tab] = offset; }, tab, true, undefined, CHROME_STACK_HEIGHT);
+  const onScroll = useChromeScroll((offset) => { offsets.current[tab] = offset; }, tab, !paneOpen, undefined, CHROME_STACK_HEIGHT);
   useRegisterScrollToTop((animated) => scrollRefs.current.get(tab)?.scrollToOffset({ offset: 0, animated }));
 
   const patch = useCallback((which: FeedTab, change: Partial<FeedState> | ((state: FeedState) => Partial<FeedState>)) => {
@@ -290,22 +320,18 @@ export default function Community() {
     stale.current.delete("You");
   }, []);
 
-  const visible = useMemo(() => {
-    void blockedVersion;
-    return Object.fromEntries(tabs.map((which) => [which, feeds[which].posts.filter((post) => !isBlocked(post.user.id))])) as Record<FeedTab, FeedPost[]>;
-  }, [feeds, blockedVersion]);
-
   const page = (which: FeedTab) => {
     const state = feeds[which];
     const posts = visible[which];
     const showSkeleton = !state.error && !posts.length && (!state.loaded || state.loading);
-    return <PullToRefresh refreshing={state.refreshing} onRefresh={() => void load(which, 1, "refresh")} indicatorTop={top} enabled={which === tab && !needsAccount(which)}>
+    return <View style={{ flex: 1, width: column, marginLeft: gutter }} accessibilityElementsHidden={paneOpen && !split} importantForAccessibility={paneOpen && !split ? "no-hide-descendants" : "auto"}>
+    <PullToRefresh refreshing={state.refreshing} onRefresh={() => void load(which, 1, "refresh")} indicatorTop={top} enabled={which === tab && !needsAccount(which)}>
       <Reanimated.FlatList
         ref={(instance) => { if (instance) scrollRefs.current.set(which, instance as unknown as FlatList<FeedPost>); else scrollRefs.current.delete(which); }}
         data={posts}
         keyExtractor={(post) => post.key}
         renderItem={({ item }) => (
-          <FeedPostItem post={item} which={which} active={focused && which === tab} now={now} onLike={like} onMenu={setMenuPost} visibility={visibility} />
+          <FeedPostItem post={item} which={which} selected={which === tab && selected?.key === item.key} onOpen={wide ? openPane : undefined} active={focused && which === tab && (!paneOpen || split)} now={now} onLike={like} onMenu={setMenuPost} visibility={visibility} />
         )}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={viewabilityHandlers.get(which)}
@@ -359,14 +385,20 @@ export default function Community() {
           </Pressable>}
         </View>}
       />
-    </PullToRefresh>;
+    </PullToRefresh>
+    </View>;
   };
 
   return <View style={{ flex: 1, backgroundColor: c.background }}>
     <ChromeFrame topInset={insets.top}>
       <SwipeTabs fullHideNavigation tabs={tabs} value={tab} onChange={setTab} renderPage={(which) => page(which)} />
     </ChromeFrame>
-    <BackToTop />
+    {selected ? <View style={{ position: "absolute", top: insets.top + CHROME_STACK_HEIGHT, bottom: chrome?.navigationHeight ?? insets.bottom, right: gutter, width: column, backgroundColor: c.background, borderLeftWidth: split ? 1 : 0, borderLeftColor: c.border }}>
+      <PostDetail key={selected.key} id={selected.id} pane={{
+        post: selected, onClose: closePane, onLike: like, onMenu: setMenuPost,
+        onReplyChange: (id, delta) => updatePost(id, (row) => ({ ...row, replyCount: Math.max(0, row.replyCount + delta) })),
+      }} />
+    </View> : <BackToTop />}
     <PostMenu post={menuPost} viewerId={viewerId} onClose={() => setMenuPost(null)} onDelete={removePost} onHide={hidePerson} />
   </View>;
 }
