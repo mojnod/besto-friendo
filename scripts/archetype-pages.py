@@ -15,7 +15,7 @@ SITE = ROOT / "website"
 TAXONOMY = (ROOT / "src/data/besto-type/taxonomy.ts").read_text(encoding="utf-8")
 STYLES_VERSION = re.search(r'styles\.css\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
 SCRIPT_VERSION = re.search(r'site\.js\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
-LASTMOD = "2026-12-13"
+LASTMOD = "2026-12-14"
 
 
 def parse(kind):
@@ -177,7 +177,7 @@ def build():
         title = f"{a['name']} — Besto Type anime personality | Besto Friendo"
         description = f"{a['name']} is one of the twelve Besto Type anime personalities, in {fam['name']}. {a['blurb']} Loves: {a['loves'][0].lower() + a['loves'][1:]}"
         sib_html = "\n".join(
-            f'            <a class="arch-sibling" href="/archetypes/{s["id"]}"><span>{e(s["name"])}</span></a>'
+            f'            <a class="arch-sibling" href="/archetypes/{s["id"]}"><img src="/img/archetypes/{s["id"]}.webp" alt="" width="160" height="240" loading="lazy" decoding="async"><span>{e(s["name"])}</span></a>'
             for s in siblings)
         picks_html = "\n".join(f"            <li>{e(p)}</li>" for p in picks)
         body = f"""    <div class="arch-hero fam-{a['family']}">
@@ -188,6 +188,7 @@ def build():
           <h1>{e(a['name'])}</h1>
           <p class="lede">{e(a['blurb'])}</p>
         </div>
+        <img class="arch-art" src="/img/archetypes/large/{a['id']}.webp" alt="" decoding="async">
       </div>
     </div>
 
@@ -218,10 +219,10 @@ def build():
         jsonld = {"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "@id": f"https://bestofriendo.com{path}", "url": f"https://bestofriendo.com{path}", "name": title,
              "description": description, "isPartOf": {"@id": "https://bestofriendo.com/#website"},
-             "primaryImageOfPage": "https://bestofriendo.com/img/share.jpg"},
+             "primaryImageOfPage": f"https://bestofriendo.com/img/archetypes/share/{a['id']}.jpg"},
             crumbs(("Home", "/"), ("Archetypes", "/archetypes/"), (a["name"], path))]}
         (SITE / f"archetypes/{a['id']}.html").write_text(
-            page(title=title, description=description, path=path, og_image="/img/share.jpg", body=body, jsonld=jsonld),
+            page(title=title, description=description, path=path, og_image=f"/img/archetypes/share/{a['id']}.jpg", body=body, jsonld=jsonld),
             encoding="utf-8", newline="\n")
 
     # The index of all twelve.
@@ -229,6 +230,7 @@ def build():
     for fid, fam in FAMILIES.items():
         cards = "\n".join(
             f'''          <a class="arch-card" href="/archetypes/{a["id"]}">
+            <img src="/img/archetypes/{a["id"]}.webp" alt="" width="160" height="240" loading="lazy" decoding="async">
             <span class="arch-card-name">{e(a["name"])}</span>
             <span class="arch-card-blurb">{e(a["blurb"])}</span>
           </a>''' for a in ARCHETYPES if a["family"] == fid)
@@ -261,8 +263,8 @@ def build():
         encoding="utf-8", newline="\n")
 
     # Sitemap: the two hand-written pages plus everything generated here.
-    urls = [("/", ["/img/screens/today.jpg", "/img/screens/share-card.webp", "/img/screens/compatibility-1-1.png", "/img/screens/browse.webp"]), ("/archetypes/", [])]
-    urls += [(f"/archetypes/{a['id']}", []) for a in ARCHETYPES]
+    urls = [("/", ["/img/hero-friends.webp", "/img/screens/library.webp", "/img/screens/feed.webp", "/img/screens/today.jpg", "/img/screens/share-card.webp", "/img/screens/compatibility-1-1.png", "/img/screens/browse.webp"]), ("/archetypes/", [])]
+    urls += [(f"/archetypes/{a['id']}", [f"/img/archetypes/large/{a['id']}.webp"]) for a in ARCHETYPES]
     urls += [("/privacy", [])]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">']
