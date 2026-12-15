@@ -5,6 +5,7 @@ description are written here.
 
 Run from the repo root after changing an archetype:  python scripts/archetype-pages.py
 """
+import hashlib
 import html
 import json
 import re
@@ -166,7 +167,22 @@ def render_cta(show_index_link=True):
       </section>"""
 
 
+def write_page(path, content):
+    """Share a cache key across galleries, detail pages, social previews and the sitemap."""
+    def version(match):
+        url = match.group(1)
+        digest = hashlib.sha256((SITE / url.lstrip("/")).read_bytes()).hexdigest()[:12]
+        return f"{url}?v={digest}"
+
+    artwork = r"(/img/(?:hero-friends\.webp|archetypes/(?:large/|share/)?[a-z-]+\.(?:webp|jpg)))(?:\?v=[\w-]+)?"
+    updated = re.sub(artwork, version, content)
+    if not path.exists() or path.read_text(encoding="utf-8") != updated:
+        path.write_text(updated, encoding="utf-8", newline="\n")
+
+
 def build():
+    home = SITE / "index.html"
+    write_page(home, home.read_text(encoding="utf-8"))
     (SITE / "archetypes").mkdir(exist_ok=True)
     # One page per archetype.
     for a in ARCHETYPES:
@@ -221,9 +237,8 @@ def build():
              "description": description, "isPartOf": {"@id": "https://bestofriendo.com/#website"},
              "primaryImageOfPage": f"https://bestofriendo.com/img/archetypes/share/{a['id']}.jpg"},
             crumbs(("Home", "/"), ("Archetypes", "/archetypes/"), (a["name"], path))]}
-        (SITE / f"archetypes/{a['id']}.html").write_text(
-            page(title=title, description=description, path=path, og_image=f"/img/archetypes/share/{a['id']}.jpg", body=body, jsonld=jsonld),
-            encoding="utf-8", newline="\n")
+        write_page(SITE / f"archetypes/{a['id']}.html",
+            page(title=title, description=description, path=path, og_image=f"/img/archetypes/share/{a['id']}.jpg", body=body, jsonld=jsonld))
 
     # The index of all twelve.
     groups = []
@@ -256,11 +271,10 @@ def build():
          "name": "The twelve Besto Type archetypes", "isPartOf": {"@id": "https://bestofriendo.com/#website"},
          "hasPart": [{"@type": "WebPage", "name": a["name"], "url": f"https://bestofriendo.com/archetypes/{a['id']}"} for a in ARCHETYPES]},
         crumbs(("Home", "/"), ("Archetypes", "/archetypes/"))]}
-    (SITE / "archetypes/index.html").write_text(
+    write_page(SITE / "archetypes/index.html",
         page(title="The 12 Besto Type anime personalities — which one are you? | Besto Friendo",
              description="Twelve anime personality types in four families, from the Mastermind to the Eccentric. See what each one loves, which anime fit it, and find yours with Besto Friendo.",
-             path="/archetypes/", og_image="/img/share.jpg", body=body, jsonld=jsonld),
-        encoding="utf-8", newline="\n")
+             path="/archetypes/", og_image="/img/share.jpg", body=body, jsonld=jsonld))
 
     # Sitemap: the two hand-written pages plus everything generated here.
     urls = [("/", ["/img/hero-friends.webp", "/img/screens/library.webp", "/img/screens/feed.webp", "/img/screens/today.jpg", "/img/screens/share-card.webp", "/img/screens/compatibility-1-1.png", "/img/screens/browse.webp"]), ("/archetypes/", [])]
@@ -273,7 +287,7 @@ def build():
         out += [f"    <image:image><image:loc>https://bestofriendo.com{i}</image:loc></image:image>" for i in imgs]
         out.append("  </url>")
     out.append("</urlset>\n")
-    (SITE / "sitemap.xml").write_text("\n".join(out), encoding="utf-8", newline="\n")
+    write_page(SITE / "sitemap.xml", "\n".join(out))
     print("built", len(ARCHETYPES), "archetype pages, the index and the sitemap")
 
 
