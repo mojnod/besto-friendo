@@ -37,6 +37,7 @@ export function chartMotionMock({ picked = null } = {}) {
 export const reactNativeMock = {
   Text: "Text", View: "View", Pressable: "Pressable",
   Animated: { View: "View", Text: "Text" },
+  PixelRatio: { get: () => 2, roundToNearestPixel: (value) => Math.round(value * 2) / 2 },
 };
 
 export const jsxRuntime = { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }) };

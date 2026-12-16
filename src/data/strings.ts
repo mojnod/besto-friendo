@@ -439,6 +439,7 @@ const messages: Record<string, [string, string, string, string]> = {
   "Share picture": ["Compartir imagen","Compartilhar imagem","画像を共有","分享图片"],
   "Share link": ["Compartir enlace","Compartilhar link","リンクを共有","分享链接"],
   "Open in browser": ["Abrir en el navegador","Abrir no navegador","ブラウザで開く","在浏览器中打开"],
+  "This picture only shows on the web": ["Esta imagen solo se ve en la web","Esta imagem só aparece na web","この画像はウェブでのみ表示されます","此图片仅能在网页上显示"],
   "Save to phone": ["Guardar en el teléfono","Salvar no celular","端末に保存","保存到手机"],
   "More options": ["Más opciones","Mais opções","その他のオプション","更多选项"],
   "Picture": ["Imagen","Imagem","画像","图片"],

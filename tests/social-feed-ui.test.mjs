@@ -31,7 +31,7 @@ function renderComponent(file, name, props, opened = []) {
       return [state[i], value => { state[i] = typeof value === "function" ? value(state[i]) : value; }];
     } },
     "react/jsx-runtime": jsxRuntime,
-    "react-native": { Linking: { openURL: async url => opened.push(url) }, View: "View", Text: "Text", TextInput: "Input", Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }) },
+    "react-native": { Linking: { openURL: async url => opened.push(url) }, View: "View", Text: "Text", TextInput: "Input", Pressable: "Pressable", useWindowDimensions: () => ({ width: 360 }), Platform: { OS: "android" } },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }), Icon: "Icon" },
     "../data/anilist/activity": { POST_MAX_LENGTH: 1000 },
     "../data/youtube": loadModule("src/data/youtube.ts"),

@@ -1,7 +1,9 @@
 import { useStrings } from "../data/languages";
 import { Translatable } from "./translation";
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Linking, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
+import { Linking, Platform, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
+import { Image as ExpoImage } from "expo-image";
+import { EncodingType, readAsStringAsync } from "expo-file-system/legacy";
 import { router } from "expo-router";
 import { useUI } from "../design/ui";
 import { youtubeThumbnail, youtubeVideoId } from "../data/youtube";
@@ -1091,6 +1093,28 @@ const HEADING_STYLES: Record<number, { fontSize: number; lineHeight: number }> =
   6: { fontSize: 13, lineHeight: 18 },
 };
 
+const RASTER = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)(?:[?#]|$)/i;
+const BLANK_CHECKS = new Map<string, Promise<boolean>>();
+
+/**
+ * Android draws SVGs, but not ones that carry HTML inside a <foreignObject> (many bio "cards", like Spotify data
+ * cards), which load as an empty box. The start of the copy expo-image already saved tells, with no second download.
+ */
+function drawsBlank(url: string): Promise<boolean> {
+  if (Platform.OS !== "android" || RASTER.test(url)) return Promise.resolve(false);
+  let check = BLANK_CHECKS.get(url);
+  if (!check) {
+    check = (async () => {
+      const path = await ExpoImage.getCachePathAsync(url);
+      if (!path) return false;
+      const head = atob(await readAsStringAsync(path.startsWith("file://") ? path : `file://${path}`, { encoding: EncodingType.Base64, position: 0, length: 16384 }));
+      return /<svg[\s>]/i.test(head) && /<foreignObject[\s>]/i.test(head);
+    })().catch(() => false);
+    BLANK_CHECKS.set(url, check);
+  }
+  return check;
+}
+
 function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visible = true }: { url: string; width: number | null; widthPercent?: number; link?: string; inRow?: boolean; maxWidth?: number; visible?: boolean }) {
   const { c } = useUI();
   const { width: screen } = useWindowDimensions();
@@ -1098,6 +1122,8 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   // A picture's shape is only known once it loads; remembering it means it never changes height when it comes back.
   const [ratio, setRatio] = useState(() => RATIOS.get(url) ?? 4 / 3);
   const [attempt, setAttempt] = useState<"initial" | "retry" | "failed">("initial");
+  const [blank, setBlank] = useState(false);
+  const t = useStrings();
   const source = useMemo(() => attempt === "retry" ? { uri: url } : { uri: url, headers: EXTERNAL_IMAGE_HEADERS }, [url, attempt]);
   // Percentage widths (e.g. img50%, <img width="33%">) scale against the container so multi-column bio galleries match the web.
   const target = widthPercent !== undefined
@@ -1110,10 +1136,21 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const frame = { width: shown, maxWidth: "100%" as const, height, borderRadius: 8, backgroundColor: shown < 32 ? undefined : c.surface, marginVertical: inRow ? 0 : 4 };
   if (attempt === "failed") return null;
   const image = <FadeImage key={attempt} source={source} onError={() => setAttempt(attempt === "initial" ? "retry" : "failed")} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
-    onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
+    onLoad={(event) => {
+      const { width: w, height: h } = event.source;
+      if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); }
+      void drawsBlank(url).then((yes) => { if (yes) setBlank(true); });
+    }}
     style={frame} />;
   // A tap opens the picture full screen (or its link, when it has one); holding it offers share, save and open.
   const actions = () => showImageActions(url, link ? { link, openLink: openAniListUrl } : undefined);
+  // A picture the phone can't draw opens on the web instead of sitting there as an empty box.
+  if (blank) return <Pressable accessibilityRole="link" accessibilityLabel={t("This picture only shows on the web")} onPress={() => openAniListUrl(link ?? url)} onLongPress={actions}
+    style={({ pressed }) => ({ width: shown, maxWidth: "100%", marginVertical: inRow ? 0 : 4, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border,
+      backgroundColor: c.surface, flexDirection: "row", alignItems: "center", gap: 8, opacity: pressed ? 0.75 : 1 })}>
+    <Text style={{ flex: 1, color: c.muted, fontSize: 13 }}>{t("This picture only shows on the web")}</Text>
+    <Text style={{ color: c.accent, fontSize: 13, fontWeight: "700" }}>{t("Open in browser")}</Text>
+  </Pressable>;
   if (!link && shown < 32) return <Pressable onLongPress={actions} style={{ maxWidth: "100%" }}>{image}</Pressable>;
   return <Pressable accessibilityRole={link ? "link" : "imagebutton"} accessibilityLabel={link ? `${label}, opens ${link}` : `${label}, opens full screen`}
     onPress={() => { if (link) openAniListUrl(link); else openImageViewer(url); }} onLongPress={actions}

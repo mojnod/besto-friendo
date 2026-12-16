@@ -1,7 +1,7 @@
 import { useStrings } from "../data/languages";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
-import { Animated, Text, View } from "react-native";
+import { Animated, PixelRatio, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { Anime } from "../data/anime";
 import { bucketIndexAtX } from "../data/rating-buckets";
@@ -11,13 +11,15 @@ import { useUI } from "../design/ui";
 import { introWindow, useIntro, useTapPicker } from "./chart-motion";
 
 const CHART_HEIGHT = 58;
+/** A histogram of 91 or 100 thin bars needs more height to read as a shape. */
+const FINE_HEIGHT = 92;
 const READOUT_WIDTH = 80;
 
 /**
  * The profile's rating spread, in the viewer's rating system (anilist.co shows everyone's scores in yours): a bar per
  * value the system can give, each rating snapped to it. Smileys, stars and ten points get a labelled column each; the
- * decimal (91 tenths) and 100-point systems are a histogram of thin bars with no gaps, labelled at whole numbers. A
- * bar is brighter the more titles it holds, the most given one is labelled with its count (ties go to the higher
+ * decimal (91 tenths) and 100-point systems are a taller histogram of thin, pixel-aligned bars sharing one gradient,
+ * labelled at whole numbers. A coarse bar is brighter the more titles it holds, the most given one is labelled with its count (ties go to the higher
  * score), and a pin under the axis marks the average. Empty columns show as a dot on the baseline, so a coarse scale
  * still reads end to end. The bars rise once the page is in view, and tapping one names it and its count under the
  * axis. Screen readers get one summary of the whole chart rather than up to 100 stops.
@@ -35,6 +37,7 @@ export function ProfileScoreSpread({ library, active = true, ownProfile = false,
   const spread = scoreSpread(library, formatOverride ?? viewerFormat);
   const { columns, fine, axis, peak, averageAt, averageLabel } = spread;
   const gap = fine ? 0 : columns.length > 5 ? 4 : 10;
+  const chartHeight = fine ? FINE_HEIGHT : CHART_HEIGHT;
   const max = Math.max(1, ...columns.map((column) => column.count));
   const [width, setWidth] = useState(0);
   const intro = useIntro(active);
@@ -53,8 +56,23 @@ export function ProfileScoreSpread({ library, active = true, ownProfile = false,
     {heading != null && <Text style={{ color: c.muted, fontSize: 11, fontWeight: "700", marginBottom: 8 }}>{heading}</Text>}
     <View>
       <GestureDetector gesture={gesture}>
-        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ height: CHART_HEIGHT + 14, flexDirection: "row", alignItems: "flex-end", gap }}>
-          {columns.map((column, index) => {
+        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ height: chartHeight + 14, flexDirection: "row", alignItems: "flex-end", gap }}>
+          {fine ? columns.map((column, index) => {
+            // Bars sit on whole pixels with a hairline between them (fractional widths leave uneven seams), and all
+            // share one gradient measured from the baseline, so the shape reads as one curve rather than steps.
+            const pitch = width / columns.length;
+            const left = PixelRatio.roundToNearestPixel(index * pitch);
+            const right = PixelRatio.roundToNearestPixel((index + 1) * pitch);
+            const barWidth = Math.max(1 / PixelRatio.get(), right - left - (pitch >= 2.5 ? PixelRatio.roundToNearestPixel(Math.min(1, pitch * 0.22)) : 0));
+            const isPeak = column === peak && !tapped;
+            const rise = introWindow(intro, columns.length > 1 ? index / (columns.length - 1) : 0, 0.5);
+            return <View key={column.score} style={{ position: "absolute", left, bottom: 0, width: barWidth, height: chartHeight + 14, justifyContent: "flex-end", alignItems: "center", opacity: picked == null || picked === index ? 1 : 0.4 }}>
+              {isPeak && <Animated.Text numberOfLines={1} style={{ position: "absolute", bottom: chartHeight + 2, width: 40, textAlign: "center", opacity: rise, color: c.accent, fontSize: 9, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{column.count}</Animated.Text>}
+              {column.count > 0 && <Animated.View style={{ width: "100%", height: Math.max(2, column.count / max * chartHeight), borderTopLeftRadius: 1.5, borderTopRightRadius: 1.5, overflow: "hidden", transformOrigin: "center bottom", transform: [{ scaleY: rise }] }}>
+                <LinearGradient colors={[c.accent, `${c.accent}59`]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: chartHeight }} />
+              </Animated.View>}
+            </View>;
+          }) : columns.map((column, index) => {
             const isPeak = column === peak && !tapped;
             const rise = introWindow(intro, columns.length > 1 ? index / (columns.length - 1) : 0, 0.5);
             return <View key={column.score} style={{ flex: 1, minWidth: 0, alignItems: "center", justifyContent: "flex-end", gap: 2, opacity: picked == null || picked === index ? 1 : 0.45 }}>
