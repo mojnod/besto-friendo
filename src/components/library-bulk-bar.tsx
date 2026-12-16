@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BulkChange } from "../data/bulk-library";
 import { showDialog } from "../design/dialog";
 import { Icon, useUI, type IconName } from "../design/ui";
-import { RatingScale } from "./rating-scale";
+import { RatingScale, useRatingLabel } from "./rating-scale";
+import { scoreScale, snapScore } from "../data/score-format";
 import { SheetModal } from "./sheet-modal";
 import { InlineSpinner } from "./loading-spinner";
 
@@ -20,6 +21,8 @@ export function LibraryBulkBar({ kind, count, progress, onApply }: { kind: "anim
   const { c, s } = useUI();
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState<number | null>(null);
+  const ratingLabel = useRatingLabel();
+  const fallback = snapScore(8) ?? scoreScale().initial;
   const busy = progress != null;
   const disabled = busy || count === 0;
   const action = (icon: IconName, label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${t(label)}, ${t("{n} selected").replace("{n}", String(count))}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
@@ -47,11 +50,11 @@ export function LibraryBulkBar({ kind, count, progress, onApply }: { kind: "anim
         <Text accessibilityRole="header" style={s.sectionTitle}>{rate}</Text>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
           <Icon name="star" size={24} color={c.accent} />
-          <Text style={{ color: c.accent, fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{(rating ?? 8).toFixed(2)}</Text>
+          <Text style={{ color: c.accent, fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{ratingLabel(rating ?? fallback)}</Text>
         </View>
         <RatingScale value={rating} onChange={setRating} />
         <Text style={s.small}>{t("Every selected title gets this rating, replacing any rating it has. Titles that have not aired yet are left as they are.")}</Text>
-        <Pressable accessibilityRole="button" onPress={() => { const score = rating ?? 8; setRating(null); onApply({ kind: "rate", score }); }}
+        <Pressable accessibilityRole="button" onPress={() => { const score = rating ?? fallback; setRating(null); onApply({ kind: "rate", score }); }}
           style={({ pressed }) => ({ minHeight: 48, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), opacity: pressed ? 0.75 : 1 })}>
           <Text style={{ color: c.accentText, fontSize: 15, fontWeight: "800" }}>{rate}</Text>
         </Pressable>

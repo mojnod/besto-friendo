@@ -187,16 +187,20 @@ test("dispatch accounts for in-flight requests against reserve and caps backgrou
     return { json: () => new Promise((resolve) => { pending.set(query, resolve); }) };
   });
   await client.gql("prime5");
+  // Under half the budget left (5 of 30), background reads are spaced a minute / limit = 2 s apart.
   const bg1 = client.gql("bg1", {}, { priority: "background" });
-  await client.advance(250);
+  await client.advance(1_999);
+  assert.deepEqual(client.calls.map(({ query }) => query), ["prime5"]);
+  await client.advance(2_000);
   const bg2 = client.gql("bg2", {}, { priority: "background" });
-  await client.advance(500);
+  await client.advance(4_000);
   const bg3 = client.gql("bg3", {}, { priority: "background" });
-  await client.advance(1_000);
+  await client.advance(6_000);
   // serverRemaining=5 and 2 active => effectiveRemaining=3 <= reserve(3), so bg3 waits.
   assert.deepEqual(client.calls.map(({ query }) => query), ["prime5", "bg1", "bg2"]);
+  // Taps keep the short gap.
   const fg = client.gql("fg");
-  await client.advance(1_250);
+  await client.advance(6_250);
   assert.deepEqual(client.calls.map(({ query }) => query), ["prime5", "bg1", "bg2", "fg"]);
   pending.get("bg1")({ data: { query: "bg1" } });
   pending.get("bg2")({ data: { query: "bg2" } });

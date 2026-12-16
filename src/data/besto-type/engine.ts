@@ -32,6 +32,11 @@ export type TasteTitle = {
   year?: number;
   airing?: boolean;
   type?: string;
+  /**
+   * Which series (story) the title belongs to, from AniList's sequel/prequel relations when the app knows them
+   * (../series.ts). Without it, seasons are matched by title (franchiseKey).
+   */
+  series?: string;
 };
 
 const zero = (): AxisVector => Object.fromEntries(AXES.map((axis) => [axis, 0])) as AxisVector;
@@ -154,8 +159,42 @@ export type BestoType = {
   lean: AxisVector;
 };
 
+// --- series -----------------------------------------------------------------------------------------------------------
+
+/** The series a title counts toward: AniList's relations when known, else its title without "Season 2" and the like. */
+export function seriesKeyOf(title: Pick<TasteTitle, "id" | "title" | "kind" | "series">): string {
+  if (title.series) return title.series;
+  const key = title.title ? franchiseKey(title.title) : "";
+  // Very short keys ("re" from "Re:Zero") would join unrelated shows.
+  return key.length >= 4 ? `${title.kind ?? "anime"}:${key}` : `id:${title.id}`;
+}
+
+/**
+ * How much each title counts, so long-running series do not outweigh everything else: a shonen with eight seasons
+ * and a romance with one each say about as much about taste. Each of a series' n titles counts
+ * (1 + 0.5·log2 n) / n, so the whole series grows slowly with its length (one season 1, two 1.5, four 2, eight 2.5)
+ * instead of n times over.
+ */
+export function seriesShares(titles: readonly TasteTitle[]): Map<TasteTitle, number> {
+  const sizes = new Map<string, number>();
+  const keys = new Map<TasteTitle, string>();
+  for (const title of titles) {
+    if (engagement(title) <= 0) continue;
+    const key = seriesKeyOf(title);
+    keys.set(title, key);
+    sizes.set(key, (sizes.get(key) ?? 0) + 1);
+  }
+  const shares = new Map<TasteTitle, number>();
+  for (const [title, key] of keys) {
+    const n = sizes.get(key) ?? 1;
+    shares.set(title, n <= 1 ? 1 : (1 + 0.5 * Math.log2(n)) / n);
+  }
+  return shares;
+}
+
 export function computeBestoType(titles: TasteTitle[], norms: TasteNorms = TASTE_NORMS.anime): BestoType {
   const stats = scoreStats(titles);
+  const shares = seriesShares(titles);
   const exposure = zero();
   const preferenceSum = zero();
   const preferenceWeight = zero();
@@ -169,11 +208,12 @@ export function computeBestoType(titles: TasteTitle[], norms: TasteNorms = TASTE
     if (!mass) continue;
     basis++;
     const lean = leaning(title.score, stats);
-    // Liked titles count for more of the member's attention, disliked ones for less.
-    const weight = e * Math.max(0.05, 1 + 0.4 * (lean ?? 0));
+    // Liked titles count for more of the member's attention, disliked ones for less; a series' seasons share theirs.
+    const share = shares.get(title) ?? 1;
+    const weight = e * Math.max(0.05, 1 + 0.4 * (lean ?? 0)) * share;
     for (const axis of AXES) {
       exposure[axis] += weight * vector[axis] / mass;
-      if (lean != null) { preferenceSum[axis] += lean * vector[axis]; preferenceWeight[axis] += vector[axis]; }
+      if (lean != null) { preferenceSum[axis] += lean * vector[axis] * share; preferenceWeight[axis] += vector[axis] * share; }
     }
     attention += weight;
   }
@@ -628,6 +668,12 @@ function predictPrepared(
  */
 export function predictScore(target: TasteTitle, library: TasteTitle[], recommendations: Map<number, number> = new Map()): Prediction | null {
   return predictPrepared(preparePredictor(library, target.id), target, recommendations, true);
+}
+
+/** Predictions for many unrated titles at once (a watchlist), fitting the member's line only once. No anchors. */
+export function predictScores(targets: readonly TasteTitle[], library: TasteTitle[]): Map<number, Prediction | null> {
+  const prepared = preparePredictor(library);
+  return new Map(targets.map((target) => [target.id, predictPrepared(prepared, target, new Map(), false)]));
 }
 
 /** The member's closest rated title to the prediction, and the closest above and below it, for a quick sanity check. */

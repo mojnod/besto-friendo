@@ -1,12 +1,14 @@
 import { type MediaKind } from "../anime";
-import { gql, mutate, type GqlOptions } from "./client";
+import { AniListError, gql, mutate, type GqlOptions } from "./client";
+import { scoreToRaw } from "../score-format";
 import { MEDIA_TASTE, type FuzzyDate, type MediaRow } from "./media";
 
 /**
  * A member's AniList list: the library. Besto Friendo keeps no copy anywhere but the phone; every change is a
  * SaveMediaListEntry on the member's own AniList account, so anilist.co and every other AniList app see it too.
  *
- * Scores are read in POINT_10_DECIMAL (0-10, one decimal; 0 means unscored) and written as scoreRaw (0-100), which
+ * Scores are read in POINT_10_DECIMAL (0-10, one decimal; 0 means unscored; lossless, as AniList keeps whole raw
+ * scores) and written as scoreRaw (0-100), snapped to the member's scoring system first (../score-format.ts), which
  * AniList accepts whatever score format the member picked on their profile.
  */
 
@@ -177,7 +179,7 @@ const SAVE_MUTATION = `mutation ($mediaId: Int, $status: MediaListStatus, $score
 export function entryVariables(mediaId: number, changes: EntryChanges): Record<string, unknown> {
   const variables: Record<string, unknown> = { mediaId };
   if (changes.status !== undefined && changes.status !== null) variables.status = changes.status;
-  if (changes.score !== undefined) variables.scoreRaw = changes.score == null ? 0 : Math.max(0, Math.min(100, Math.round(changes.score * 10)));
+  if (changes.score !== undefined) variables.scoreRaw = scoreToRaw(changes.score); // snapped to the member's scoring system
   if (changes.progress !== undefined) variables.progress = Math.max(0, Math.floor(changes.progress));
   if (changes.progressVolumes !== undefined) variables.progressVolumes = Math.max(0, Math.floor(changes.progressVolumes));
   if (changes.repeat !== undefined) variables.repeat = Math.max(0, Math.floor(changes.repeat));
@@ -190,13 +192,107 @@ export function entryVariables(mediaId: number, changes: EntryChanges): Record<s
   return variables;
 }
 
-export async function saveEntry(mediaId: number, changes: EntryChanges): Promise<ListEntryRow> {
-  const data = await mutate<{ SaveMediaListEntry: ListEntryRow }>(SAVE_MUTATION, entryVariables(mediaId, changes), { invalidate: LIST_WRITE });
-  return data.SaveMediaListEntry;
+// --- batched list writes ----------------------------------------------------------------------------------------------
+//
+// Saves and removals that arrive together (a bulk edit from the library's select mode, the Rating Board) go to AniList
+// as one aliased mutation of up to WRITE_BATCH entries instead of one request each, so a 200-title edit is 20 requests,
+// not 200. A lone save waits only WRITE_WINDOW_MS for company. If AniList rejects one alias, the others that went
+// through are kept and only the rejected ones are sent again on their own, so each gets its own answer.
+
+export const WRITE_BATCH = 10;
+const WRITE_WINDOW_MS = 16;
+const VARIABLE_TYPES: Record<string, string> = {
+  id: "Int", mediaId: "Int", status: "MediaListStatus", scoreRaw: "Int", progress: "Int", progressVolumes: "Int", repeat: "Int",
+  private: "Boolean", notes: "String", customLists: "[String]", startedAt: "FuzzyDateInput", completedAt: "FuzzyDateInput",
+};
+export type BatchedListWrite = { kind: "save"; mediaId: number; changes: EntryChanges } | { kind: "delete"; entryId: number };
+type ListWrite = BatchedListWrite & { resolve: (value: unknown) => void; reject: (cause: unknown) => void };
+const waitingWrites: ListWrite[] = [];
+let writeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function sendAlone(write: ListWrite): Promise<unknown> {
+  return write.kind === "save"
+    ? mutate<{ SaveMediaListEntry: ListEntryRow }>(SAVE_MUTATION, entryVariables(write.mediaId, write.changes), { invalidate: LIST_WRITE }).then((data) => data.SaveMediaListEntry)
+    : mutate(`mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`, { id: write.entryId }, { invalidate: LIST_WRITE });
+}
+
+/** One mutation for the whole batch, each entry's variables named after its alias (w0_mediaId, w1_id, ...). */
+export function batchedWriteRequest(writes: readonly BatchedListWrite[]) {
+  const declarations: string[] = [];
+  const fields: string[] = [];
+  const variables: Record<string, unknown> = {};
+  writes.forEach((write, index) => {
+    const alias = `w${index}`;
+    const own: Record<string, unknown> = write.kind === "save" ? entryVariables(write.mediaId, write.changes) : { id: write.entryId };
+    const args = Object.entries(own).map(([name, value]) => {
+      const variable = `${alias}_${name}`;
+      variables[variable] = value;
+      declarations.push(`$${variable}: ${VARIABLE_TYPES[name]}`);
+      return `${name}: $${variable}`;
+    });
+    fields.push(write.kind === "save"
+      ? `${alias}: SaveMediaListEntry(${args.join(", ")}) { ${ENTRY_FIELDS} }`
+      : `${alias}: DeleteMediaListEntry(${args.join(", ")}) { deleted }`);
+  });
+  return { query: `mutation (${declarations.join(", ")}) { ${fields.join(" ")} }`, variables };
+}
+
+async function sendBatch(writes: ListWrite[]) {
+  if (writes.length === 1) {
+    sendAlone(writes[0]).then(writes[0].resolve, writes[0].reject);
+    return;
+  }
+  const { query, variables } = batchedWriteRequest(writes);
+  let answered: Record<string, unknown>;
+  try {
+    answered = await mutate<Record<string, unknown>>(query, variables, { invalidate: LIST_WRITE });
+  } catch (cause) {
+    // Offline, rate-limited, timed out or signed out: sending each one alone would only fail again, louder.
+    if (!(cause instanceof AniListError) || cause.status === 0 || cause.status === 401 || cause.status === 408 || cause.status === 429 || cause.status >= 500) {
+      for (const write of writes) write.reject(cause);
+      return;
+    }
+    answered = cause.partialData ?? {};
+  }
+  for (const [index, write] of writes.entries()) {
+    const value = answered[`w${index}`];
+    if (value != null) write.resolve(value);
+    else sendAlone(write).then(write.resolve, write.reject); // its own request gives its own error message
+  }
+}
+
+function flushWrites() {
+  if (writeTimer !== undefined) clearTimeout(writeTimer);
+  writeTimer = undefined;
+  while (waitingWrites.length) {
+    // A title appears at most once per mutation, so two changes to it still land in order.
+    const batch: ListWrite[] = [];
+    const ids = new Set<string>();
+    while (waitingWrites.length && batch.length < WRITE_BATCH) {
+      const next = waitingWrites[0];
+      const id = next.kind === "save" ? `m${next.mediaId}` : `e${next.entryId}`;
+      if (ids.has(id)) break;
+      ids.add(id);
+      batch.push(waitingWrites.shift()!);
+    }
+    void sendBatch(batch);
+  }
+}
+
+function queueWrite<T>(write: BatchedListWrite): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    waitingWrites.push({ ...write, resolve: resolve as (value: unknown) => void, reject });
+    if (waitingWrites.length >= WRITE_BATCH) flushWrites();
+    else writeTimer ??= setTimeout(flushWrites, WRITE_WINDOW_MS);
+  });
+}
+
+export function saveEntry(mediaId: number, changes: EntryChanges): Promise<ListEntryRow> {
+  return queueWrite<ListEntryRow>({ kind: "save", mediaId, changes });
 }
 
 export async function deleteEntry(entryId: number): Promise<void> {
-  await mutate(`mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`, { id: entryId }, { invalidate: LIST_WRITE });
+  await queueWrite({ kind: "delete", entryId });
 }
 
 /**

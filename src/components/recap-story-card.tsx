@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import type { TasteInsights } from "../data/taste-insights";
 import { recapStory, type RecapShareFormat, type RecapShareKind } from "../data/recap-story";
 import { withAlpha } from "../data/chart-colors";
-import { formatScore } from "../data/rating-buckets";
+import { displayScore } from "../data/score-format";
 import type { Milestone, RecapInsights, RatingTake } from "../data/recap-insights";
 import { Wordmark } from "./wordmark";
 import { DISPLAY_FONT } from "../design/fonts";
@@ -89,7 +89,7 @@ export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED"
     {poster(row, { width: (square ? 30 : 40) * scale, height: (square ? 43 : 57) * scale })}
     <View style={{ flex: 1, gap: 3 * scale }}>
       <Text allowFontScaling={false} numberOfLines={square ? 1 : 2} style={[text(square ? 11 : 13), { fontWeight: "800" }]}>{row.title}</Text>
-      <Text allowFontScaling={false} style={text(square ? 9 : 10, c.heroMuted)}>Me <Text style={{ color: storyAccent, fontWeight: "900" }}>{formatScore(row.score)}</Text> · AniList {row.community.toFixed(1)}</Text>
+      <Text allowFontScaling={false} style={text(square ? 9 : 10, c.heroMuted)}>Me <Text style={{ color: storyAccent, fontWeight: "900" }}>{displayScore(row.score)}</Text> · AniList {row.community.toFixed(1)}</Text>
     </View>
     <Text allowFontScaling={false} style={[text(square ? 15 : 20), DISPLAY]}>{row.difference > 0 ? "+" : "−"}{Math.abs(row.difference).toFixed(1)}</Text>
   </View>;
@@ -153,7 +153,7 @@ export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED"
       })()}
       <View style={[area(20, 372, 295), { gap: 6 * scale }]}>
         <Text allowFontScaling={false} numberOfLines={2} style={[text(24), DISPLAY]}>{picks[0].title}</Text>
-        <Text allowFontScaling={false} style={[text(16, storyAccent), { fontWeight: "900" }]}>{formatScore(Number(picks[0].score))} / 10</Text>
+        <Text allowFontScaling={false} style={[text(16, storyAccent), { fontWeight: "900" }]}>{displayScore(Number(picks[0].score))} / 10</Text>
       </View>
       {recap.average_logged_score != null && <View style={[area(20, 470, 295, 48), { borderTopWidth: 1, borderTopColor: withAlpha(c.heroMuted, 0.3), paddingTop: 12 * scale, flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }]}><Text allowFontScaling={false} style={text(12, c.heroMuted)}>Watched titles’ average</Text><Text allowFontScaling={false} style={[text(22), DISPLAY]}>{Number(recap.average_logged_score).toFixed(1)}</Text></View>}
     </>}
@@ -164,13 +164,13 @@ export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED"
       <View style={[area(square ? 126 : 178, square ? 104 : 132, square ? 189 : 137), { gap: (square ? 6 : 10) * scale }]}>
         {picks.slice(1).map((anime, index) => <View key={anime.mal_id} style={{ flexDirection: "row", gap: 6 * scale, minHeight: (square ? 28 : 40) * scale, alignItems: "center" }}>
           {poster(anime, { width: (square ? 20 : 26) * scale, height: (square ? 28 : 38) * scale })}
-          <View style={{ flex: 1, gap: 2 * scale }}><Text allowFontScaling={false} numberOfLines={square ? 1 : 2} style={[text(square ? 10 : 11), { fontWeight: "700" }]}>{String(index + 2).padStart(2, "0")} {anime.title}</Text>{!square && <Text allowFontScaling={false} style={[text(10, storyAccent), { fontWeight: "800" }]}>{formatScore(Number(anime.score))}</Text>}</View>
-          {square && <Text allowFontScaling={false} style={[text(10, storyAccent), { fontWeight: "800" }]}>{formatScore(Number(anime.score))}</Text>}
+          <View style={{ flex: 1, gap: 2 * scale }}><Text allowFontScaling={false} numberOfLines={square ? 1 : 2} style={[text(square ? 10 : 11), { fontWeight: "700" }]}>{String(index + 2).padStart(2, "0")} {anime.title}</Text>{!square && <Text allowFontScaling={false} style={[text(10, storyAccent), { fontWeight: "800" }]}>{displayScore(Number(anime.score))}</Text>}</View>
+          {square && <Text allowFontScaling={false} style={[text(10, storyAccent), { fontWeight: "800" }]}>{displayScore(Number(anime.score))}</Text>}
         </View>)}
       </View>
       <View style={[area(20, square ? 238 : 356, 295), { gap: (square ? 4 : 6) * scale }]}>
         <Text allowFontScaling={false} numberOfLines={square ? 1 : 2} style={[text(square ? 15 : 22), DISPLAY]}>{picks[0].title}</Text>
-        <Text allowFontScaling={false} style={[text(square ? 11 : 15, storyAccent), { fontWeight: "800" }]}>{formatScore(Number(picks[0].score))} / 10</Text>
+        <Text allowFontScaling={false} style={[text(square ? 11 : 15, storyAccent), { fontWeight: "800" }]}>{displayScore(Number(picks[0].score))} / 10</Text>
       </View>
       {!square && recap.average_logged_score != null && <View style={[area(20, 464, 295, 54), { borderTopWidth: 1, borderTopColor: withAlpha(c.heroMuted, 0.3), paddingTop: 12 * scale, flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }]}><Text allowFontScaling={false} style={text(12, c.heroMuted)}>Watched titles’ average</Text><Text allowFontScaling={false} style={[text(22), { fontWeight: "800" }]}>{Number(recap.average_logged_score).toFixed(1)}</Text></View>}
     </>}
@@ -215,7 +215,7 @@ export function RecapStoryCard({ recap, titles, favoritesLabel = "HIGHEST RATED"
       {!square && scorecard.favorite && <View style={[area(20, 386, 295), { gap: 4 * scale, borderTopWidth: 1, borderTopColor: withAlpha(c.heroMuted, 0.3), paddingTop: 12 * scale }]}>
         <Text allowFontScaling={false} style={[text(9, c.heroMuted), { fontWeight: "800", letterSpacing: 1 }]}>MY FAVOURITE</Text>
         <Text allowFontScaling={false} numberOfLines={2} style={[text(18), DISPLAY]}>{scorecard.favorite.title}</Text>
-        <Text allowFontScaling={false} style={[text(13, storyAccent), { fontWeight: "800" }]}>{formatScore(scorecard.favorite.score)} · #{scorecard.favorite.rank} on AniList</Text>
+        <Text allowFontScaling={false} style={[text(13, storyAccent), { fontWeight: "800" }]}>{displayScore(scorecard.favorite.score)} · #{scorecard.favorite.rank} on AniList</Text>
       </View>}
     </>}
 

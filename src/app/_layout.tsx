@@ -205,6 +205,8 @@ function Navigation() {
             <Stack.Screen name="notifications" options={{ headerShown: false, animation: reduced ? "none" : "ios_from_left" }} />
             <Stack.Screen name="home-settings" options={{ headerShown: false }} />
             <Stack.Screen name="library-settings" options={{ headerShown: false }} />
+            <Stack.Screen name="rating-board" options={{ headerShown: false }} />
+            <Stack.Screen name="pick-next" options={{ headerShown: false }} />
             <Stack.Screen name="anime/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="character/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="staff/[id]" options={{ headerShown: false }} />

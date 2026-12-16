@@ -8,12 +8,14 @@ const sorts = ["Recent", "Rating", "Title"] as const;
 type Sort = typeof sorts[number];
 
 /** Both libraries keep their own preferences and share the same inline controls. */
-export function LibraryControls({ query, onQuery, placeholder, open, onToggle, statuses, status, onStatus, sort, onSort, displayStatus }: {
+export function LibraryControls({ query, onQuery, placeholder, open, onToggle, statuses, status, onStatus, sort, onSort, displayStatus, series, onSeries }: {
   query: string; onQuery: (value: string) => void; placeholder: string;
   open: boolean; onToggle: () => void;
   statuses: readonly string[]; status: string; onStatus: (value: string) => void;
   displayStatus?: (value: string) => string;
   sort: Sort; onSort: (value: Sort) => void;
+  /** Group a show's seasons into one series poster (Library only). */
+  series?: boolean; onSeries?: (value: boolean) => void;
 }) {
   const t = useStrings();
   const { c } = useUI();
@@ -34,6 +36,11 @@ export function LibraryControls({ query, onQuery, placeholder, open, onToggle, s
       contentContainerStyle={{ alignItems: "center", gap: 8, paddingRight: 8 }}>
       <FilterMenu label="Status" values={statuses} value={status} onChange={onStatus} display={displayStatus} preferPopover />
       <FilterMenu label="Sort" values={sorts} value={sort} onChange={(value) => onSort(value as Sort)} />
+      {onSeries && <Pressable accessibilityRole="switch" accessibilityState={{ checked: Boolean(series) }} accessibilityLabel={t("Group seasons into series")} onPress={() => onSeries(!series)}
+        style={({ pressed }) => ({ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 18, backgroundColor: series ? c.accentSoft : c.surface, opacity: pressed ? 0.7 : 1 })}>
+        <Icon name={series ? "albums" : "albums-outline"} size={15} color={series ? c.accent : c.muted} />
+        <Text style={{ color: series ? c.accent : c.text, fontSize: 13, fontWeight: "700" }}>{t("Series")}</Text>
+      </Pressable>}
       {active && <Pressable accessibilityRole="button" accessibilityLabel={t("Reset library filters")} onPress={() => { onStatus(statuses[0]); onSort("Recent"); }}
         style={{ minHeight: 36, paddingHorizontal: 8, justifyContent: "center" }}>
         <Text style={{ color: c.accent, fontSize: 13, fontWeight: "700" }}>{t("Reset")}</Text>

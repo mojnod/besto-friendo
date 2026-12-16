@@ -17,7 +17,8 @@ import { scheduleCalendarDays } from "../data/schedule-calendar";
 import { ScheduleCalendarPreview } from "./schedule-calendar";
 import { ReviewPreview } from "./review-preview";
 import { usePosterQuickAction } from "./poster-quick-actions";
-import { logNextQuickLogEpisode, nextQuickLogProgress } from "../data/quick-log";
+import { askChapterNotOut, progressNotice, useProgressTaps } from "./progress-taps";
+import { chapterNotOut } from "../data/reported-chapter";
 import { useEventCallback } from "../design/use-event-callback";
 import { ContinueTrackingCard, ContinueTrackingHero, ContinueTrackingList, FollowShowsCard } from "./continue-tracking-card";
 import { raised, Icon, Section, useUI, type IconName } from "../design/ui";
@@ -96,7 +97,7 @@ function TrendingRail<T extends { key: string }>({ items, width, pageSwipeGestur
   const gesture = useMemo(() => sidewaysScrollerGesture(pageSwipeGesture), [pageSwipeGesture]);
   return <GestureDetector gesture={gesture}><FlatList showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} data={items} keyExtractor={(item) => item.key} renderItem={({ item }) => <>{render(item)}</>}
     showsHorizontalScrollIndicator={false} snapToInterval={width + 10} decelerationRate="fast" style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }}
-    initialNumToRender={3} maxToRenderPerBatch={2} windowSize={3} removeClippedSubviews /></GestureDetector>;
+    initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} removeClippedSubviews={false} /></GestureDetector>;
 }
 
 const REVIEW_CARD_HEIGHT = 176;
@@ -157,8 +158,6 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   const [airingFailed, setAiringFailed] = useState(false);
   const [calendarFailed, setCalendarFailed] = useState(false);
   const [trackerError, setTrackerError] = useState("");
-  const [pendingProgress, setPendingProgress] = useState<ReadonlyMap<number, number>>(() => new Map());
-  const progressingRef = useRef(new Map<number, number>());
   const [now, setNow] = useState(0);
   const [preferences, setPreferences] = useState(defaultHomePreferences);
   const seasonalEnabledRef = useRef(preferences.enabled.seasonal);
@@ -205,33 +204,34 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
     void fetchFollowedAiring().then((items) => { setStories(items); setAiringFailed(false); }).catch(() => undefined);
   }
 
-  async function logTrackerEpisode(anime: Anime) {
-    if (progressingRef.current.has(anime.id)) return;
-    progressingRef.current.set(anime.id, nextQuickLogProgress(anime));
-    setPendingProgress(new Map(progressingRef.current));
+  // Taps add up on screen at once and are saved together when they stop.
+  const progressTaps = useProgressTaps({
+    onSaved: ({ from, entry }) => showNotice(progressNotice("episode", from, entry.episodes)),
+    onError: setTrackerError,
+  });
+  function logTrackerEpisode(anime: Anime) {
     setTrackerError("");
-    try {
-      if (!signedIn) throw new Error("Sign in to update your episode progress.");
-      const result = await logNextQuickLogEpisode(anime);
-      if (!result) return;
-      const { entry } = result;
-      showNotice(`Episode ${entry.episodes} logged`);
-    } catch (cause) {
-      setTrackerError(cause instanceof Error ? cause.message : "Episode progress could not be saved.");
-    } finally {
-      progressingRef.current.delete(anime.id);
-      setPendingProgress(new Map(progressingRef.current));
-    }
+    if (!signedIn) { setTrackerError("Sign in to update your episode progress."); return; }
+    progressTaps.tap(anime);
   }
+  // Holding + keeps logging, up to the latest episode that is out; one past that still asks first, by a tap.
+  const holdTrackerEpisode = useEventCallback((anime: Anime) => {
+    const counted = progressTaps.counted(anime);
+    if (!signedIn || notYetAired(counted, airedInfo.get(anime.id)) || chapterNotOut(anime, counted)) return false;
+    setTrackerError("");
+    return progressTaps.tap(anime);
+  });
 
   // Past the latest aired episode of a show still airing: asked first, since it is almost always a mis-tap and the
   // schedule is the only thing that can say so. "Log anyway" is there for a schedule that is late or wrong.
   const addTrackerEpisode = useEventCallback((anime: Anime) => {
     const info = airedInfo.get(anime.id);
-    if (!notYetAired(anime.watched, info)) { void logTrackerEpisode(anime); return; }
-    showDialog(`Episode ${anime.watched + 1} is not out yet`, `${anime.title} airs episode ${anime.watched + 1} in ${countdownFromNow(info!.nextAt)}.`, [
+    const watched = progressTaps.counted(anime);
+    if (chapterNotOut(anime, watched)) { askChapterNotOut(anime, watched, () => logTrackerEpisode(anime)); return; }
+    if (!notYetAired(watched, info)) { logTrackerEpisode(anime); return; }
+    showDialog(`Episode ${watched + 1} is not out yet`, `${anime.title} airs episode ${watched + 1} in ${countdownFromNow(info!.nextAt)}.`, [
       { text: "Cancel", style: "cancel" },
-      { text: "Log anyway", onPress: () => void logTrackerEpisode(anime) },
+      { text: "Log anyway", onPress: () => logTrackerEpisode(anime) },
     ]);
   });
 
@@ -320,11 +320,11 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
   // What one tracker entry needs, for the lead card and the rows alike.
   const trackingProps = (anime: Anime) => {
     const info = airedInfo.get(anime.id);
-    const pending = pendingProgress.get(anime.id);
-    return { active: activePane, anime: pending === undefined ? anime : { ...anime, watched: pending }, busy: pending !== undefined, early: pending === undefined && notYetAired(anime.watched, info),
-      nextIn: info?.nextAt ? countdownFromNow(info.nextAt) : undefined, waiting: Math.max(0, (info?.aired ?? 0) - anime.watched),
+    const watched = progressTaps.progressOf(anime);
+    return { active: activePane, anime: watched === anime.watched ? anime : { ...anime, watched }, busy: progressTaps.saving(anime), early: notYetAired(watched, info),
+      nextIn: info?.nextAt ? countdownFromNow(info.nextAt) : undefined, waiting: Math.max(0, (info?.aired ?? 0) - watched),
       onOpen: () => { if (openPosterQuickAction) openPosterQuickAction(anime); else router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } }); },
-      onLongPress: () => router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }), onLog: () => addTrackerEpisode(anime) };
+      onLongPress: () => router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }), onLog: () => addTrackerEpisode(anime), onLogHold: () => holdTrackerEpisode(anime) };
   };
   const sections: Record<HomeSection, ReactNode> = {
       schedule: (!starting || stories.length > 0) && <View style={{ gap: 12 }}>

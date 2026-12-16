@@ -5,6 +5,7 @@ import { createKeyedCache } from "../keyed-cache";
 import { getCachedQuickLogLibrary, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../quick-log";
 import { onSessionChange } from "../session";
 import { computeBestoProfile, type BestoProfile } from "./engine";
+import { loadSeriesRelations, readSavedSeriesRelations, seriesKeys } from "../series";
 
 export * from "./engine";
 export * from "./taxonomy";
@@ -58,8 +59,17 @@ export function getCachedBestoProfile(userId: string): BestoProfile | null {
 }
 
 /** No network: what counts as typical is measured once, ahead of time (engine.ts TASTE_NORMS). */
-export async function profileFromLibrary(library: Anime[]): Promise<BestoProfile> {
-  return computeBestoProfile(library);
+export async function profileFromLibrary(library: Anime[], own = false): Promise<BestoProfile> {
+  // Seasons of one series share their weight (engine.ts seriesShares), matched by AniList's sequel relations where
+  // the phone has them. Only the member's own list asks AniList for missing ones (in the background, for next time);
+  // other members' lists use what is saved plus names, so opening a profile never reads a whole list's relations.
+  const relations = await (readSavedSeriesRelations?.() ?? Promise.resolve(new Map()));
+  if (own) {
+    const listed = library.filter((anime) => anime.score != null || (anime.status != null && anime.status !== "planned")).map((anime) => anime.id);
+    void loadSeriesRelations?.(listed)?.catch(() => undefined);
+  }
+  const keys = seriesKeys ? seriesKeys(library, relations) : new Map<number, string>();
+  return computeBestoProfile(library.map((anime) => keys.has(anime.id) ? { ...anime, series: keys.get(anime.id) } : anime));
 }
 
 /** The member's Besto Profile (overall, anime, manga and traits), or null when their list cannot be read. */
@@ -103,7 +113,7 @@ export function loadBestoProfile(userId: string, options: { force?: boolean; own
         ?? await loadQuickLogLibrary(userId, { persist: options.own === true });
       if (session !== sessionGeneration) return null;
       const effectiveLibrary = getCachedQuickLogLibrary(userId) ?? library;
-      const profile = await profileFromLibrary(effectiveLibrary);
+      const profile = await profileFromLibrary(effectiveLibrary, options.own === true);
       if (session !== sessionGeneration) return null;
       if ((revisions.get(userId) ?? 0) === startRevision) {
         staleUsers.delete(userId);

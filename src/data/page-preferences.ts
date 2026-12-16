@@ -17,6 +17,8 @@ export const PAGE_PREFERENCES = {
   profileLibraryFilter: ["all", "watching", "completed", "planned", "on_hold", "dropped", "unassigned", "liked"],
   profileLibrarySort: ["Recently updated", "Title", "Rating"],
   librarySort: ["Recent", "Rating", "Title"],
+  /** Library: each series as one poster with its overall rating, its seasons ranked inside. */
+  librarySeries: [false, true],
   libraryKind: ["anime", "manga"],
   showPosterScores: [true, false],
   showPosterStatuses: [true, false],

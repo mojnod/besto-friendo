@@ -19,10 +19,12 @@ import { loadAnimeDetail } from "../data/title-page-cache";
 import { NOTE_MAX_LENGTH } from "../data/reviews";
 import { Icon, Poster, useUI } from "../design/ui";
 import { Reveal, ProgressBar, useReducedMotion } from "../design/motion";
-import { RatingScale } from "../components/rating-scale";
+import { RatingScale, useRatingLabel } from "../components/rating-scale";
+import { displayScore } from "../data/score-format";
 import { LoadingSpinner } from "../components/loading-spinner";
 import { showDialog } from "../design/dialog";
 import { episodeNotOut, loadAiredInfo, type AiredInfo } from "../data/aired-episodes";
+import { useHoldRepeat } from "../components/hold-repeat";
 import { airingCountdown } from "../data/home-feed";
 import { sheetEnter, sheetExit, useSheetMotion } from "../design/sheet-motion";
 import Reanimated from "react-native-reanimated";
@@ -48,8 +50,9 @@ function previewEntry(anime: Anime): QuickLogEntry {
 }
 function ScoreSlider({ value, onChange }: { value: number | null; onChange: (score: number) => void }) {
   const { c } = useUI();
+  const label = useRatingLabel();
   return <View style={{ gap: 1 }}>
-    <View style={{ minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}><Icon name="star" color={c.accent} size={19} /><Text accessibilityLiveRegion="polite" style={{ color: c.accent, fontSize: 21, fontWeight: "800" }}>{value?.toFixed(2) ?? "—"}</Text></View>
+    <View style={{ minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}><Icon name="star" color={c.accent} size={19} /><Text accessibilityLiveRegion="polite" style={{ color: c.accent, fontSize: 21, fontWeight: "800" }}>{value == null ? "—" : label(value)}</Text></View>
     <RatingScale value={value} onChange={onChange} />
   </View>;
 }
@@ -331,6 +334,13 @@ export default function QuickLog() {
     setDraft({ ...draft, episodes, status });
     setEpisodeInput(String(episodes));
   }
+  // Holding + or − keeps stepping, faster the longer it is held, so logging a run of episodes is one press.
+  const holdLess = useHoldRepeat(() => { if (draft.episodes <= 0) return false; changeEpisode(draft.episodes - 1); return true; });
+  const holdMore = useHoldRepeat(() => {
+    if (selected?.episodes && draft.episodes >= selected.episodes) return false;
+    changeEpisode(draft.episodes + 1);
+    return true;
+  });
   function changeWatchDate(field: "startDate" | "endDate", value: string) {
     if (selectedPastWatch) {
       setPastDateDrafts((current) => ({ ...current, [selectedPastWatch.id]: { ...(current[selectedPastWatch.id] ?? { startDate: selectedPastWatch.startDate, endDate: selectedPastWatch.endDate }), [field]: value } }));
@@ -503,9 +513,9 @@ export default function QuickLog() {
             <View style={styles.episodeRow}>
               <Text style={[s.meta, { width: 55 }]}>{manga ? "CHAPTER" : "EPISODE"}</Text>
               <View style={[styles.episodeCard, { flex: 1, backgroundColor: c.surface, overflow: "hidden" }]}>
-                <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Decrease chapters read" : "Decrease episodes watched"} disabled={draft.episodes === 0} onPress={() => changeEpisode(draft.episodes - 1)} style={styles.stepper}><Icon name="remove" color={draft.episodes ? c.text : c.muted} size={19} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Decrease chapters read" : "Decrease episodes watched"} accessibilityHint="Hold to keep counting down" disabled={draft.episodes === 0} onPress={() => changeEpisode(draft.episodes - 1)} {...holdLess} style={styles.stepper}><Icon name="remove" color={draft.episodes ? c.text : c.muted} size={19} /></Pressable>
                 <View style={styles.episodeValues}><TextInput accessibilityLabel={manga ? "Chapters read" : "Episodes watched"} keyboardType="number-pad" selectTextOnFocus value={episodeInput} onChangeText={(value) => { const clean = value.replace(/\D/g, "").slice(0, 6); const episodes = Math.min(Number(clean || 0), selected.episodes || 100000); const status = selected.episodes && episodes >= selected.episodes ? "completed" : draft.status === "completed" && episodes < draft.episodes ? "watching" : episodes > 0 && (draft.status === null || draft.status === "plan") ? "watching" : draft.status; setEpisodeInput(String(episodes)); setDraft({ ...draft, episodes, status }); }} style={[styles.episodeInput, { color: c.text }]} />{selected.episodes ? <><Text style={[styles.episodeSeparator, { color: c.muted }]}>/</Text><Text style={[styles.episodeTotal, { color: c.muted }]}>{selected.episodes}</Text></> : <Text style={[s.small, { fontSize: 12, marginLeft: 6 }]}>{manga ? "read" : "watched"}</Text>}</View>
-                <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Increase chapters read" : "Increase episodes watched"} disabled={Boolean(selected.episodes && draft.episodes >= selected.episodes)} onPress={() => changeEpisode(draft.episodes + 1)} style={styles.stepper}><Icon name="add" size={19} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={manga ? "Increase chapters read" : "Increase episodes watched"} accessibilityHint="Hold to keep counting up" disabled={Boolean(selected.episodes && draft.episodes >= selected.episodes)} onPress={() => changeEpisode(draft.episodes + 1)} {...holdMore} style={styles.stepper}><Icon name="add" size={19} /></Pressable>
                 {selected.episodes > 0 && <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}><ProgressBar value={draft.episodes / selected.episodes} height={2} color={c.accent} track="transparent" /></View>}
               </View>
             </View>
@@ -575,10 +585,10 @@ export default function QuickLog() {
       </View> : <View style={styles.searchContent}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><View style={[styles.search, { flex: 1, backgroundColor: c.surface, borderColor: c.border }]}><Icon name="search-outline" color={c.muted} size={19} /><TextInput ref={searchInput} accessibilityLabel={pickerMode ? "Find an anime to rate" : "Find an anime to log"} value={query} onChangeText={setQuery} placeholder={pickerMode ? "Search your shows" : "Search anime to update…"} placeholderTextColor={c.muted} hitSlop={{ top: 3, bottom: 3 }} style={[styles.input, { color: c.text }]} />{!!query && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={6} onPress={() => setQuery("")} style={styles.clear}><Icon name="close-circle" size={19} color={c.muted} /></Pressable>}</View><Pressable accessibilityRole="button" accessibilityLabel="Close quick log" hitSlop={4} onPress={requestClose} style={[styles.roundAction, styles.pickerClose, { backgroundColor: c.surface, borderColor: c.border }]}><Icon name="close" size={22} /></Pressable></View>
         <ScrollView showsHorizontalScrollIndicator={false} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", alignContent: "flex-start", gap: 8, paddingBottom: 12 }}>
-          {items.map((anime) => <Pressable key={anime.id} accessibilityRole="button" accessibilityLabel={pickerMode ? `${anime.title}${anime.score == null ? ", unrated" : `, rated ${anime.score.toFixed(1)}`}` : `Update ${anime.title}`} onPress={() => selectAnime(anime)} style={({ pressed }) => [styles.posterTile, { width: Math.floor((Math.min(windowWidth, 620) - 56) / 3), opacity: pressed ? 0.72 : 1 }]}>
+          {items.map((anime) => <Pressable key={anime.id} accessibilityRole="button" accessibilityLabel={pickerMode ? `${anime.title}${anime.score == null ? ", unrated" : `, rated ${displayScore(anime.score)}`}` : `Update ${anime.title}`} onPress={() => selectAnime(anime)} style={({ pressed }) => [styles.posterTile, { width: Math.floor((Math.min(windowWidth, 620) - 56) / 3), opacity: pressed ? 0.72 : 1 }]}>
             {/* The tile is the card colour while the poster loads, and the poster fades in. The title's own
                 colour is a light beige for every title, which flashed white on a dark page. */}
-            <View style={[styles.pickerPoster, { aspectRatio: 0.70, backgroundColor: c.surface }]}>{anime.cover ? <CoverImage uri={anime.cover} width={110} transition={reducedMotion ? 0 : 180} style={StyleSheet.absoluteFill} /> : <Text style={[styles.posterMotif, { color: c.text }]}>{anime.motif}</Text>}{anime.score != null && <View style={styles.scoreBadge}><Text style={{ color: c.accent, fontSize: 12, fontWeight: "800" }}>{anime.score.toFixed(1)}</Text></View>}</View>
+            <View style={[styles.pickerPoster, { aspectRatio: 0.70, backgroundColor: c.surface }]}>{anime.cover ? <CoverImage uri={anime.cover} width={110} transition={reducedMotion ? 0 : 180} style={StyleSheet.absoluteFill} /> : <Text style={[styles.posterMotif, { color: c.text }]}>{anime.motif}</Text>}{anime.score != null && <View style={styles.scoreBadge}><Text style={{ color: c.accent, fontSize: 12, fontWeight: "800" }}>{displayScore(anime.score)}</Text></View>}</View>
             <Text numberOfLines={2} style={[s.small, { color: c.text, fontSize: 11, lineHeight: 14 }]}>{anime.title}</Text>
           </Pressable>)}
           {!items.length && userId === undefined && <View style={{ width: "100%" }}><LoadingSpinner label="Loading your library" minHeight={120} /></View>}

@@ -10,7 +10,7 @@ import { Icon, useUI } from "../design/ui";
 import { withAlpha } from "../data/chart-colors";
 import type { Season } from "../data/taste-insights";
 import { WEEKDAYS, type RecapMoment } from "../data/recap-extras";
-import { formatScore } from "../data/rating-buckets";
+import { displayScore } from "../data/score-format";
 import { FadeImage } from "./fade-image";
 
 const SEASONS: Season[] = ["winter", "spring", "summer", "fall"];
@@ -156,7 +156,7 @@ export function MomentRow({ items }: { items: { label: string; moment: RecapMome
       <Text style={[s.small, { fontWeight: "800", color: c.accent }]}>{label}</Text>
       <FadeImage source={moment.cover ? { uri: moment.cover } : undefined} contentFit="cover" style={{ width: "100%", aspectRatio: 0.7, borderRadius: 10, backgroundColor: c.surface }} />
       <Text numberOfLines={2} style={[s.small, { color: c.text, fontWeight: "700" }]}>{moment.title}</Text>
-      <Text style={s.small}>{moment.score != null ? `Rated ${formatScore(moment.score)}` : new Date(moment.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</Text>
+      <Text style={s.small}>{moment.score != null ? `Rated ${displayScore(moment.score)}` : new Date(moment.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</Text>
     </Pressable>)}
   </RecapSectionCard>;
 }

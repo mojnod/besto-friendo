@@ -6,7 +6,7 @@ import { Button, Icon, useUI } from "../design/ui";
 import { useNoticeActions } from "../data/app-data";
 import { loadQuickLogEntry, quickLogSession, saveQuickLogEntry } from "../data/quick-log";
 import { fetchQuickRateCandidates, QUICK_RATE_REASON_LABEL, suppressQuickRate, type QuickRateCandidate, type QuickRateSkip } from "../data/quick-rate";
-import { RatingScale } from "../components/rating-scale";
+import { RatingScale, useRatingLabel } from "../components/rating-scale";
 import { LoadingSpinner } from "../components/loading-spinner";
 import { StepTransition } from "../design/motion";
 import { FadeImage } from "../components/fade-image";
@@ -24,6 +24,7 @@ export default function QuickRate() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [queue, setQueue] = useState<QuickRateCandidate[]>([]);
   const [score, setScore] = useState<number | null>(null);
+  const ratingLabel = useRatingLabel();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [rated, setRated] = useState(0);
@@ -121,7 +122,7 @@ export default function QuickRate() {
           </View>
         </View>
         <View style={{ gap: 8 }}>
-          <Text style={s.cardTitle}>{score == null ? "Your rating" : `Your rating · ${Number.isInteger(score) ? score.toFixed(1) : String(score)}`}</Text>
+          <Text style={s.cardTitle}>{score == null ? "Your rating" : `Your rating · ${ratingLabel(score)}`}</Text>
           <RatingScale value={score} onChange={setScore} />
         </View>
         <Button title={busy ? "Saving…" : "Save Rating"} icon="checkmark" compact disabled={score == null || busy} onPress={() => void saveRating()} />

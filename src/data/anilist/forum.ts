@@ -201,3 +201,49 @@ export async function fetchThread(id: string, signal?: AbortSignal): Promise<Thr
 
 /** The fields the forum view needs, from a thread in the feed. */
 export const threadOf = (post: ThreadPost): EpisodeThread => ({ id: post.id, title: post.title, body: post.text, user: post.user, replyCount: post.replyCount, createdAt: post.startedAt, siteUrl: post.siteUrl });
+
+/** A member you follow who has this title on their list, as AniList's title page lists them. */
+export type FollowingEntry = {
+  user: FeedUser;
+  status: "CURRENT" | "PLANNING" | "COMPLETED" | "DROPPED" | "PAUSED" | "REPEATING";
+  progress: number;
+  /** On the app's 1-10 scale; null when they have not rated it. */
+  score: number | null;
+};
+export type TitleCommunity = { following: FollowingEntry[]; threads: ThreadPost[]; moreThreads: boolean };
+
+type FollowingRow = { status?: FollowingEntry["status"] | null; progress?: number | null; score?: number | null; user?: Parameters<typeof mapUser>[0] } | null;
+const TITLE_THREADS = 3;
+const TITLE_FOLLOWING = 25;
+/** A title page's community lists are reused for five minutes: reopening a title asks AniList nothing new. */
+const TITLE_COMMUNITY_CACHE_MS = 5 * 60_000;
+
+export function mapFollowingEntries(rows: readonly FollowingRow[]): FollowingEntry[] {
+  return rows.flatMap((row) => row?.user?.id && row.status ? [{
+    user: mapUser(row.user), status: row.status, progress: row.progress ?? 0,
+    score: row.score ? Math.round(row.score) / 10 : null,
+  }] : []);
+}
+
+/**
+ * A title page's Threads (its forum threads, pinned first, then by latest reply) and, signed in, Following (the
+ * people you follow who have it on their list, most recently updated first): one request for both.
+ */
+export async function fetchTitleCommunity(mediaId: number, signedIn: boolean, options: { signal?: AbortSignal; force?: boolean } = {}): Promise<TitleCommunity> {
+  const following = signedIn
+    ? `following: Page(perPage: ${TITLE_FOLLOWING}) { mediaList(mediaId: $id, isFollowing: true, sort: [UPDATED_TIME_DESC]) { status progress score(format: POINT_100) user { ${USER} } } }`
+    : "";
+  const data = await gql<{ threads: { pageInfo: { hasNextPage: boolean }; threads: FeedThreadRow[] }; following?: { mediaList: FollowingRow[] } }>(
+    `query ($id: Int) {
+      threads: Page(perPage: ${TITLE_THREADS}) { pageInfo { hasNextPage } threads(mediaCategoryId: $id, sort: [IS_STICKY, REPLIED_AT_DESC]) { ${FEED_THREAD} } }
+      ${following}
+    }`,
+    { id: mediaId },
+    { signal: options.signal, auth: signedIn ? true : false, cacheMs: options.force ? 0 : TITLE_COMMUNITY_CACHE_MS, cacheTags: ["activity"] },
+  );
+  return {
+    threads: data.threads.threads.flatMap((row) => row?.id ? [mapThreadPost(row)] : []),
+    moreThreads: data.threads.pageInfo.hasNextPage,
+    following: mapFollowingEntries(data.following?.mediaList ?? []),
+  };
+}

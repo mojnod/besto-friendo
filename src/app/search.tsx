@@ -13,7 +13,7 @@ import { useCatalogData } from "../data/app-data";
 import { fetchPublicAnimeCatalog, type HomeRecommendation } from "../data/home-feed";
 import { SEARCH_RECOMMENDATION_TARGET, useRecommendationQueue, useRecommendationTopUp } from "../data/use-recommendation-queue";
 import { useSimilarPeople } from "../data/use-similar-people";
-import { searchPeople, searchStudios, searchTitles, type SearchPerson, type StudioSearchItem } from "../data/search";
+import { searchPeople, searchStudios, type SearchPerson, type StudioSearchItem } from "../data/search";
 import { FilterMenu, IconButton, usePosterGrid } from "../components/app-ui";
 import { DirectoryRowsSkeleton, PeopleSkeleton, PosterGridSkeleton } from "../components/home-skeletons";
 import { SwipeTabs } from "../components/swipe-tabs";
@@ -24,6 +24,8 @@ import { CHROME_HEADER_HEIGHT, CHROME_STACK_HEIGHT, ChromeFrame, ChromePageViewp
 import { MemberRow } from "../components/member-row";
 import { fetchChartAnime } from "../data/explore-boards";
 import { dragLockHandlers } from "../design/drag-lock";
+import { ANIME_FORMATS, ANY, BROWSE_SORTS, COUNTRIES, MANGA_FORMATS, SEASONS, SOURCES, STATUSES, activeFilterCount, browseTitles, browseYears, defaultBrowseFilters, loadBrowseVocabulary, type BrowseFilters, type BrowseSort } from "../data/browse";
+import { messageOf } from "../data/error-message";
 import { clearRecentSearches, defaultSearchPreferences, forgetSearch, loadRecentSearches, loadSearchPreferences, rememberSearch } from "../data/search-preferences";
 
 import { catalogFailureMessage, indexSearchCatalog, matchesCatalogTerm, shufflePopularTitles } from "../data/catalog-search";
@@ -32,15 +34,18 @@ const SEARCH_TABS = ["Anime", "Manga", "Users", "Studios"] as const;
 type SearchTab = typeof SEARCH_TABS[number];
 type SearchRow = { key: string; render: () => ReactNode; gap: number };
 
-const SEARCH_FORMATS = ["Shows", "Movies", "Specials", "All"];
+/** The Studios tab's own format filter, over the catalog on the phone. Anime and Manga use AniList's filters (browse.ts). */
+const SEARCH_FORMATS = ["All", "Shows", "Movies", "Specials"];
 const SEARCH_LABELS: Record<SearchTab, string> = {
   Anime: "Search anime",
   Manga: "Search manga",
   Users: "Search AniList users",
   Studios: "Search studios",
 };
-/** Tabs whose results come from AniList as you type, rather than from the catalog on the phone. */
-const remoteTab = (tab: SearchTab) => tab === "Anime" || tab === "Manga" || tab === "Users" || tab === "Studios";
+/** Tabs whose typed search goes to AniList's user or studio search. Anime and Manga search through AniList's media filters. */
+const remoteTab = (tab: SearchTab) => tab === "Users" || tab === "Studios";
+type BrowseKind = "anime" | "manga";
+type BrowseResults = { key: string; items: Anime[]; hasMore: boolean; page: number };
 
 export default function Search() {
   const t = useStrings();
@@ -49,7 +54,7 @@ export default function Search() {
   const insets = useSafeAreaInsets();
   const behindStatusBar = useChromeTopInset();
   const { columns, width: posterWidth } = usePosterGrid(4);
-  const params = useLocalSearchParams<{ q?: string; focus?: string; mode?: string }>();
+  const params = useLocalSearchParams<{ q?: string; focus?: string; mode?: string; kind?: string; genre?: string; tag?: string }>();
   const libraryMode = params.mode === "library";
   const input = useRef<TextInput>(null);
   const autoFocused = useRef(false);
@@ -61,7 +66,22 @@ export default function Search() {
     input.current.focus();
   }, [focusRequested]));
   const [query, setQuery] = useState(params.q ?? "");
-  const [scope, setScope] = useState<SearchTab>("Anime");
+  const [scope, setScope] = useState<SearchTab>(params.kind === "manga" && params.mode !== "library" ? "Manga" : "Anime");
+  // AniList's filters for each tab, kept apart so switching tabs keeps each one's choices. A genre or tag link opens with it set.
+  const [browse, setBrowse] = useState<Record<BrowseKind, BrowseFilters>>(() => {
+    const linked = params.kind === "manga" && params.mode !== "library" ? "manga" : "anime";
+    const filters = { anime: defaultBrowseFilters("anime"), manga: defaultBrowseFilters("manga") };
+    filters[linked] = { ...filters[linked], genre: params.genre || ANY, tag: params.tag || ANY };
+    return filters;
+  });
+  const [vocab, setVocab] = useState<{ genres: string[]; tags: string[] } | null>(null);
+  const [browseResults, setBrowseResults] = useState<BrowseResults | null>(null);
+  const [browseError, setBrowseError] = useState<{ key: string; message: string } | null>(null);
+  const [browsePageError, setBrowsePageError] = useState<{ key: string; message: string } | null>(null);
+  const [browseLoadingMore, setBrowseLoadingMore] = useState(false);
+  const browseFetched = useRef<string | null>(null);
+  const browseLoadingFor = useRef<string | null>(null);
+  const browseForce = useRef(-1);
   // Its own scroll position for the pull to refresh: Search is a screen outside the tabs.
   const pullOffset = useSharedValue(0);
   const headerHeight = libraryMode ? CHROME_HEADER_HEIGHT : CHROME_STACK_HEIGHT;
@@ -74,18 +94,17 @@ export default function Search() {
   };
   useRegisterScrollToTop(() => searchScrollRefs[scope].current?.scrollToOffset({ offset: 0, animated: true }));
   const [genre, setGenre] = useState("");
-  const [format, setFormat] = useState("Shows");
+  const [format, setFormat] = useState("All");
   const [selectedStudio, setSelectedStudio] = useState("");
   const focused = useIsFocused();
   const similar = useSimilarPeople(focused && scope === "Users" && !query.trim());
-  const { items: recommendations, loading: recommendationsLoading, error: recommendationsError, refresh: refreshRecommendations, resolve: resolveRecommendation, commit: commitRecommendation, restore: restoreRecommendation, pendingCount } = useRecommendationQueue({ format, genre });
+  const { items: recommendations, loading: recommendationsLoading, error: recommendationsError, refresh: refreshRecommendations, resolve: resolveRecommendation, commit: commitRecommendation, restore: restoreRecommendation, pendingCount } = useRecommendationQueue({ format: "All", genre: "" });
   // A For You poster opens its recommendation card, with the same actions as on Home.
   const [openPick, setOpenPick] = useState<HomeRecommendation | null>(null);
   const openRecommendation = useCallback((anime: Anime) => setOpenPick(recommendations.find((item) => item.anime.id === anime.id) ?? null), [recommendations]);
   const [refreshedCatalog, setRefreshedCatalog] = useState<Anime[] | null>(null);
   const [refreshCatalogError, setRefreshCatalogError] = useState(false);
   const [people, setPeople] = useState<SearchPerson[]>([]);
-  const [remoteTitles, setRemoteTitles] = useState<Anime[]>([]);
   const [remoteStudios, setRemoteStudios] = useState<StudioSearchItem[]>([]);
   const [socialKey, setSocialKey] = useState("");
   const [socialLoading, setSocialLoading] = useState(false);
@@ -124,7 +143,6 @@ export default function Search() {
   const titleTerm = useDeferredValue(term);
   const activeSocialKey = `${scope}:${refreshKey}:${term}`;
   const visiblePeople = socialKey === activeSocialKey ? people : [];
-  const visibleRemoteTitles = useMemo(() => socialKey === activeSocialKey ? remoteTitles : [], [socialKey, activeSocialKey, remoteTitles]);
   const visibleRemoteStudios = useMemo(() => socialKey === activeSocialKey ? remoteStudios : [], [socialKey, activeSocialKey, remoteStudios]);
   const visibleSocialError = socialKey === activeSocialKey ? socialError : "";
   const visibleSocialPageError = socialKey === activeSocialKey ? socialPageError : "";
@@ -140,29 +158,35 @@ export default function Search() {
   const genres = useMemo(() => [...new Set(fullCatalog.flatMap((anime) => anime.genres))].sort(), [fullCatalog]);
   const formatFiltered = useMemo(() => titleScope ? fullCatalog.filter((anime) => matchesAnimeFormat(anime.type, format)) : [], [fullCatalog, format, titleScope]);
   const genreFiltered = useMemo(() => genre ? formatFiltered.filter((anime) => anime.genres.includes(genre)) : formatFiltered, [formatFiltered, genre]);
-  const localTitleResults = useMemo(() => scope === "Anime" && titleTerm ? genreFiltered.filter((anime) => matchesCatalogTerm(catalogIndex, anime, titleTerm)) : [], [genreFiltered, catalogIndex, titleTerm, scope]);
-  const remoteFiltered = useMemo(() => scope === "Manga" ? visibleRemoteTitles
-    : visibleRemoteTitles.filter((anime) => matchesAnimeFormat(anime.type, format) && (!genre || anime.genres.includes(genre))), [visibleRemoteTitles, format, genre, scope]);
-  // AniList's answer once it is in; until then (or offline) the matches from the catalog on the phone.
-  const titleResults = scope === "Manga" || (socialKey === activeSocialKey && !socialLoading && !socialError) ? remoteFiltered : localTitleResults;
+  // Anime and Manga: with words typed or any filter set, AniList's media search with every filter (the same query
+  // anilist.co/search makes); with neither, For You and the popular titles.
+  const titleTab = scope === "Anime" || scope === "Manga";
+  const browseKind: BrowseKind = scope === "Manga" ? "manga" : "anime";
+  const browseFilters = browse[browseKind];
+  const filtersSet = activeFilterCount(browseFilters);
+  const browsing = titleTab && (Boolean(term) || filtersSet > 0);
+  const browseQuery = useMemo(() => ({ ...browseFilters, search: term }), [browseFilters, term]);
+  const browseKey = `${refreshKey}:${JSON.stringify(browseQuery)}`;
+  const browseCurrent = browsing && browseResults?.key === browseKey ? browseResults : null;
+  const browseFailure = browsing && !browseCurrent && browseError?.key === browseKey ? browseError.message : "";
+  const browseMoreFailure = browseCurrent && browsePageError?.key === browseKey ? browsePageError.message : "";
+  // While AniList answers a plain typed search, the matches from the catalog on the phone.
+  const localTitleResults = useMemo(() => scope === "Anime" && titleTerm ? fullCatalog.filter((anime) => matchesCatalogTerm(catalogIndex, anime, titleTerm)) : [], [fullCatalog, catalogIndex, titleTerm, scope]);
   const recommendationPool = useMemo(() => {
     if (scope !== "Anime" && scope !== "Manga") return [];
     // The Manga tab shows the manga picks and has no format or genre filter; the Anime tab shows the rest.
-    const picks = recommendations.map((item) => item.anime).filter((anime) => scope === "Manga" ? anime.kind === "manga"
-      : anime.kind !== "manga" && matchesAnimeFormat(anime.type, format) && (!genre || anime.genres.includes(genre)));
-    return titleTerm ? picks.filter((anime) => `${anime.title} ${anime.subtitle} ${anime.genres.join(" ")}`.toLowerCase().includes(titleTerm)) : picks;
-  }, [format, genre, recommendations, titleTerm, scope]);
+    // For You shows before any search or filter, so it holds every format.
+    return recommendations.map((item) => item.anime).filter((anime) => scope === "Manga" ? anime.kind === "manga" : anime.kind !== "manga");
+  }, [recommendations, scope]);
   const recommendationsForView = useMemo(() => recommendationPool.slice(0, SEARCH_RECOMMENDATION_TARGET), [recommendationPool]);
   useRecommendationTopUp({ enabled: focused && (scope === "Anime" || scope === "Manga") && !term && pendingCount === 0,
     count: recommendationsForView.length, loading: recommendationsLoading, error: recommendationsError,
-    filterKey: JSON.stringify(scope === "Manga" ? ["Manga"] : [format, genre]), refresh: refreshRecommendations });
+    filterKey: scope === "Manga" ? "Manga" : "Anime", refresh: refreshRecommendations });
   const popularTitles = useMemo(() => {
-    if (scope !== "Anime" || titleTerm) return [];
-    const allowedIds = new Set(genreFiltered.map((anime) => anime.id));
+    if (scope !== "Anime" || browsing) return [];
     const recommendationIds = new Set(recommendationsForView.map((anime) => anime.id));
-    return popularMix.filter((anime) => allowedIds.has(anime.id) && !recommendationIds.has(anime.id));
-  }, [genreFiltered, recommendationsForView, popularMix, titleTerm, scope]);
-  const visibleTitleResults = titleResults;
+    return popularMix.filter((anime) => !recommendationIds.has(anime.id));
+  }, [recommendationsForView, popularMix, browsing, scope]);
   const visiblePopularTitles = popularTitles.slice(0, visibleCount);
   const studios = useMemo(() => {
     if (scope !== "Studios") return [];
@@ -184,6 +208,51 @@ export default function Search() {
   const visibleStudioTitles = studioTitles.slice(0, visibleCount);
 
   useEffect(() => () => { catalogRequest.current?.abort(); }, []);
+
+  // AniList's genres and tags for the Genre and Tag filters, kept on the phone for two weeks.
+  useEffect(() => {
+    if (!titleTab || vocab) return;
+    let active = true;
+    void loadBrowseVocabulary().then((value) => { if (active) setVocab(value); }, () => undefined);
+    return () => { active = false; };
+  }, [titleTab, vocab]);
+
+  // The first page of AniList's results, after a pause in typing: its limit is 30 requests a minute.
+  useEffect(() => {
+    if (!browsing || !focused || browseFetched.current === browseKey) return;
+    const controller = new AbortController();
+    const key = browseKey;
+    const force = browseForce.current === refreshKey;
+    const timer = setTimeout(() => {
+      browseTitles(browseQuery, 1, controller.signal, force).then((page) => {
+        if (controller.signal.aborted) return;
+        browseFetched.current = key;
+        setBrowseResults({ key, items: page.items, hasMore: page.hasMore, page: 1 });
+        setBrowseError(null);
+      }, (cause) => {
+        if (!controller.signal.aborted) setBrowseError({ key, message: messageOf(cause, "AniList search is unavailable right now.") });
+      });
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [browsing, focused, browseKey, browseQuery, refreshKey]);
+
+  async function loadMoreBrowse(retry: boolean) {
+    const current = browseCurrent;
+    const key = browseKey;
+    if (!current?.hasMore || browseLoadingFor.current === key || (browseMoreFailure && !retry)) return;
+    browseLoadingFor.current = key;
+    setBrowseLoadingMore(true);
+    setBrowsePageError(null);
+    try {
+      const next = await browseTitles(browseQuery, current.page + 1);
+      setBrowseResults((value) => value && value.key === key ? { key, items: [...value.items, ...next.items.filter((item) => !value.items.some((old) => old.id === item.id))], hasMore: next.hasMore, page: value.page + 1 } : value);
+    } catch (cause) {
+      setBrowsePageError({ key, message: messageOf(cause, "More results could not be loaded.") });
+    } finally {
+      if (browseLoadingFor.current === key) browseLoadingFor.current = null;
+      setBrowseLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     searchGeneration.current += 1;
@@ -207,24 +276,18 @@ export default function Search() {
     const timer = setTimeout(() => {
       lastFetchedSearch.current = null;
       setSocialKey(activeSocialKey);
-      setPeople([]); setRemoteTitles([]); setRemoteStudios([]); setSocialError(""); setSocialPageError("");
+      setPeople([]); setRemoteStudios([]); setSocialError(""); setSocialPageError("");
       socialPage.current = 1;
       setSocialLoading(true); setSocialHasMore(false);
       const refresh = requestedTitleRefresh.current;
       const forceTitleSearch = Boolean(refresh && refresh.scope === scope && refresh.term === term && refresh.key === refreshKey);
       const request = scope === "Users"
         ? searchPeople(term, 1, controller.signal).then((result) => { if (active) setPeople(result.items); return result.hasMore; })
-        : scope === "Studios"
-          ? searchStudios(term, 1, controller.signal, forceTitleSearch).then((result) => {
-            if (active) setRemoteStudios(result.items);
-            if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
-            return result.hasMore;
-          })
-          : searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", 1, controller.signal, forceTitleSearch).then((result) => {
-            if (active) setRemoteTitles(result.items);
-            if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
-            return result.hasMore;
-          });
+        : searchStudios(term, 1, controller.signal, forceTitleSearch).then((result) => {
+          if (active) setRemoteStudios(result.items);
+          if (forceTitleSearch && requestedTitleRefresh.current === refresh) requestedTitleRefresh.current = null;
+          return result.hasMore;
+        });
       void request.then((hasMore) => {
         if (active) {
           lastFetchedSearch.current = searchCacheKey;
@@ -244,17 +307,22 @@ export default function Search() {
   }, [activeSocialKey, focused, scope, term, refreshKey]);
 
   useEffect(() => {
-    if (scope !== "Manga" || term || popularManga) return;
+    if (scope !== "Manga" || browsing || popularManga) return;
     let active = true;
     void fetchChartAnime({ kind: "manga", sort: "Popular" }).then((items) => { if (active) setPopularManga(items); }, () => { if (active) setPopularManga([]); });
     return () => { active = false; };
-  }, [scope, term, popularManga]);
+  }, [scope, browsing, popularManga]);
 
   /** Pull to refresh: the catalog, the member's picks, and whatever this tab shows before or after a search. */
   async function refreshSearch() {
     if (refreshing) return;
+    if (browsing) {
+      browseForce.current = refreshKey + 1;
+      setRefreshKey((value) => value + 1);
+      return;
+    }
     if (term && remoteTab(scope)) {
-      if (scope === "Anime" || scope === "Manga" || scope === "Studios") requestedTitleRefresh.current = { scope, term, key: refreshKey + 1 };
+      if (scope === "Studios") requestedTitleRefresh.current = { scope, term, key: refreshKey + 1 };
       setRefreshKey((value) => value + 1);
       return;
     }
@@ -267,7 +335,7 @@ export default function Search() {
     await Promise.allSettled([
       fetchPublicAnimeCatalog(true, controller.signal).then((items) => { setRefreshedCatalog(items.filter((anime) => !anime.unreleased && anime.cover)); setRefreshCatalogError(false); }).catch(() => { if (!controller.signal.aborted) setRefreshCatalogError(true); }),
       refreshRecommendations({ force: true, reconcile: true }),
-      scope === "Manga" && !term ? fetchChartAnime({ kind: "manga", sort: "Popular" }, true).then(setPopularManga) : undefined,
+      scope === "Manga" ? fetchChartAnime({ kind: "manga", sort: "Popular" }, true).then(setPopularManga) : undefined,
     ]);
     // A scan takes a minute or two, so it runs on after the pull indicator lets go, its rows arriving as they are found.
     if (scope === "Users" && !term) void similar.refresh();
@@ -289,6 +357,7 @@ export default function Search() {
   </View>;
 
   async function loadMoreAtBottom(retry = false) {
+    if (browsing) { await loadMoreBrowse(retry); return; }
     if (!remoteTab(scope) || !term) {
       const hasMore = scope === "Anime" ? popularTitles.length > visibleCount
         : scope === "Manga" ? false
@@ -309,15 +378,10 @@ export default function Search() {
         if (generation !== searchGeneration.current) return;
         setPeople((current) => [...new Map([...current, ...result.items].map((person) => [person.userId, person])).values()]);
         hasMore = result.hasMore;
-      } else if (scope === "Studios") {
+      } else {
         const result = await searchStudios(term, next);
         if (generation !== searchGeneration.current) return;
         setRemoteStudios((current) => [...new Map([...current, ...result.items].map((studio) => [studio.id, studio])).values()]);
-        hasMore = result.hasMore;
-      } else {
-        const result = await searchTitles(term, scope === "Manga" ? "MANGA" : "ANIME", next);
-        if (generation !== searchGeneration.current) return;
-        setRemoteTitles((current) => [...new Map([...current, ...result.items].map((anime) => [anime.id, anime])).values()]);
         hasMore = result.hasMore;
       }
       socialPage.current = next;
@@ -330,16 +394,40 @@ export default function Search() {
     }
   }
 
-  const filterControl = (currentScope: SearchTab) => <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-    {currentScope !== "Studios" && <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${currentScope === "Manga" ? "manga" : "anime"} with all filters`}
-      onPress={() => router.push({ pathname: "/browse" as never, params: { kind: currentScope === "Manga" ? "manga" : "anime", ...(currentScope !== "Manga" && genre ? { genre } : {}) } } as never)}
-      style={({ pressed }) => ({ minHeight: 36, borderRadius: 18, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
-      <Icon name="options-outline" size={15} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{t("All filters")}</Text>
-    </Pressable>}
-    {currentScope !== "Manga" && <FilterMenu label={t("Format")} values={SEARCH_FORMATS} value={format} onChange={setFormat} />}
-    {currentScope !== "Manga" && <FilterMenu label={t("Genre")} values={["All genres", ...genres]} value={genre || "All genres"} onChange={(value) => setGenre(value === "All genres" ? "" : value)} />}
-    {currentScope !== "Manga" && <Text numberOfLines={1} style={[s.small, { marginLeft: 2 }]}>{currentScope === "Studios" && selectedStudio ? `${studioTitles.length} titles` : `${currentScope === "Studios" ? studios.length : titleResults.length} ${currentScope === "Studios" && !selectedStudio ? "studios" : "titles"}`}</Text>}
-  </ScrollView>;
+  const years = useMemo(() => browseYears(), []);
+  const filterControl = (currentScope: SearchTab) => {
+    if (currentScope === "Anime" || currentScope === "Manga") {
+      const kind: BrowseKind = currentScope === "Manga" ? "manga" : "anime";
+      const filters = browse[kind];
+      const manga = kind === "manga";
+      const set = <K extends keyof BrowseFilters>(field: K, value: BrowseFilters[K]) => setBrowse((current) => ({ ...current, [kind]: { ...current[kind], [field]: value } }));
+      const any = (values: string[]) => [ANY, ...values];
+      const label = (name: string) => (value: string) => value === ANY ? t(name) : value;
+      const count = activeFilterCount(filters);
+      // The scroll view itself is the row (no wrapper): the swipe-tabs guard in renderSearchPage must sit directly on
+      // it, or the tab pager takes sideways drags. It runs to the screen's edges so the last chips can scroll in.
+      return <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -20 }} contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20 }}>
+          {count > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Reset ${count} ${count === 1 ? "filter" : "filters"}`} onPress={() => setBrowse((current) => ({ ...current, [kind]: defaultBrowseFilters(kind) }))}
+            style={({ pressed }) => ({ minHeight: 36, borderRadius: 18, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
+            <Icon name="close" size={14} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{`${t("Reset")} (${count})`}</Text>
+          </Pressable>}
+          <FilterMenu label={t("Sort")} icon="swap-vertical-outline" values={[...BROWSE_SORTS]} value={filters.sort} onChange={(value) => set("sort", value as BrowseSort)} />
+          <FilterMenu label={t("Format")} values={any(Object.keys(manga ? MANGA_FORMATS : ANIME_FORMATS))} value={filters.format} display={label("Format")} onChange={(value) => set("format", value)} />
+          <FilterMenu label={t("Genre")} values={any(vocab?.genres ?? [])} value={filters.genre} display={label("Genre")} onChange={(value) => set("genre", value)} />
+          <FilterMenu label={t("Tag")} values={any(vocab?.tags ?? [])} value={filters.tag} display={label("Tag")} onChange={(value) => set("tag", value)} />
+          <FilterMenu label={t("Year")} values={any(years)} value={filters.year} display={label("Year")} onChange={(value) => set("year", value)} />
+          {!manga && <FilterMenu label={t("Season")} values={any(Object.keys(SEASONS))} value={filters.season} display={label("Season")} onChange={(value) => set("season", value)} />}
+          <FilterMenu label={t("Status")} values={any(Object.keys(STATUSES[kind]))} value={filters.status} display={label("Status")} onChange={(value) => set("status", value)} />
+          <FilterMenu label={t("Country")} values={any(Object.keys(COUNTRIES))} value={filters.country} display={label("Country")} onChange={(value) => set("country", value)} />
+          <FilterMenu label={t("Source")} values={any(Object.keys(SOURCES))} value={filters.source} display={label("Source")} onChange={(value) => set("source", value)} />
+      </ScrollView>;
+    }
+    return <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <FilterMenu label={t("Format")} values={SEARCH_FORMATS} value={format} onChange={setFormat} />
+      <FilterMenu label={t("Genre")} values={["All genres", ...genres]} value={genre || "All genres"} onChange={(value) => setGenre(value === "All genres" ? "" : value)} />
+      <Text numberOfLines={1} style={[s.small, { marginLeft: 2 }]}>{selectedStudio ? `${studioTitles.length} titles` : `${studios.length} studios`}</Text>
+    </ScrollView>;
+  };
 
   const searchLabel = t(libraryMode ? "Search shows" : SEARCH_LABELS[scope]);
   const renderSearchPage = (page: SearchTab, swipe: GestureType | undefined, active: boolean) => {
@@ -363,29 +451,28 @@ export default function Search() {
     };
     if (!active) return <RetainedSearchPage active={false} />;
     if (recentSearches) add("recent", () => recentSearches);
-    if (page === "Anime" || (page === "Studios" && !term) || (page === "Manga" && !term)) add("filters", () => swipe ? <GestureDetector gesture={Gesture.Native().blocksExternalGesture(swipe)}>{filterControl(page)}</GestureDetector> : filterControl(page));
-    if ((page === "Anime" || (page === "Studios" && !term)) && catalogFailure) add("catalog:error", () => <SearchRetry message={catalogFailure} label="Retry loading the full catalog" retrying={refreshing} onPress={() => void refreshSearch()} />);
-    if (page === "Manga") {
-      if (term) {
-        if (visibleSocialLoading && !visibleTitleResults.length) loadingPosters("manga:loading", "Searching AniList");
-        else if (!visibleSocialError) posters("manga", visibleTitleResults, "No manga match your search.", remember);
-      } else {
-        forYou("Finding manga you may like");
-        add("manga:popular:title", () => <Text accessibilityRole="header" style={s.sectionTitle}>{t("Popular Manga")}</Text>);
-        if (!popularManga) loadingPosters("manga:popular:loading", "Loading popular manga");
-        else posters("manga:popular", popularManga.filter((manga) => !recommendationsForView.some((pick) => pick.id === manga.id)), "Popular manga could not be loaded. Pull to refresh.");
-      }
+    if (page === "Anime" || page === "Manga" || (page === "Studios" && !term)) add("filters", () => swipe ? <GestureDetector gesture={Gesture.Native().blocksExternalGesture(swipe)}>{filterControl(page)}</GestureDetector> : filterControl(page));
+    if (page === "Anime" && browseFilters.season !== ANY && browseFilters.year === ANY) add("filters:season-hint", () => <Text style={s.small}>{t("Pick a year too: AniList filters seasons within a year.")}</Text>, 12);
+    if (((page === "Anime" && !browsing) || (page === "Studios" && !term)) && catalogFailure) add("catalog:error", () => <SearchRetry message={catalogFailure} label="Retry loading the full catalog" retrying={refreshing} onPress={() => void refreshSearch()} />);
+    if ((page === "Anime" || page === "Manga") && browsing) {
+      const noun = page === "Manga" ? "manga" : "titles";
+      if (browseCurrent) posters(`browse:${page}`, browseCurrent.items, term ? `No ${noun} match your search${filtersSet ? " and filters" : ""}.` : `No ${noun} match these filters.`, remember);
+      else if (browseFailure) add("browse:error", () => <SearchRetry message={browseFailure} label="Retry search" onPress={() => { browseFetched.current = null; setRefreshKey((value) => value + 1); }} />);
+      else if (page === "Anime" && !filtersSet && localTitleResults.length) posters("titles:local", localTitleResults, "", remember);
+      else loadingPosters("browse:loading", "Searching AniList");
+      if (browseMoreFailure) add("browse:page-error", () => <SearchRetry message={browseMoreFailure} label="Retry loading more results" onPress={() => void loadMoreBrowse(true)} />);
     }
-    if (page === "Anime") {
-      if (term) {
-        if (visibleSocialLoading && !visibleTitleResults.length) loadingPosters("titles:loading", "Searching AniList");
-        else posters("titles", visibleTitleResults, visibleSocialLoading ? "Searching AniList…" : "No titles match your search.", remember);
-      } else {
-        forYou("Finding shows you may like");
-        add("popular:title", () => <Text style={s.sectionTitle}>{t("Popular Shows")}</Text>);
-        if (searchCatalogLoading && !visiblePopularTitles.length) loadingPosters("popular:loading", "Loading popular shows");
-        else posters("popular", visiblePopularTitles, "No popular shows match this genre.");
-      }
+    if (page === "Manga" && !browsing) {
+      forYou("Finding manga you may like");
+      add("manga:popular:title", () => <Text accessibilityRole="header" style={s.sectionTitle}>{t("Popular Manga")}</Text>);
+      if (!popularManga) loadingPosters("manga:popular:loading", "Loading popular manga");
+      else posters("manga:popular", popularManga.filter((manga) => !recommendationsForView.some((pick) => pick.id === manga.id)), "Popular manga could not be loaded. Pull to refresh.");
+    }
+    if (page === "Anime" && !browsing) {
+      forYou("Finding anime you may like");
+      add("popular:title", () => <Text style={s.sectionTitle}>{t("Popular Anime")}</Text>);
+      if (searchCatalogLoading && !visiblePopularTitles.length) loadingPosters("popular:loading", "Loading popular anime");
+      else posters("popular", visiblePopularTitles, catalogFailure ? "" : "Popular anime could not be loaded. Pull to refresh.");
     }
     if (remoteTab(page) && visibleSocialError) add("social:error", () => <SearchRetry message={visibleSocialError} label="Retry search" onPress={() => setRefreshKey((value) => value + 1)} />);
     if (page === "Users") {
@@ -456,12 +543,12 @@ export default function Search() {
       data={rows} keyExtractor={(row) => row.key} renderItem={({ item }) => <View style={{ marginBottom: item.gap }}>{item.render()}</View>}
       ref={searchScrollRefs[page]}
       style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-      initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5}
+      initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5} removeClippedSubviews={false}
       onScroll={active ? onScroll : undefined} scrollEventThrottle={16}
       onEndReached={active ? () => void loadMoreAtBottom() : undefined} onEndReachedThreshold={0.8}
       overScrollMode="never"
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: headerHeight + behindStatusBar + 10, paddingBottom: 124 + insets.bottom, maxWidth: page === "Users" || (page === "Studios" && !selectedStudio) ? 620 : undefined, width: "100%", alignSelf: "center" }}
-      ListFooterComponent={active && socialKey === activeSocialKey && socialLoadingMore ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : page === "Studios" ? <DirectoryRowsSkeleton label="Loading more studios" kind="studio" rows={2} /> : <PosterGridSkeleton columns={columns} label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
+      ListFooterComponent={active && ((browsing && browseLoadingMore) || (!browsing && socialKey === activeSocialKey && socialLoadingMore)) ? (page === "Users" ? <PeopleSkeleton label="Loading more users" rows={1} /> : page === "Studios" ? <DirectoryRowsSkeleton label="Loading more studios" kind="studio" rows={2} /> : <PosterGridSkeleton columns={columns} label="Loading more titles" posterWidth={posterWidth} showTitles={showTitles} />) : null}
     /></PullToRefresh></RetainedSearchPage>;
   };
 

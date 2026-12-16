@@ -7,7 +7,8 @@
  *   - shares one request between identical reads that are in flight together,
  *   - keeps reads for 30 seconds by default and invalidates affected reads after a write,
  *   - reserves allowance at dispatch, prioritizes foreground work and leaves room for taps,
- *   - waits out a 429 (Retry-After) and tries that request once more, instead of failing the screen.
+ *   - waits out a 429 (Retry-After) and tries that request once more, instead of failing the screen,
+ *   - sends a read once more, after a short pause, when AniList answers with a transient 5xx.
  * Screens should still ask for everything they need in one query (GraphQL aliases or id_in batches, as
  * ./media-cache.ts does for titles).
  */
@@ -17,6 +18,8 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 export class AniListError extends Error {
   readonly status: number;
   readonly retryAfterSeconds: number | null;
+  /** What AniList did answer alongside the error: in a batched write, the aliases that went through. */
+  partialData: Record<string, unknown> | null = null;
   constructor(message: string, status: number, retryAfterSeconds: number | null = null) {
     super(message);
     this.name = "AniListError";
@@ -84,7 +87,10 @@ function dispatch() {
   const reserve = lane === "background" ? Math.min(BACKGROUND_RESERVE, Math.max(0, limit - 1)) : 0;
   const oldest = starts[starts.length - (limit - reserve)];
   const effectiveRemaining = serverRemaining - active;
-  const readyAt = Math.max(blockedUntil, lastStart + START_GAP_MS, oldest === undefined ? 0 : oldest + MINUTE_MS,
+  // With under half the minute's budget left, background reads spread out evenly instead of going in one burst; taps
+  // and writes keep the short gap so the app still answers at once.
+  const gap = lane === "background" && serverRemaining < limit / 2 ? Math.max(START_GAP_MS, MINUTE_MS / limit) : START_GAP_MS;
+  const readyAt = Math.max(blockedUntil, lastStart + gap, oldest === undefined ? 0 : oldest + MINUTE_MS,
     effectiveRemaining <= reserve ? serverResetAt : 0);
   if (readyAt > now) { wake = setTimeout(dispatch, readyAt - now); return; }
   const item = queue[lane].shift()!;
@@ -254,12 +260,35 @@ function withSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pr
   });
 }
 
+/** How long a read waits before its one retry after AniList answers 500/502/503/504. */
+export const SERVER_ERROR_RETRY_MS = 1_500;
+
+/**
+ * AniList's heavier reads (the Following feed above all) sometimes answer "Internal Server Error" while its own cache
+ * is cold and then succeed a moment later. A read is safe to send again, so it gets one paced retry; a write never
+ * does, since the first one may have landed.
+ */
+export const isTransientServerError = (cause: unknown) => cause instanceof AniListError && cause.status >= 500 && cause.status <= 504;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); reject(abortError()); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); resolve(); }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
 async function send<T>(query: string, variables: Record<string, unknown>, token: string | null, slot: RequestSlot, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   try {
     return await schedule(slot, () => post<T>(query, variables, token, slot, timeoutMs));
   } catch (cause) {
-    if (!(cause instanceof AniListError) || cause.status !== 429) throw cause;
-    return schedule(slot, () => post<T>(query, variables, token, slot, timeoutMs));
+    if (cause instanceof AniListError && cause.status === 429) return schedule(slot, () => post<T>(query, variables, token, slot, timeoutMs));
+    if (slot.priority !== "write" && isTransientServerError(cause)) {
+      await pause(SERVER_ERROR_RETRY_MS, slot.signal);
+      return schedule(slot, () => post<T>(query, variables, token, slot, timeoutMs));
+    }
+    throw cause;
   }
 }
 
@@ -304,6 +333,7 @@ async function post<T>(query: string, variables: Record<string, unknown>, token:
       if (token && token === readToken() && isUnauthorized(error)) onUnauthorized?.();
       // A read can show successful aliases when another alias failed, as long as at least one root field resolved.
       if (body.data && status !== 401 && slot.priority !== "write" && Object.values(body.data as Record<string, unknown>).some((value) => value != null)) return body.data;
+      if (body.data && typeof body.data === "object") error.partialData = body.data as Record<string, unknown>;
       throw error;
     }
     if (!response.ok || body.data == null) throw new AniListError(`AniList request failed (HTTP ${response.status}).`, response.ok ? 502 : response.status);

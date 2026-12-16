@@ -3,7 +3,8 @@ import { Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLibraryData } from "../data/app-data";
 import { useUI } from "../design/ui";
-import { formatMyScore, myTitles, statusTag, statusTagColor, type MyTitle } from "../data/my-title";
+import { displayScore } from "../data/score-format";
+import { myTitles, statusTag, statusTagColor, type MyTitle } from "../data/my-title";
 import { usePagePreference } from "../data/use-page-preference";
 
 function usePosterTitle(mine: MyTitle | undefined): MyTitle | undefined {
@@ -32,9 +33,9 @@ export function MyTitleColumn({ mine, scoreSize = 19 }: { mine: MyTitle | undefi
 function PosterTitleColumn({ mine, scoreSize = 19 }: { mine: MyTitle | undefined; scoreSize?: number }) {
   const status = statusTag(mine?.status ?? null, mine?.kind);
   if (!mine || (mine.score == null && !status)) return null;
-  const label = [status, mine.score != null ? `you rated ${formatMyScore(mine.score)}` : null].filter(Boolean).join(", ");
+  const label = [status, mine.score != null ? `you rated ${displayScore(mine.score)}` : null].filter(Boolean).join(", ");
   return <View accessible accessibilityLabel={label.charAt(0).toUpperCase() + label.slice(1)} style={{ alignItems: "flex-end" }}>
-    {mine.score != null && <Text style={{ color: "#FFFFFF", fontSize: scoreSize, lineHeight: scoreSize + 3, fontWeight: "900", fontVariant: ["tabular-nums"], ...shadow }}>{formatMyScore(mine.score)}</Text>}
+    {mine.score != null && <Text style={{ color: "#FFFFFF", fontSize: scoreSize, lineHeight: scoreSize + 3, fontWeight: "900", fontVariant: ["tabular-nums"], ...shadow }}>{displayScore(mine.score)}</Text>}
     {!!status && <Text numberOfLines={1} style={{ color: statusTagColor(mine.status) ?? "#FFFFFF", fontSize: 11, fontWeight: "800", ...shadow }}>{status}</Text>}
   </View>;
 }
@@ -45,7 +46,7 @@ export function MyTitleLine({ mine }: { mine: MyTitle | undefined }) {
   const status = statusTag(mine?.status ?? null, mine?.kind);
   if (!mine || (mine.score == null && !status)) return null;
   return <Text numberOfLines={1} style={[s.small, { fontSize: 11, color: c.text, fontWeight: "700" }]}>
-    {[status, mine.score != null ? `You rated ${formatMyScore(mine.score)}` : null].filter(Boolean).join(" · ")}
+    {[status, mine.score != null ? `You rated ${displayScore(mine.score)}` : null].filter(Boolean).join(" · ")}
   </Text>;
 }
 

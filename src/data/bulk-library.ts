@@ -7,12 +7,14 @@ import { UNRELEASED_MESSAGE } from "./release";
  * library (clearing everything deletes the row, as the rate sheet's Remove does).
  * Each title saves through the same guarded save_quick_log call the rate/log menu uses, from that title's own
  * current entry, so a title already in that state is skipped and the server's conflict check still applies.
+ * Saves running side by side reach AniList together as one batched mutation (anilist/library.ts saveEntry), so
+ * enough of them run at once to fill a batch.
  */
 export type BulkChange = { kind: "watched" } | { kind: "like" } | { kind: "rate"; score: number } | { kind: "remove" };
 export type BulkResult = { saved: number; skipped: number; failed: { anime: Anime; message: string }[] };
 
-/** How many titles save at once: quick for a few dozen, gentle on the server for hundreds. */
-export const BULK_CONCURRENCY = 3;
+/** How many titles save at once: one batched AniList write (anilist/library.ts WRITE_BATCH) per round. */
+export const BULK_CONCURRENCY = 10;
 
 /** The entry after the change, or null when the title already has it. */
 export function bulkNext(entry: QuickLogEntry, change: BulkChange): QuickLogEntry | null {

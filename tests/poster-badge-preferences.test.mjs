@@ -10,7 +10,8 @@ function setup() {
     "expo-linear-gradient": { LinearGradient: "Gradient" },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) },
     "../data/my-title": myTitle,
-    "../data/app-data": { useLibraryData: () => ({ library: [{ id: 1, status: "watching", score: 8.75 }] }) },
+    "../data/score-format": loadModule("src/data/score-format.ts"),
+    "../data/app-data": { useLibraryData: () => ({ library: [{ id: 1, status: "watching", score: 8.7 }] }) },
     "../data/use-page-preference": { usePagePreference: key => [choices[key], () => {}] },
   });
   const render = node => {
@@ -24,8 +25,8 @@ function setup() {
 
 test("personal poster score and status badges can be hidden independently in both grid variants", () => {
   const s = setup();
-  for (const component of [() => s.components.MyTitleColumn({ mine: { score: 8.75, status: "watching" } }), () => s.components.MyTitleOverlay({ animeId: 1 })]) {
-    for (const [score, status, expected] of [[true, true, ["8.75", "Watching"]], [false, true, ["Watching"]], [true, false, ["8.75"]], [false, false, []]]) {
+  for (const component of [() => s.components.MyTitleColumn({ mine: { score: 8.7, status: "watching" } }), () => s.components.MyTitleOverlay({ animeId: 1 })]) {
+    for (const [score, status, expected] of [[true, true, ["8.7", "Watching"]], [false, true, ["Watching"]], [true, false, ["8.7"]], [false, false, []]]) {
       s.choices.showPosterScores = score; s.choices.showPosterStatuses = status;
       const tree = s.render(component());
       assert.deepEqual(textsOf(tree), expected);
@@ -36,6 +37,6 @@ test("personal poster score and status badges can be hidden independently in bot
 
 test("poster settings leave a normal list row's personal status and score intact", () => {
   const s = setup(); s.choices.showPosterScores = false; s.choices.showPosterStatuses = false;
-  const tree = s.render(s.components.MyTitleLine({ mine: { score: 8.75, status: "watching" } }));
-  assert.deepEqual(textsOf(tree), ["Watching · You rated 8.75"]);
+  const tree = s.render(s.components.MyTitleLine({ mine: { score: 8.7, status: "watching" } }));
+  assert.deepEqual(textsOf(tree), ["Watching · You rated 8.7"]);
 });

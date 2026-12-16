@@ -1,4 +1,5 @@
 import { useStrings } from "../../data/languages";
+import { displayScore } from "../../data/score-format";
 import { Translatable } from "../../components/translation";
 import { discussionRoute, discussionStart } from "../../data/discussion";
 import { wordsFor } from "../../data/media-words";
@@ -33,6 +34,8 @@ import {
 } from "../../components/anime-detail-skeleton";
 import { rememberReviewPreview } from "../../data/feed-preview";
 import { anilistUrl } from "../../data/anilist/media";
+import { fetchTitleCommunity, type TitleCommunity } from "../../data/anilist/forum";
+import { TitleFollowing, TitleThreads } from "../../components/title-community";
 
 function Fact({ label, value }: { label: string; value: string }) {
   const { c, s } = useUI();
@@ -94,12 +97,13 @@ export default function AnimeDetail() {
   const [error, setError] = useState<string | null>(null);
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [communityResult, setCommunityResult] = useState<{ key: string; value: TitleCommunity | null; error: boolean } | null>(null);
   const [reviewsResult, setReviewsResult] = useState<{ id: number; filter: AnimeReviewFilter; reviews: AnimeReview[]; error: boolean } | null>(null);
   const detail = detailResult?.id === animeId ? detailResult.value : null;
   const detailError = detailResult?.id === animeId ? detailResult.error : null;
   const loading = Number.isInteger(animeId) && animeId > 0 && detailResult?.id !== animeId;
   const item = detail?.anime ?? preview;
-  const myLog = entryLoading ? null : myLogSummary(entry, item?.episodes ?? 0, item?.kind ?? "anime", t);
+  const myLog = entryLoading ? null : myLogSummary(entry, item?.episodes ?? 0, item?.kind ?? "anime", t, displayScore);
   const related = detail?.recommendations.filter((anime) => anime.cover).slice(0, 12) ?? [];
 
   useFocusEffect(useCallback(() => {
@@ -159,6 +163,20 @@ export default function AnimeDetail() {
     })();
     return () => controller.abort();
   }, [animeId]));
+
+  // Following (signed in) and Threads: one request, reused for five minutes, made once the page is in view.
+  const communityKey = `${animeId}:${userId ?? ""}`;
+  const community = communityResult?.key === communityKey ? communityResult.value : null;
+  const communityLoading = communityResult?.key !== communityKey;
+  const communityError = communityResult?.key === communityKey && communityResult.error;
+  useEffect(() => {
+    if (!focused || !Number.isInteger(animeId) || animeId <= 0) return;
+    const controller = new AbortController();
+    void fetchTitleCommunity(animeId, Boolean(userId), { signal: controller.signal })
+      .then((value) => { if (!controller.signal.aborted) setCommunityResult({ key: communityKey, value, error: false }); })
+      .catch(() => { if (!controller.signal.aborted) setCommunityResult((current) => current?.key === communityKey && current.value ? current : { key: communityKey, value: null, error: true }); });
+    return () => controller.abort();
+  }, [animeId, communityKey, focused, userId]);
 
   async function saveRating(override?: { score: number; ratingSource?: "predicted" }) {
     if (!item || entryLoading) return;
@@ -240,7 +258,7 @@ export default function AnimeDetail() {
             <Text accessibilityRole="header" style={[s.title, { fontSize: 29, lineHeight: 35 }]}>{item.title}</Text>
             <Text style={[s.small, { fontSize: 14, lineHeight: 21 }]}>{[item.year, detail?.studio].filter(Boolean).join(" · ") || item.subtitle}</Text>
             <Text style={[s.small, { color: c.text }]}>{item.episodes ? t("{n} " + unit).replace("{n}", String(item.episodes)) : t(words.Units + " TBA")}{duration ? " · " + duration : ""}</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{item.genres.slice(0, 3).map((genre) => <Pressable key={genre} accessibilityRole="link" accessibilityLabel={`Browse ${genre} ${item.kind === "manga" ? "manga" : "anime"}`} onPress={() => router.push({ pathname: "/browse" as never, params: { kind: item.kind ?? "anime", genre } } as never)} hitSlop={4} style={({ pressed }) => ({ paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: c.secondarySurface, opacity: pressed ? 0.7 : 1 })}><Text style={[s.small, { color: c.text, fontSize: 12, lineHeight: 17 }]}>{t(genre)}</Text></Pressable>)}</View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{item.genres.slice(0, 3).map((genre) => <Pressable key={genre} accessibilityRole="link" accessibilityLabel={`Browse ${genre} ${item.kind === "manga" ? "manga" : "anime"}`} onPress={() => router.push({ pathname: "/search", params: { kind: item.kind ?? "anime", genre } })} hitSlop={4} style={({ pressed }) => ({ paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: c.secondarySurface, opacity: pressed ? 0.7 : 1 })}><Text style={[s.small, { color: c.text, fontSize: 12, lineHeight: 17 }]}>{t(genre)}</Text></Pressable>)}</View>
           </View>
           <Poster anime={item} large />
         </View>
@@ -267,10 +285,12 @@ export default function AnimeDetail() {
           <Icon name="chatbubble-outline" color={c.muted} /><Text numberOfLines={1} style={[s.small, { flex: 1, color: c.text, fontSize: 14 }]}>{t("Discussion")} · {t(words.Unit + " {n}").replace("{n}", String(chatEpisode))}</Text><Icon name="chevron-forward" color={c.muted} />
         </Pressable>}
         {item.kind !== "manga" && <WhereToWatch providers={providers} loading={streamingLoading} error={streamingError} active={focused} />}
+        {community && <TitleFollowing entries={community.following} kind={item.kind ?? "anime"} />}
           <View style={animeDetailLayout.section}>
             <View style={animeDetailLayout.sectionHeading}><Text style={s.sectionTitle}>{t("Popular Reviews")}</Text><Pressable accessibilityRole="link" accessibilityLabel={`More reviews for ${item.title}`} onPress={() => router.push({ pathname: "/anime/[id]/reviews" as never, params: { id: String(animeId) } })} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}><Text style={s.link}>{t("More")}</Text><Icon name="chevron-forward" size={16} color={c.link ?? c.accent} /></Pressable></View>
             {reviewsLoading ? <AnimeReviewsSkeleton active={focused} /> : reviewsError ? <Text style={s.small}>{t("Reviews are unavailable right now.")}</Text> : currentReviews.length ? currentReviews.slice(0, 3).map((review) => <ReviewCard key={review.id} review={review} compact onOpen={() => openReview(review)} />) : <Text style={s.small}>{t("No reviews on AniList yet.")}</Text>}
           </View>
+          <TitleThreads community={community} loading={communityLoading} error={communityError} mediaId={animeId} title={item.title} active={focused} />
           {detail?.credits && <PeopleRail title={t("Characters")} people={detail.credits.cast.map((member) => ({ key: `c${member.character.id}`, person: member.character, role: member.role, onPress: () => openCharacter(member.character.id),
             second: member.voiceActor ? { person: member.voiceActor, onPress: () => openStaff(member.voiceActor!.id) } : undefined }))} />}
           {detail?.credits && <PeopleRail title={t("Staff")} people={detail.credits.crew.map((member, index) => ({ key: `s${member.staff.id}:${index}`, person: member.staff, role: member.role, onPress: () => openStaff(member.staff.id) }))} />}

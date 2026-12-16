@@ -325,10 +325,14 @@ export async function importZenbuEntries({
           toFavourite.push({ mediaId: item.mediaId, mediaType: item.entry.mediaType });
         }
       }
-    } catch {
+    } catch (cause) {
       if (signal?.aborted) break;
-      // Fall back to single writes so one rejected title does not fail the rest of the batch.
-      for (const item of batch) {
+      // Offline or still rate-limited after the client's retry: eight single writes would only make it worse.
+      const status = (cause as { status?: unknown } | null)?.status;
+      const rateLimited = status === 0 || status === 429;
+      if (rateLimited) failed.push(...batch.map((item) => item.entry));
+      // Otherwise fall back to single writes so one rejected title does not fail the rest of the batch.
+      for (const item of rateLimited ? [] : batch) {
         if (signal?.aborted) break;
         try {
           await deps.saveBatch([item], signal);

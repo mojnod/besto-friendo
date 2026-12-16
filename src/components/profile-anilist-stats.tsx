@@ -8,10 +8,10 @@ import { dragLockHandlers, sidewaysScrollerGesture } from "../design/drag-lock";
 import { type PersonStat, type StatRow, type UserMediaStats } from "../data/anilist/user-stats";
 import { paintProfileStats, peekProfileStats, takeProfileRefresh } from "../data/profile-cache";
 import { SERIES_COLORS, withAlpha } from "../data/chart-colors";
-import { heatReadout } from "../data/heat-grid";
+import { ACTIVITY_WEEKS, HEAT_LEVEL_ALPHA, heatLevel, heatReadout } from "../data/heat-grid";
 import { kindOf, wordsFor } from "../data/media-words";
-import { calendarWeeks, dayKey, ratingBands, statuses as STATUS_COLORS } from "../data/profile-stats";
-import { formatBucketScore } from "../data/rating-buckets";
+import { activityStreaks, calendarWeeks, ratingBands, statuses as STATUS_COLORS } from "../data/profile-stats";
+import { displayScore, snapScore, useScoreFormat } from "../data/score-format";
 import { messageOf } from "../data/error-message";
 import { useTheme } from "../design/theme";
 import { Icon, Section, useUI } from "../design/ui";
@@ -24,11 +24,7 @@ import { ProfilePosterRow, type ProfilePoster } from "./profile-poster-row";
 import { ProfileRatingDistribution } from "./profile-stats";
 import { ShowMore, SplitBar, StatGrid, StatsChapter } from "./recap-sections";
 
-/** AniList keeps about six months of daily activity, so the grid covers that and no more: older days are unknown, not empty. */
-const ACTIVITY_WEEKS = 26;
 const MAX_RATING_POSTERS = 40;
-const LEVEL_ALPHA = [0, 0.4, 0.67, 1] as const;
-const activityLevel = (amount: number): 0 | 1 | 2 | 3 => amount <= 0 ? 0 : amount < 3 ? 1 : amount < 8 ? 2 : 3;
 
 /** AniList's list statuses, in the colours the rest of the app gives them. */
 const STATUS_KEYS: Record<string, typeof STATUS_COLORS[number]["key"]> = { CURRENT: "watching", REPEATING: "watching", COMPLETED: "completed", PAUSED: "on_hold", DROPPED: "dropped", PLANNING: "planned" };
@@ -111,6 +107,7 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
   const [more, setMore] = useState<Record<"rate" | "taste" | "watch", boolean>>({ rate: false, taste: false, watch: false });
   const toggleMore = (chapter: "rate" | "taste" | "watch") => setMore((open) => ({ ...open, [chapter]: !open[chapter] }));
   const [rating, setRating] = useState<number | null>(null);
+  const format = useScoreFormat();
   const [gridWidth, setGridWidth] = useState(0);
   const [dayReadout, setDayReadout] = useState<string | null>(null);
 
@@ -139,7 +136,8 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
   const topRated = [...rated].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const lowRated = [...rated].sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
   const posterItems = (items: Anime[]): ProfilePoster[] => items.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover, score: anime.score }));
-  const selectedTitles = rating == null ? [] : rated.filter((anime) => anime.score === rating);
+  // A bar holds every rating that snaps to it in the member's rating system (8.75 sits in 8.8 on 10 Point Decimal).
+  const selectedTitles = rating == null ? [] : rated.filter((anime) => Math.round((snapScore(anime.score, format) ?? -1) * 100) === Math.round(rating * 100));
 
   // --- What You Watch: AniList's genre, tag, studio and staff breakdowns.
   const maxGenre = Math.max(1, ...stats.genres.map((genre) => genre.count));
@@ -152,17 +150,10 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
   // --- How You Watch: AniList's daily activity, and progress from the list.
   const weeks = useMemo(() => calendarWeeks(stats.activity.map((day) => ({ key: day.key, points: day.points })), new Date(), ACTIVITY_WEEKS), [stats.activity]);
   const days = weeks.flat().filter((day) => !day.future);
-  const activeDays = days.filter((day) => day.count > 0);
-  let bestStreak = 0;
-  let run = 0;
-  for (const day of days) { run = day.count ? run + 1 : 0; bestStreak = Math.max(bestStreak, run); }
-  let currentStreak = 0;
-  let index = days.length - 1;
-  if (index >= 0 && days[index].key === dayKey(new Date()) && !days[index].count) index -= 1;
-  for (; index >= 0 && days[index].count > 0; index -= 1) currentStreak += 1;
+  const { active: activeDayCount, current: currentStreak, best: bestStreak } = activityStreaks(days);
   const heatColumns = useMemo<HeatCell[][]>(() => weeks.map((week) => week.map((day) => ({
     key: day.key, amount: day.count, title: day.label, off: day.future,
-    color: day.count ? withAlpha(c.accent, LEVEL_ALPHA[activityLevel(day.count)]) : withAlpha(c.border, 0.3),
+    color: day.count ? withAlpha(c.accent, HEAT_LEVEL_ALPHA[heatLevel(day.count)]) : withAlpha(c.border, 0.3),
   }))), [weeks, c.accent, c.border]);
   const known = titles.reduce((total, anime) => total + Math.max(0, anime.episodes), 0);
   const tracked = titles.reduce((total, anime) => total + (anime.episodes > 0 ? Math.min(anime.episodes, anime.watched) : 0), 0);
@@ -195,7 +186,7 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
         : <>
           <ProfileRatingDistribution library={titles} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
           {rating != null && <View style={{ gap: 8 }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={t("Rated {n}").replace("{n}", formatBucketScore(rating))} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>{t("Clear")}</Text></Pressable></View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={t("Rated {n}").replace("{n}", displayScore(rating, format))} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>{t("Clear")}</Text></Pressable></View>
             <ProfilePosterRow key={rating} items={posterItems(selectedTitles.slice(0, MAX_RATING_POSTERS))} showScore pageSwipeGesture={pageSwipeGesture} />
             {selectedTitles.length > MAX_RATING_POSTERS && <Text style={s.small}>{t("+{n} more").replace("{n}", (selectedTitles.length - MAX_RATING_POSTERS).toLocaleString())}</Text>}
           </View>}
@@ -241,11 +232,11 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
     <View onLayout={(event) => setGridWidth(Math.floor(event.nativeEvent.layout.width))} style={{ minHeight: 46 }}>
       {gridWidth > 0 && <HeatGrid columns={heatColumns} width={gridWidth} gap={2} active={active} ringColor={c.text}
         describe={(cell) => heatReadout(cell.title ?? cell.key, cell.amount, "update")} onPick={setDayReadout}
-        accessibilityLabel={`${activeDays.length} active days in the last six months`} />}
+        accessibilityLabel={`${activeDayCount} active days in the last six months`} />}
     </View>
     {!!dayReadout && <Text accessibilityLiveRegion="polite" style={s.small}>{dayReadout}</Text>}
     <StatGrid items={[
-      { value: activeDays.length, label: t("Active days"), detail: t("Last six months") },
+      { value: activeDayCount, label: t("Active days"), detail: t("Last six months") },
       { value: t("{n} days").replace("{n}", String(currentStreak)), label: t("Current streak") },
       { value: t("{n} days").replace("{n}", String(bestStreak)), label: t("Best streak") },
       { value: libraryLoading ? "—" : known ? `${Math.round(tracked / known * 100)}%` : "—", label: t(`${words.Units} caught up`), detail: libraryLoading || !known ? undefined : `${tracked.toLocaleString()} / ${known.toLocaleString()}` },

@@ -6,7 +6,7 @@ import type { Anime, MediaKind } from "../data/anime";
 import { kindOf, wordsFor } from "../data/media-words";
 import { KindSwitch } from "./kind-switch";
 import { filterProfileLibrary, groupProfileLibrarySections, profileFilterLabel, profileLibraryCounts, profileLibraryProgress, profileLibraryStatus, PROFILE_LIBRARY_FILTERS, type ProfileLibrarySectionKey } from "../data/profile-library";
-import { formatBucketScore } from "../data/rating-buckets";
+import { displayScore } from "../data/score-format";
 import { loadRewatchingTitles } from "../data/library-rewatches";
 import { usePagePreference } from "../data/use-page-preference";
 import { ratingGridRange } from "../design/rating-grid-window";
@@ -29,7 +29,7 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
   library: Anime[]; loading?: boolean; ownProfile: boolean; signedIn: boolean; error: string; userId?: string | null; refreshKey?: number;
 }) {
   const t = useStrings();
-  const { s } = useUI();
+  const { c, s } = useUI();
   const [kind, setKind] = useState<MediaKind>("anime");
   const words = wordsFor(kind);
   const library = useMemo(() => everything.filter((anime) => kindOf(anime) === kind), [everything, kind]);
@@ -81,6 +81,10 @@ export function ProfileLibrary({ library: everything, loading = false, ownProfil
       }}
       sort={sort === "Recently updated" ? "Recent" : sort}
       onSort={(value) => setSort(value === "Recent" ? "Recently updated" : value)} />
+    {ownProfile && signedIn && library.some((anime) => anime.score != null) && <Pressable accessibilityRole="button" accessibilityHint="Shows your ratings in rows, to re-rate by dragging" onPress={() => router.push({ pathname: "/rating-board", params: { kind } } as never)} style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
+      <Icon name="tier-list" size={16} color={c.accent} />
+      <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{t("Rating Board")}</Text>
+    </Pressable>}
     {!!error && <Text accessibilityRole="alert" style={s.body}>{error}</Text>}
     {!loading && (!!query.trim() || filter !== "all") && <Text accessibilityLiveRegion="polite" style={s.small}>{t(items.length === 1 ? "{n} title" : "{n} titles").replace("{n}", items.length.toLocaleString())}</Text>}
     {!loading && !items.length && !(error && !library.length) && <Text style={s.body}>{t(!library.length ? ownProfile ? "Your library is empty. Add a title to start tracking." : `No ${words.noun} in this library yet.` : query.trim() ? "No titles match this search and status." : `No titles with this ${kind === "manga" ? "reading" : "watch"} status yet.`)}</Text>}
@@ -95,11 +99,11 @@ const LibraryPoster = memo(function LibraryPoster({ anime, width, rewatching }: 
   const { c, s } = useUI();
   const status = t(profileLibraryStatus(anime.status, kindOf(anime)));
   const progress = profileLibraryProgress(anime, t);
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${anime.title}, ${rewatching ? kindOf(anime) === "manga" ? "Rereading" : "Rewatching" : status}${progress ? `, ${progress}` : ""}${anime.score != null ? `, rated ${formatBucketScore(anime.score)}` : ""}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } })} style={({ pressed }) => ({ width, gap: 4, opacity: pressed ? 0.7 : 1 })}>
+  return <Pressable accessibilityRole="link" accessibilityLabel={`${anime.title}, ${rewatching ? kindOf(anime) === "manga" ? "Rereading" : "Rewatching" : status}${progress ? `, ${progress}` : ""}${anime.score != null ? `, rated ${displayScore(anime.score)}` : ""}`} onPress={() => router.push({ pathname: "/anime/[id]", params: { id: String(anime.id) } })} style={({ pressed }) => ({ width, gap: 4, opacity: pressed ? 0.7 : 1 })}>
     <View style={{ width, height: width / 0.7, borderRadius: 8, overflow: "hidden", backgroundColor: c.surface }}>
       {anime.cover ? <CoverImage uri={anime.cover} width={width} style={{ width: "100%", height: "100%" }} /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 5 }}><Text numberOfLines={4} style={[s.small, { textAlign: "center" }]}>{anime.title}</Text></View>}
       {rewatching && <View pointerEvents="none" style={{ position: "absolute", left: 4, top: 4, width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: "#090A0DE8" }}><Icon name="refresh-outline" size={14} color={c.artworkAccent ?? c.accent} /></View>}
-      {anime.score != null && <View style={{ position: "absolute", right: 4, top: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 6, backgroundColor: "#090A0DE8" }}><Text style={{ color: c.artworkAccent ?? c.accent, fontSize: 11, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{formatBucketScore(anime.score)}</Text></View>}
+      {anime.score != null && <View style={{ position: "absolute", right: 4, top: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 6, backgroundColor: "#090A0DE8" }}><Text style={{ color: c.artworkAccent ?? c.accent, fontSize: 11, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{displayScore(anime.score)}</Text></View>}
       {progress != null && <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingVertical: 4, backgroundColor: "#090A0DE8" }}><Text numberOfLines={1} style={{ textAlign: "center", color: "#FFFFFF", fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{progress}</Text></View>}
     </View>
     <Text numberOfLines={2} style={{ height: 28, lineHeight: 14, fontSize: 11, fontWeight: "700", color: c.text }}>{anime.title}</Text>

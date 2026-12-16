@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import type { RatingTake, Scorecard, FriendTaste, SharedFavorite } from "../data/recap-insights";
-import { formatScore } from "../data/rating-buckets";
+import { displayScore } from "../data/score-format";
 import { useUI } from "../design/ui";
 import { CoverImage } from "./cover-image";
 import { RecapSectionCard } from "./recap-sections";
@@ -24,12 +24,12 @@ function TakeList({ title, aside, rows }: { title: string; aside: string; rows: 
       <Text accessibilityRole="header" style={s.sectionTitle}>{title}</Text>
       <Text style={s.small}>{aside}</Text>
     </View>
-    {rows.map((row) => <Pressable key={row.mal_id} accessibilityRole="link" accessibilityLabel={`${row.title}: you rated it ${formatScore(row.score)}, AniList ${row.community.toFixed(1)}`}
+    {rows.map((row) => <Pressable key={row.mal_id} accessibilityRole="link" accessibilityLabel={`${row.title}: you rated it ${displayScore(row.score)}, AniList ${row.community.toFixed(1)}`}
       onPress={() => openTitle(row.mal_id)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.7 : 1 })}>
       <Poster uri={row.cover_image} width={40} />
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={2} style={[s.cardTitle, { fontSize: 14 }]}>{row.title}</Text>
-        <Text style={s.small}>You <Text style={{ color: c.accent, fontWeight: "800" }}>{formatScore(row.score)}</Text> · AniList {row.community.toFixed(1)}</Text>
+        <Text style={s.small}>You <Text style={{ color: c.accent, fontWeight: "800" }}>{displayScore(row.score)}</Text> · AniList {row.community.toFixed(1)}</Text>
       </View>
       <Text style={{ color: c.text, fontSize: 15, fontWeight: "900", fontVariant: ["tabular-nums"] }}>{row.difference > 0 ? "+" : "−"}{Math.abs(row.difference).toFixed(1)}</Text>
     </Pressable>)}
@@ -65,7 +65,7 @@ export function ScorecardCard({ scorecard, period }: { scorecard: Scorecard; per
         </View>
       </Pressable>)}
     </View>
-    {scorecard.favorite && <Text style={s.small}>Your favourite, <Text style={{ color: c.text, fontWeight: "800" }}>{scorecard.favorite.title}</Text> ({formatScore(scorecard.favorite.score)}), is #{scorecard.favorite.rank} on AniList.</Text>}
+    {scorecard.favorite && <Text style={s.small}>Your favourite, <Text style={{ color: c.text, fontWeight: "800" }}>{scorecard.favorite.title}</Text> ({displayScore(scorecard.favorite.score)}), is #{scorecard.favorite.rank} on AniList.</Text>}
   </RecapSectionCard>;
 }
 
@@ -91,7 +91,7 @@ export function FriendsCard({ closest, sharedFavorites }: { closest: FriendTaste
         <Poster uri={row.cover_image} width={36} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text numberOfLines={1} style={[s.cardTitle, { fontSize: 14 }]}>{row.title}</Text>
-          <Text numberOfLines={2} style={s.small}>You and {names(row.friends)} rated it {formatScore(8.5)} or higher</Text>
+          <Text numberOfLines={2} style={s.small}>You and {names(row.friends)} rated it {displayScore(8.5)} or higher</Text>
         </View>
         <View style={{ flexDirection: "row" }}>
           {row.friends.slice(0, 3).map((friend, index) => <View key={friend.userId} style={{ marginLeft: index ? -8 : 0 }}><UserAvatar url={friend.avatarUrl} userId={friend.userId} size={24} name={friend.username} /></View>)}

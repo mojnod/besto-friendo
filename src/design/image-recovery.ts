@@ -19,7 +19,15 @@ export const IMAGE_STEADY_RETRY_MS = 30_000;
 /** After this many failed tries a caller hears onError (to show its fallback); retries go on. */
 export const IMAGE_FAILURES_BEFORE_FALLBACK = 3;
 export const IMAGE_MAX_FAILURES = 8;
-export const IMAGE_PENDING_TIMEOUT_MS = 15_000;
+/**
+ * A download still running after this long is restarted. It is not counted as a failure: on a slow connection a long
+ * rail of posters queues behind the first few, and counting the wait as an error used to swap loaded-looking posters
+ * for the gray "cover unavailable" fallback. Each further stall of the same image waits twice as long (30 s, 1 min,
+ * 2 min, then every 4 min), so a slow download gets room to finish while a hung one is never left gray for good.
+ */
+export const IMAGE_PENDING_TIMEOUT_MS = 30_000;
+export const IMAGE_MAX_PENDING_TIMEOUT_MS = 4 * 60_000;
+export const imageStallTimeout = (stalls: number) => Math.min(IMAGE_MAX_PENDING_TIMEOUT_MS, IMAGE_PENDING_TIMEOUT_MS * 2 ** Math.max(0, stalls));
 /** A successful load wakes the failed images at most this often, so a busy feed cannot hammer a broken link. */
 export const IMAGE_WAKE_INTERVAL_MS = 3_000;
 
@@ -76,8 +84,8 @@ function schedulePendingTimeout() {
   }, Math.max(1, deadline - Date.now()));
 }
 
-function trackPending(retry: Retry, onTimeout: () => void) {
-  pending.set(retry, { deadline: Date.now() + IMAGE_PENDING_TIMEOUT_MS, onTimeout });
+function trackPending(retry: Retry, onTimeout: () => void, timeoutMs = IMAGE_PENDING_TIMEOUT_MS) {
+  pending.set(retry, { deadline: Date.now() + timeoutMs, onTimeout });
   schedulePendingTimeout();
 }
 
@@ -143,6 +151,8 @@ type ImageAttempt = { uri: string | null | undefined; attempt: number; state: "p
 export function useImageRecovery(uri: string | null | undefined, callbacks: { onLoad?: () => void; onError?: () => void } = {}) {
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
+  // Stall restarts for this URI; a fresh URI or an app resume starts the count again.
+  const stalls = useRef(0);
   const fallbackReported = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retry = useRef<Retry>(() => undefined);
@@ -154,6 +164,7 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
   useLayoutEffect(() => {
     listenForResume();
     failures.current = 0;
+    stalls.current = 0;
     fallbackReported.current = false;
     const retryNow: Retry = (resuming) => {
       const request = current.current;
@@ -161,7 +172,7 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
       if (!request || request.uri !== uri || request.state === "displayed" || request.loaded) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      if (resuming) failures.current = 0;
+      if (resuming) { failures.current = 0; stalls.current = 0; }
       request.state = "retrying";
       setAttempt((value) => value + 1);
     };
@@ -231,6 +242,18 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
     }, imageRetryDelay(failed - 1));
   }, [matchingAttempt, uri]);
 
+  // A stalled download: restart it, without counting it toward the fallback.
+  const onStall = useCallback(() => {
+    const request = matchingAttempt();
+    if (!request || request.state !== "pending" || request.loaded || !uri || displayedUris.has(uri)) return;
+    stalls.current += 1;
+    request.state = "failed";
+    stopPending(retry.current);
+    waiting.add(retry.current);
+    if (!queued.has(retry.current)) queued.set(retry.current, false);
+    drain();
+  }, [matchingAttempt, uri]);
+
   const onLoadStart = useCallback(() => {
     const request = matchingAttempt();
     // Android recycled/cached views can fire onLoadStart again on reattach or resize; never wipe a
@@ -242,12 +265,13 @@ export function useImageRecovery(uri: string | null | undefined, callbacks: { on
     const request: ImageAttempt = { uri, attempt, state: "pending", reportedLoad: false, loaded: false };
     const retryNow = retry.current;
     current.current = request;
-    if (remote && !displayedUris.has(uri!)) trackPending(retryNow, onError);
+    // Every attempt is watched; each restart of the same image allows it longer before the next.
+    if (remote && !displayedUris.has(uri!)) trackPending(retryNow, onStall, imageStallTimeout(stalls.current));
     return () => {
       stopPending(retryNow);
       if (current.current === request) current.current = null;
     };
-  }, [uri, attempt, remote, onError]);
+  }, [uri, attempt, remote, onStall]);
 
   return { attempt, onLoadStart, onLoad, onDisplay, onError };
 }

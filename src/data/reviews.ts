@@ -21,7 +21,7 @@ export function reviewDraftError(draft: ReviewDraft): string | null {
   if (summary.length < REVIEW_SUMMARY_MIN) return `The summary needs at least ${REVIEW_SUMMARY_MIN} characters.`;
   if (summary.length > REVIEW_SUMMARY_MAX) return `The summary can be up to ${REVIEW_SUMMARY_MAX} characters.`;
   if (body.length < REVIEW_BODY_MIN) return `AniList reviews need at least ${REVIEW_BODY_MIN.toLocaleString()} characters (${body.length.toLocaleString()} so far).`;
-  if (!(draft.score >= 1 && draft.score <= 10)) return "Give the title a score from 1 to 10.";
+  if (!(draft.score > 0 && draft.score <= 10)) return "Give the title a score.";
   return null;
 }
 
@@ -46,7 +46,7 @@ export async function saveMyReview(mediaId: number, draft: ReviewDraft, reviewId
     `mutation ($id: Int, $mediaId: Int, $summary: String, $body: String, $score: Int, $private: Boolean) {
       SaveReview(id: $id, mediaId: $mediaId, summary: $summary, body: $body, score: $score, private: $private) { ${REVIEW_FIELDS} }
     }`,
-    { id: reviewId ? Number(reviewId) : undefined, mediaId, summary: draft.summary.trim(), body: draft.body.trim(), score: Math.round(draft.score * 10), private: draft.private },
+    { id: reviewId ? Number(reviewId) : undefined, mediaId, summary: draft.summary.trim(), body: draft.body.trim(), score: Math.max(1, Math.min(100, Math.round(draft.score * 10))), private: draft.private },
     { invalidate: ["reviews", "profile"] },
   );
   invalidateFeeds();

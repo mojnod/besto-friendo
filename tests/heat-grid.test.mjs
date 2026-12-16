@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadModule } from "./helpers/chart-mocks.mjs";
 
-const { HEAT_ROWS, heatCellSize, heatCellAt, heatDayLabel, heatReadout } = loadModule("src/data/heat-grid.ts");
+const { HEAT_ROWS, HEAT_LEVEL_ALPHA, heatCellSize, heatCellAt, heatDayLabel, heatLevel, heatReadout } = loadModule("src/data/heat-grid.ts");
 
 test("squares share the width with a gap between each pair", () => {
   assert.equal(heatCellSize(100, 10, 2), 8.2, "(100 - 9 gaps of 2) / 10");
@@ -36,4 +36,10 @@ test("the readout says what was counted, singular for one, and 'No activity' for
   assert.equal(heatReadout("Mon, Mar 2", 1, "event"), "Mon, Mar 2 · 1 event");
   assert.equal(heatReadout("Mon, Mar 2", 0, "point"), "Mon, Mar 2 · No activity");
   assert.equal(heatReadout("Mon, Mar 2", 1200, "point"), "Mon, Mar 2 · 1,200 points");
+});
+
+test("a day's shade steps up with the points AniList counted", () => {
+  assert.deepEqual([0, -1, 1, 2, 3, 7, 8, 40].map(heatLevel), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.equal(HEAT_LEVEL_ALPHA.length, 4);
+  assert.equal(HEAT_LEVEL_ALPHA[3], 1, "the busiest days are the full accent");
 });

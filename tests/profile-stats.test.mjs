@@ -6,7 +6,7 @@ import ts from "typescript";
 const output = ts.transpileModule(fs.readFileSync("src/data/profile-stats.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports = {};
 vm.runInNewContext(output, { exports });
-const { summarize, calendarWeeks, ratingBands } = exports;
+const { summarize, calendarWeeks, ratingBands, activityStreaks } = exports;
 test("empty library has no misleading average or nonzero status", () => {
   const stats = summarize([]);
   assert.equal(stats.average, null);
@@ -46,6 +46,21 @@ test("quarter-point ratings keep their own counts and watch-status stacks", () =
   assert.equal(stats.ratings.find((bucket) => bucket.score === 8.25).statuses.find((status) => status.key === "watching").count, 1);
   assert.equal(stats.ratings.find((bucket) => bucket.score === 8.75).count, 1);
 });
+test("summarize can count by a rating system's steps, snapping each rating first", () => {
+  const tenths = Array.from({ length: 91 }, (_, index) => Number((1 + index / 10).toFixed(1)));
+  const snap = (score) => Math.round(score * 10) / 10;
+  const stats = summarize([
+    { score: 8.75, status: "completed", watched: 1 },
+    { score: 8.8, status: "watching", watched: 1 },
+    { score: 8.3, status: null, watched: 1 },
+  ], tenths, snap);
+  assert.equal(stats.ratings.length, 91);
+  const bar = stats.ratings.find((bucket) => bucket.score === 8.8);
+  assert.equal(bar.count, 2);
+  assert.equal(bar.statuses.find((status) => status.key === "watching").count, 1);
+  assert.equal(stats.ratings.find((bucket) => bucket.score === 8.3).count, 1);
+  assert.equal(stats.ratings.reduce((sum, bucket) => sum + bucket.count, 0), 3);
+});
 test("heat map uses 52 Monday-first weeks, including leap day and blank future cells", () => {
   const today = new Date(2024, 1, 29, 16);
   const weeks = calendarWeeks([{ key: "2024-02-29", points: 2 }, { key: "2024-03-01", points: 5 }], today);
@@ -67,4 +82,14 @@ test("the bands include their edges and count every rated title once", () => {
 });
 test("an empty library has empty bands", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(ratingBands([]))), { atLeast8: 0, atMost5: 0 });
+});
+test("activity streaks count active days, the longest run, and the run up to today or yesterday", () => {
+  const day = (key, count) => ({ key, count });
+  const days = [day("2026-12-08", 2), day("2026-12-09", 1), day("2026-12-10", 5), day("2026-12-11", 0), day("2026-12-12", 1), day("2026-12-13", 3)];
+  assert.deepEqual({ ...activityStreaks(days, "2026-12-13") }, { active: 5, current: 2, best: 3 });
+  // Nothing yet today does not break yesterday's streak.
+  assert.deepEqual({ ...activityStreaks([...days, day("2026-12-14", 0)], "2026-12-14") }, { active: 5, current: 2, best: 3 });
+  // A day missed before today does.
+  assert.equal(activityStreaks([...days, day("2026-12-14", 0), day("2026-12-15", 0)], "2026-12-15").current, 0);
+  assert.deepEqual({ ...activityStreaks([], "2026-12-15") }, { active: 0, current: 0, best: 0 });
 });

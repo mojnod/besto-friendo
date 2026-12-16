@@ -62,6 +62,22 @@ export function reportedChapter(id: number): Promise<Result> {
   return request;
 }
 
+/**
+ * The latest chapter readers have logged for a manga still running, once Home or Library has looked it up, or null
+ * when nothing is known. AniList has no chapter count for ongoing manga, so this estimate is what keeps the log
+ * buttons from running past what is out.
+ */
+export function latestReportedChapter(anime: Pick<Anime, "id" | "kind" | "airing">): number | null {
+  if (anime.kind !== "manga" || !anime.airing) return null;
+  return cache.get(anime.id)?.value ?? null;
+}
+
+/** Logging chapter `watched + 1` would pass the latest chapter readers have logged. */
+export function chapterNotOut(anime: Pick<Anime, "id" | "kind" | "airing">, watched: number) {
+  const latest = latestReportedChapter(anime);
+  return latest != null && watched >= latest;
+}
+
 export function useChapterNote(anime: Anime, active = true) {
   const id = active && anime.kind === "manga" && anime.airing ? anime.id : null;
   const [result, setResult] = useState<{ id: number; value: Result } | null>(null);

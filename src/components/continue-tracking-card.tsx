@@ -8,6 +8,9 @@ import { heavy } from "../design/fonts";
 import { kindOf, wordsFor } from "../data/media-words";
 import { FadeImage } from "./fade-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { useHoldRepeat } from "./hold-repeat";
+
+const noHold = () => false;
 
 export function FollowShowsCard({ title, subtitle, surface, onPress }: { title: string; subtitle: string; surface: string; onPress: () => void }) {
   const { c, s } = useUI();
@@ -23,6 +26,8 @@ type TrackingProps = {
   /** Episodes already out that the member has not logged. */
   waiting?: number;
   onOpen: () => void; onLongPress: () => void; onLog: () => void;
+  /** One more step while the log button is held; false stops the hold (the latest episode out was reached). */
+  onLogHold?: () => boolean;
 };
 
 function useTrackingNote(anime: Anime, active: boolean, early: boolean, nextIn: string | undefined, waiting: number) {
@@ -42,8 +47,9 @@ function useTrackingNote(anime: Anime, active: boolean, early: boolean, nextIn: 
  * Home's tracker leads with one show: the one at the top of the list, drawn large over its banner art with a button
  * that logs the next episode. The rest follow as slim rows in one panel (ContinueTrackingList + ContinueTrackingCard).
  */
-export function ContinueTrackingHero({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, onOpen, onLongPress, onLog }: TrackingProps) {
+export function ContinueTrackingHero({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, onOpen, onLongPress, onLog, onLogHold }: TrackingProps) {
   const { c } = useUI();
+  const hold = useHoldRepeat(onLogHold ?? noHold);
   const { words, unit, next, note } = useTrackingNote(anime, active, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
   const t = useStrings();
@@ -60,10 +66,10 @@ export function ContinueTrackingHero({ anime, active = false, busy = false, earl
       <View accessible={false} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: share != null ? "rgba(255,255,255,0.16)" : "transparent", overflow: "hidden" }}>
         {share != null && <View style={{ width: `${share * 100}%`, height: 4, borderRadius: 2, backgroundColor: c.accentFill ?? c.accent }} />}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={busy ? `Saving ${words.unit} ${anime.watched} of ${anime.title}` : early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onLog} hitSlop={8}
+      <Pressable accessibilityRole="button" accessibilityLabel={early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityHint={busy ? `${words.Unit} ${anime.watched} is being saved. Tap again to log more` : "Tap again quickly, or hold, to log several"} accessibilityState={{ busy }} onPress={onLog} {...hold} hitSlop={8}
         style={({ pressed }) => ({ height: 36, paddingHorizontal: 16, borderRadius: 18, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: early ? "rgba(255,255,255,0.14)" : "#FFFFFF", opacity: pressed ? 0.7 : 1 })}>
-        <Icon name={busy ? "hourglass-outline" : early ? "time-outline" : "add"} size={16} color={early ? "#FFFFFF" : "#0B0B0D"} />
-        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{busy ? t("Saving…") : early && nextIn ? nextIn : t("Log {unit} {n}").replace("{unit}", unit).replace("{n}", String(next))}</Text>
+        <Icon name={early ? "time-outline" : "add"} size={16} color={early ? "#FFFFFF" : "#0B0B0D"} />
+        <Text style={{ color: early ? "#FFFFFF" : "#0B0B0D", fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] }}>{early && nextIn ? nextIn : t("Log {unit} {n}").replace("{unit}", unit).replace("{n}", String(next))}</Text>
       </Pressable>
     </View>
   </Pressable>;
@@ -74,7 +80,8 @@ export function ContinueTrackingList({ surface, children }: { surface: string; c
   return <View style={{ borderRadius: 16, overflow: "hidden", backgroundColor: surface }}>{children}</View>;
 }
 
-export function ContinueTrackingCard({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, last = false, onOpen, onLongPress, onLog }: TrackingProps & { last?: boolean }) {
+export function ContinueTrackingCard({ anime, active = false, busy = false, early = false, nextIn, waiting = 0, last = false, onOpen, onLongPress, onLog, onLogHold }: TrackingProps & { last?: boolean }) {
+  const hold = useHoldRepeat(onLogHold ?? noHold);
   const { c, s } = useUI();
   const { words, unit, next, note } = useTrackingNote(anime, active, early, nextIn, waiting);
   const share = anime.episodes > 0 ? Math.max(0, Math.min(1, anime.watched / anime.episodes)) : null;
@@ -91,6 +98,6 @@ export function ContinueTrackingCard({ anime, active = false, busy = false, earl
         </View>
       </View>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onLog} style={({ pressed }) => ({ width: 52, alignSelf: "stretch", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : early ? 0.4 : 1 })}><Icon name={busy ? "hourglass-outline" : early ? "add-circle-outline" : "add-circle-outline"} size={24} color={c.accent} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={early ? `${words.Unit} ${next} of ${anime.title} is not out yet` : `Log ${words.unit} ${next} of ${anime.title}`} accessibilityHint={busy ? `${words.Unit} ${anime.watched} is being saved. Tap again to log more` : "Tap again quickly, or hold, to log several"} accessibilityState={{ busy }} onPress={onLog} {...hold} style={({ pressed }) => ({ width: 52, alignSelf: "stretch", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : early ? 0.4 : 1 })}><Icon name={busy ? "add-circle" : "add-circle-outline"} size={24} color={c.accent} /></Pressable>
   </View>;
 }

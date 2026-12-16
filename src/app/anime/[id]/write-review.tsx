@@ -73,7 +73,7 @@ export default function WriteReview() {
             <TextInput accessibilityLabel={t("Review")} multiline value={draft.body} onChangeText={(body) => setDraft({ ...draft, body })} placeholder={t("What worked, what didn't, and who it is for. Wrap spoilers in ~! and !~.")} placeholderTextColor={c.muted} style={[field, { minHeight: 260, textAlignVertical: "top" }]} />
             <Text style={[s.small, { textAlign: "right", color: draft.body.trim().length >= REVIEW_BODY_MIN ? c.accent : c.muted }]}>{draft.body.trim().length.toLocaleString()} / {REVIEW_BODY_MIN.toLocaleString()} {t("minimum")}</Text>
           </View>
-          <RatingScale value={draft.score} onChange={(score) => setDraft({ ...draft, score })} step={0.5} label={t("Score")} />
+          <RatingScale value={draft.score} onChange={(score) => setDraft({ ...draft, score })} label={t("Score")} />
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: draft.private }} onPress={() => setDraft({ ...draft, private: !draft.private })} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, opacity: pressed ? 0.7 : 1 })}>
             <Icon name={draft.private ? "checkbox" : "square-outline"} size={22} color={draft.private ? c.accent : c.muted} />
             <View style={{ flex: 1 }}><Text style={s.body}>{t("Private")}</Text><Text style={s.small}>{t("Only you can see it on AniList")}</Text></View>

@@ -55,7 +55,7 @@ export function myTitles(library: readonly Anime[]): ReadonlyMap<number, MyTitle
  * The title page's log button once the member has logged the title, the way Letterboxd says "You've logged this film":
  * "Watching · Ep 4 of 12 · You rated 8.5 · Liked" (manga: "Reading · Ch 4 of 12"). Null when there is nothing logged, so the button keeps its invitation.
  */
-export function myLogSummary(entry: QuickLogEntry | null, totalEpisodes = 0, kind: MediaKind = "anime", t: (key: string) => string = key => key): string | null {
+export function myLogSummary(entry: QuickLogEntry | null, totalEpisodes = 0, kind: MediaKind = "anime", t: (key: string) => string = key => key, formatScore: (score: number) => string = formatMyScore): string | null {
   if (!entry) return null;
   const parts: string[] = [];
   if (entry.status) {
@@ -63,7 +63,7 @@ export function myLogSummary(entry: QuickLogEntry | null, totalEpisodes = 0, kin
       ? ` · ${t(kind === "manga" ? "Ch" : "Ep")} ${totalEpisodes > 0 ? t("{n} of {total}").replace("{n}", String(entry.episodes)).replace("{total}", String(totalEpisodes)) : entry.episodes}` : "";
     parts.push(t(kind === "manga" && entry.status === "watching" ? "Reading" : QUICK_LOG_STATUS[entry.status]) + progress);
   }
-  if (entry.score != null) parts.push(t("You rated {n}").replace("{n}", formatMyScore(entry.score)));
+  if (entry.score != null) parts.push(t("You rated {n}").replace("{n}", formatScore(entry.score)));
   if (entry.favorite) parts.push(t("Liked"));
   return parts.length ? parts.join(" · ") : null;
 }

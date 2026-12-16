@@ -194,7 +194,7 @@ test("changing the source or leaving the screen cancels pending retries", () => 
   const poster = world.mount();
   poster.render().props.onError();
   const next = poster.render("https://cdn.example.test/2.jpg?v=3");
-  assert.deepEqual(world.delays(), [15000], "only the new source has a pending deadline");
+  assert.deepEqual(world.delays(), [30000], "only the new source has a pending deadline");
   next.props.onError();
   assert.deepEqual(world.delays(), [1000], "a new poster gets its own retry budget");
   poster.unmount();
@@ -243,7 +243,7 @@ test("foreground recovery retries a gray image that never sent a callback", () =
   assert.notEqual(resumed.key, first.key);
   first.props.onDisplay();
   first.props.onError();
-  assert.deepEqual(world.delays(), [15000], "callbacks from the old attempt cannot settle or fail the new one");
+  assert.deepEqual(world.delays(), [30_000], "callbacks from the old attempt cannot settle or fail the new one; the restarted download is still watched for a stall");
   show(resumed);
   assert.equal(world.timers.size, 0);
 });
@@ -373,4 +373,23 @@ test("AniList CDN image URL optimizer picks smaller cover and avatar variants sa
   const avatar = "https://s4.anilist.co/file/anilistcdn/user/avatar/large/b8103741-abc.png";
   assert.equal(imageUrl.optimizeAniListAvatarUrl(avatar, 40), "https://s4.anilist.co/file/anilistcdn/user/avatar/medium/b8103741-abc.png");
   assert.equal(imageUrl.optimizeAniListAvatarUrl(avatar, 84), avatar);
+});
+
+test("a hung download keeps restarting with longer waits, never showing the fallback", () => {
+  const world = imageWorld();
+  const poster = world.mount();
+  let image = poster.render();
+  const waits = [];
+  for (let stall = 0; stall < 6; stall++) {
+    waits.push(world.delays()[0]);
+    world.tick();
+    while (world.timers.size && poster.render().key === image.key) world.tick();
+    const next = poster.render();
+    assert.notEqual(next.key, image.key, `stall ${stall + 1} restarts the download`);
+    image = next;
+  }
+  assert.deepEqual(waits, [30_000, 60_000, 120_000, 240_000, 240_000, 240_000]);
+  assert.equal(poster.errors(), 0, "a stall is not a failure, so the gray fallback never shows");
+  show(image);
+  assert.equal(world.timers.size, 0);
 });

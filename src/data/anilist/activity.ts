@@ -1,7 +1,7 @@
 import { displayProgress } from "../activity-progress";
 import { type Anime } from "../anime";
 import { createKeyedCache } from "../keyed-cache";
-import { gql, mutate, onAniListForget, type GqlOptions } from "./client";
+import { gql, isTransientServerError, mutate, onAniListForget, type GqlOptions } from "./client";
 import { MEDIA_CARD, type MediaRow } from "./media";
 import { rememberMedia } from "./media-cache";
 
@@ -57,6 +57,13 @@ export const MESSAGE_ACTIVITY_FIELDS = `id type message isPrivate createdAt like
 const ACTIVITY = `
   ... on TextActivity { ${TEXT_ACTIVITY_FIELDS} }
   ... on ListActivity { ${LIST_ACTIVITY_FIELDS} }
+  ... on MessageActivity { ${MESSAGE_ACTIVITY_FIELDS} }
+`;
+// The same, without each post's replies: AniList's Following query sometimes fails server-side when asked for every
+// post's replies on a cold cache, so a failed Following page is asked for again in this lighter shape.
+const ACTIVITY_LITE = `
+  ... on TextActivity { ${TEXT_ACTIVITY_FIELDS.replace(FIRST_REPLY, "")} }
+  ... on ListActivity { ${LIST_ACTIVITY_FIELDS.replace(FIRST_REPLY, "")} }
   ... on MessageActivity { ${MESSAGE_ACTIVITY_FIELDS} }
 `;
 export const REPLY = `id activityId text createdAt likeCount isLiked user { ${USER} }`;
@@ -153,15 +160,23 @@ export async function fetchFeed(scope: FeedScope, filter: FeedFilter = "all", pa
     hasRepliesOrTypeText: scope === "global" && filter === "all" ? true : undefined,
     ...typeFilter(filter),
   };
-  const data = await gql<ActivityPage>(
+  const read = (fields: string) => gql<ActivityPage>(
     `query ($page: Int, $perPage: Int, $isFollowing: Boolean, $hasRepliesOrTypeText: Boolean, $type: ActivityType, $type_in: [ActivityType]) {
       Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage }
-        activities(isFollowing: $isFollowing, hasRepliesOrTypeText: $hasRepliesOrTypeText, type: $type, type_in: $type_in, sort: [ID_DESC]) { ${ACTIVITY} }
+        activities(isFollowing: $isFollowing, hasRepliesOrTypeText: $hasRepliesOrTypeText, type: $type, type_in: $type_in, sort: [ID_DESC]) { ${fields} }
       }
     }`,
     variables,
     { signal, priority, cacheMs: force ? 0 : undefined, cacheTags: ["activity"] },
   );
+  let data: ActivityPage;
+  try {
+    data = await read(ACTIVITY);
+  } catch (cause) {
+    // The client already retried once; the lighter shape (no author notes) usually gets through.
+    if (scope !== "following" || !isTransientServerError(cause)) throw cause;
+    data = await read(ACTIVITY_LITE);
+  }
   return toPage(data, page, scope === "following" ? viewerId : null);
 }
 

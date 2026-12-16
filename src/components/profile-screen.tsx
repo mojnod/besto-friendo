@@ -34,6 +34,7 @@ import { ProfileLibrary } from "./profile-library";
 import { ProfileShareModal } from "./profile-share-card";
 import { ProfileDiary } from "./profile-diary";
 import { ProfileStatsTab } from "./profile-anilist-stats";
+import { ProfileOverviewCharts } from "./profile-overview-charts";
 import { CoverImage } from "./cover-image";
 import { ProfilePosterRow } from "./profile-poster-row";
 import { ProfileReviewCard, ReviewCardsSkeleton } from "./profile-review-card";
@@ -271,7 +272,7 @@ export function ProfileScreen({ routeId, compareOnOpen = false }: { routeId?: st
 
   const renderPage = (item: ProfileTab, active: boolean) => {
     if (!userId) return <LoadingSpinner label={t("Loading profile")} />;
-    if (item === "Overview") return <Overview profile={profile} libraryError={library.error} besto={besto} compatibility={compatibility} own={own} userId={userId} name={name} onCompare={() => setCompareOpen(true)} myBestoColor={myBesto ? familyColor(myBesto.overall.primary) : undefined} pageSwipeGesture={swipe} />;
+    if (item === "Overview") return <Overview profile={profile} library={library.items} libraryLoading={library.loading} libraryError={library.error} active={active} refreshKey={refreshKey} besto={besto} compatibility={compatibility} own={own} userId={userId} name={name} onCompare={() => setCompareOpen(true)} myBestoColor={myBesto ? familyColor(myBesto.overall.primary) : undefined} pageSwipeGesture={swipe} />;
     if (item === "Analytics") return <ProfileStatsTab key={`${userId}:${refreshKey}`} userId={userId} library={library.items} libraryLoading={library.loading} own={own} name={name} active={active} pageSwipeGesture={swipe} />;
     if (item === "Library") return <View style={{ paddingHorizontal: 20, paddingTop: 12 }}><ProfileLibrary library={library.items} loading={library.loading} ownProfile={own} signedIn={Boolean(viewerId)} error={library.error} userId={userId} refreshKey={refreshKey} offsets={offsets} scrollRef={scrollRef} viewportHeight={viewportHeight} active={active} /></View>;
     if (item === "Diary") return <ProfileDiary userId={userId} refreshKey={refreshKey} />;
@@ -357,7 +358,7 @@ function FavouritePeople({ title, people, detail, describe, onOpen, pageSwipeGes
   </View>;
 }
 
-/** Who they are on AniList: their bio, their Besto Type and everything they have favourited. The numbers live in Analytics. */
+/** Who they are on AniList: their bio, their Besto Type, their ratings and activity at a glance, and everything they have favourited. The full numbers live in Analytics. */
 const TYPE_CARD_HEIGHT = 144;
 const COMPATIBILITY_CARD_HEIGHT = 100;
 
@@ -369,8 +370,8 @@ function CalculatingCard({ label, minHeight }: { label: string; minHeight: numbe
   </View>;
 }
 
-function Overview({ profile, libraryError, besto, compatibility, own, userId, name, onCompare, myBestoColor, pageSwipeGesture }: {
-  profile: UserProfile | null; libraryError: string; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null | undefined;
+function Overview({ profile, library, libraryLoading, libraryError, active, refreshKey, besto, compatibility, own, userId, name, onCompare, myBestoColor, pageSwipeGesture }: {
+  profile: UserProfile | null; library: Anime[]; libraryLoading: boolean; libraryError: string; active: boolean; refreshKey: number; besto: ReturnType<typeof useBestoProfile>; compatibility: Compatibility | null | undefined;
   own: boolean; userId: string; name: string; onCompare: () => void; myBestoColor?: string; pageSwipeGesture?: GestureType;
 }) {
   const t = useStrings();
@@ -405,6 +406,8 @@ function Overview({ profile, libraryError, besto, compatibility, own, userId, na
       </View>
       {!!compatibility.theyIntroduce.length && <Text style={s.small}>{t("{name} could get you into {topics}.").replace("{topics}", compatibility.theyIntroduce.slice(0, 2).map(axis => t(AXIS_LABELS[axis])).join(", ")).replace("{name}", () => name)}</Text>}
     </Pressable>}
+    {/* How they rate and how often they are on AniList, as Zenbu's profile showed them; the full charts live in Analytics. */}
+    <ProfileOverviewCharts userId={userId} library={library} libraryLoading={libraryLoading} libraryError={libraryError} own={own} active={active} refreshKey={refreshKey} />
     {!!profile?.favourites.anime.length && <View style={{ gap: 10 }}>
       <Text accessibilityRole="header" style={s.sectionTitle}>{t("Favourite Anime")}</Text>
       <ProfilePosterRow items={profile.favourites.anime.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover }))} accessibilityPrefix="Open favourite" pageSwipeGesture={pageSwipeGesture} />

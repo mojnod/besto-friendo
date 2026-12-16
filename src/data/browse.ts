@@ -110,14 +110,15 @@ function getBrowsePagesCache() {
   }));
 }
 
-export async function browseTitles(filters: BrowseFilters, page = 1, signal?: AbortSignal): Promise<{ items: Anime[]; hasMore: boolean }> {
+/** One page of results. `force` (pull to refresh) asks AniList again even when the saved page is fresh. */
+export async function browseTitles(filters: BrowseFilters, page = 1, signal?: AbortSignal, force = false): Promise<{ items: Anime[]; hasMore: boolean }> {
   if (signal?.aborted) throw abortError();
   const variables = browseVariables(filters, page);
   const key = JSON.stringify(variables);
   const cache = getBrowsePagesCache();
   const saved = await cache.read(key).catch(() => null);
   if (signal?.aborted) throw abortError();
-  if (saved && cache.isFresh(saved)) {
+  if (!force && saved && cache.isFresh(saved)) {
     rememberMedia(saved.value.items);
     return saved.value;
   }
@@ -125,7 +126,7 @@ export async function browseTitles(filters: BrowseFilters, page = 1, signal?: Ab
     const data = await gql<{ Page: { pageInfo: { hasNextPage: boolean }; media: (MediaRow | null)[] } }>(
       BROWSE_QUERY,
       variables,
-      { signal, auth: false, cacheMs: BROWSE_FRESH_MS, cacheTags: [] },
+      { signal, auth: false, cacheMs: force ? 0 : BROWSE_FRESH_MS, cacheTags: [] },
     );
     if (signal?.aborted) throw abortError();
     const result = { items: rememberMedia(data.Page.media.filter((row): row is MediaRow => Boolean(row))), hasMore: data.Page.pageInfo.hasNextPage };

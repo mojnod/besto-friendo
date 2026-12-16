@@ -160,6 +160,7 @@ test("restoring a session with a fresh saved viewer needs no startup request, an
     "@react-native-async-storage/async-storage": { getItem: async () => JSON.stringify(session), setItem: async () => undefined },
     "expo-linking": {},
     "expo-web-browser": { maybeCompleteAuthSession() {} },
+    "./score-format": {},
     "react-native": { Platform: { OS: "android" } },
     "./anilist/client": { configureAniListAuth() {}, forgetAniListResponses() {}, gql: async (query) => {
       requests++;

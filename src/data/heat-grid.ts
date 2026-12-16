@@ -2,6 +2,9 @@
 
 export const HEAT_ROWS = 7;
 
+/** AniList keeps about six months of daily activity, so a grid covers that and no more: older days are unknown, not empty. */
+export const ACTIVITY_WEEKS = 26;
+
 /** One square's size when `columns` columns share `width` with `gap` between them. */
 export function heatCellSize(width: number, columns: number, gap: number): number {
   if (!(width > 0) || columns <= 0) return 0;
@@ -34,3 +37,9 @@ export function heatReadout(label: string, amount: number, unit: string): string
   if (!(amount > 0)) return `${label} · No activity`;
   return `${label} · ${amount.toLocaleString("en-US")} ${amount === 1 ? unit : `${unit}s`}`;
 }
+
+/** How strongly a day is shaded, from 0 (nothing) to 3, for the points AniList counted that day. */
+export const heatLevel = (amount: number): 0 | 1 | 2 | 3 => amount <= 0 ? 0 : amount < 3 ? 1 : amount < 8 ? 2 : 3;
+
+/** The accent's opacity at each shade level (level 0 uses the empty-day colour instead). */
+export const HEAT_LEVEL_ALPHA = [0, 0.4, 0.67, 1] as const;

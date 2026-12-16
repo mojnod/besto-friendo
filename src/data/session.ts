@@ -1,11 +1,13 @@
+import type { ScoreFormat } from "./score-format";
 import "react-native-url-polyfill/auto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
-import { configureAniListAuth, forgetAniListResponses, gql, type GqlOptions } from "./anilist/client";
+import { configureAniListAuth, forgetAniListResponses, gql, mutate, type GqlOptions } from "./anilist/client";
 import { setTitlePreference, titlePreferenceFromAniList } from "./anilist/media";
 import * as notificationBadge from "./notification-badge";
+import * as scoreFormats from "./score-format";
 import { isSealed, openValue, sealValue } from "./secure-storage";
 
 /**
@@ -49,7 +51,7 @@ async function syncTitlePreference(language: TitleLanguage | null | undefined, i
   }
 }
 
-export type ScoreFormat = "POINT_100" | "POINT_10_DECIMAL" | "POINT_10" | "POINT_5" | "POINT_3";
+export type { ScoreFormat } from "./score-format";
 export type TitleLanguage = "ROMAJI" | "ENGLISH" | "NATIVE" | "ROMAJI_STYLISED" | "ENGLISH_STYLISED" | "NATIVE_STYLISED";
 
 export type Viewer = {
@@ -96,7 +98,13 @@ export function hasPendingSignIn(): boolean {
   return pendingSignInUntil > Date.now();
 }
 
+/** Ratings are entered and shown in the member's AniList scoring system (score-format.ts). */
+function syncScoreFormat() {
+  scoreFormats?.setActiveScoreFormat?.(current?.viewer.scoreFormat);
+}
+
 function emit(event: AuthEvent) {
+  syncScoreFormat();
   for (const listener of [...listeners]) {
     try { listener(event, current); } catch { /* one screen's listener must not stop the others */ }
   }
@@ -176,6 +184,7 @@ async function restore(): Promise<Session | null> {
 export function loadSession(): Promise<Session | null> {
   loaded ??= restore().then(async (session) => {
     current = session;
+    syncScoreFormat();
     await syncTitlePreference(session?.viewer.titleLanguage, Boolean(session));
     // Pick up name, avatar or score-format changes made on anilist.co, without holding up the launch.
     const age = Date.now() - (session?.viewerSyncedAt ?? 0);
@@ -183,6 +192,21 @@ export function loadSession(): Promise<Session | null> {
     return session;
   }).catch((cause: unknown) => { loaded = null; throw cause; });
   return loaded;
+}
+
+/**
+ * Changes the member's scoring system on AniList itself (Settings > Lists on anilist.co), so the website and every
+ * other AniList app follow it too. AniList converts existing scores; the app re-reads the library afterwards.
+ */
+export async function saveScoreFormat(format: ScoreFormat): Promise<void> {
+  const before = current;
+  if (!before) throw new Error("Sign in with AniList first.");
+  await mutate(`mutation ($format: ScoreFormat) { UpdateUser(scoreFormat: $format) { id mediaListOptions { scoreFormat } } }`, { format }, { invalidate: ["profile", "library"] });
+  // Signed out or switched accounts while AniList answered: the change belongs to that earlier account only.
+  if (!current || current.user.id !== before.user.id) return;
+  current = { ...current, viewer: { ...current.viewer, scoreFormat: format } };
+  await persist(current);
+  emit("USER_UPDATED");
 }
 
 /** The session already in memory, without waiting. Null before loadSession() finishes or when signed out. */

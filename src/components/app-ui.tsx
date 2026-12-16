@@ -347,9 +347,13 @@ export function Notice() {
     </GestureDetector>
   </View>;
 }
+/**
+ * A sideways rail of posters. Short (one AniList page), so every poster stays attached: clipping detached posters
+ * scrolled off to the side, and on Android expo-image can come back from that blank (a gray poster) until remounted.
+ */
 export const PosterRail = memo(function PosterRail({ items }: { items: Anime[] }) {
   const { s } = useUI();
-  return <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} removeClippedSubviews={Platform.OS !== "web"} decelerationRate="fast" snapToInterval={132} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 16, paddingHorizontal: 20, alignItems: "flex-start" }}>
+  return <ScrollView showsVerticalScrollIndicator={false} horizontal {...dragLockHandlers} showsHorizontalScrollIndicator={false} decelerationRate="fast" snapToInterval={132} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 16, paddingHorizontal: 20, alignItems: "flex-start" }}>
     {items.map((item) => <Pressable key={item.id} accessibilityRole="link" accessibilityLabel={`Open ${item.title}`} onPress={() => router.push(`/anime/${item.id}`)} style={({ pressed }) => ({ width: 116, gap: 8, opacity: pressed ? 0.65 : 1 })}><Poster anime={item} large /><Text numberOfLines={2} style={s.cardTitle}>{item.title}</Text></Pressable>)}
   </ScrollView>;
 });

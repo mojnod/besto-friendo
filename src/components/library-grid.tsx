@@ -1,5 +1,5 @@
 import { useStrings } from "../data/languages";
-import { useChapterNote } from "../data/reported-chapter";
+import { chapterNotOut, useChapterNote } from "../data/reported-chapter";
 import { discussionRoute } from "../data/discussion";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CoverImage } from "./cover-image";
@@ -13,7 +13,7 @@ import { usePagePreference } from "../data/use-page-preference";
 import type { Anime } from "../data/anime";
 import { kindOf, wordsFor } from "../data/media-words";
 import { KindSwitch } from "./kind-switch";
-import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, logNextQuickLogEpisode, nextQuickLogProgress, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
+import { getActiveQuickLogUserId, getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, quickLogSession, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
 import { loadCollapsedSections, loadLibraryColumns, saveCollapsedSections } from "../data/library-preferences";
 import { DEFAULT_LIBRARY_COLUMNS } from "../data/library-layout";
 import { POSTER_GRID_GAP, usePosterGrid } from "./app-ui";
@@ -27,6 +27,8 @@ import { usePosterQuickAction } from "./poster-quick-actions";
 import { Icon, useUI } from "../design/ui";
 import { LoadingGroup, PosterGridSkeleton, SkeletonBlock } from "./home-skeletons";
 import { BackToTop, ScrollFloating } from "./scroll-floating";
+import { askChapterNotOut, progressNotice, useProgressTaps } from "./progress-taps";
+import { useHoldRepeat } from "./hold-repeat";
 import { LibraryFastScroll } from "./library-fast-scroll";
 import { MAIN_TAB_BAR_HEIGHT } from "./main-tab-bar";
 import { LibraryControls } from "./library-controls";
@@ -36,6 +38,9 @@ import { ChromeBackdrop, ChromeBlurTarget } from "../design/chrome-blur";
 import { groupLibrarySections, type LibraryRow, type LibrarySection } from "../data/library-sections";
 import { motion, useReducedMotion } from "../design/motion";
 import { FadeImage } from "./fade-image";
+import { displayScore } from "../data/score-format";
+import { groupSeries, seriesKeys, useSeriesRelations, type SeriesGroup } from "../data/series";
+import { SeriesSheet } from "./series-sheet";
 
 // Liked is not a watch status: it shows the hearted titles, still grouped by status.
 const filters = ["All", "Watching", "Plan to Watch", "Completed", "On hold", "Dropped", "Liked"] as const;
@@ -98,12 +103,13 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
     return next;
   }), []);
   const [sort, setSort] = usePagePreference("librarySort");
+  const [seriesView, setSeriesView] = usePagePreference("librarySeries");
+  const [openSeries, setOpenSeries] = useState<SeriesGroup | null>(null);
   const [kind, setKind] = usePagePreference("libraryKind");
   const words = wordsFor(kind);
   const [confirmedIds, setConfirmedIds] = useState<Set<number>>(() => new Set());
   const confirmationTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   useEffect(() => () => { confirmationTimers.current.forEach(clearTimeout); }, []);
-  const [pendingProgress, setPendingProgress] = useState<ReadonlyMap<number, number>>(() => new Map());
   // The schedule behind the tracker's plus buttons: what has aired of each show being watched.
   const [airedInfo, setAiredInfo] = useState<ReadonlyMap<number, AiredInfo>>(() => new Map());
   // Only anime air on a schedule; manga chapters are logged without one.
@@ -114,7 +120,6 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
     void loadAiredInfo(trackedIds.split(",").map(Number)).then((info) => { if (active) setAiredInfo(info); }).catch(() => undefined);
     return () => { active = false; };
   }, [trackedIds]));
-  const progressingRef = useRef(new Map<number, number>());
   // Select mode: tap titles to pick them, then change them all at once from the bar at the bottom.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
@@ -149,8 +154,21 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   const items = useMemo(() => source.filter((anime) =>
     (filter === "All" || (filter === "Liked" ? Boolean(anime.favorite) : anime.status === statusKeys[filter] || (filter === "Watching" && confirmedIds.has(anime.id)))) && anime.title.toLowerCase().includes(searchTerm))
     .sort((a, b) => sort === "Rating" ? (b.score ?? -1) - (a.score ?? -1) : sort === "Title" ? a.title.localeCompare(b.title) : 0), [source, filter, searchTerm, sort, confirmedIds]);
+  // Series view: a show's seasons become one poster with their overall rating; select mode keeps single titles.
+  const grouping = seriesView && !selecting;
+  const sourceIds = useMemo(() => grouping ? source.map((anime) => anime.id) : [], [grouping, source]);
+  const relations = useSeriesRelations(sourceIds, grouping && Boolean(signedIn));
+  const series = useMemo(() => {
+    if (!grouping) return null;
+    const groups = groupSeries(items, seriesKeys(source, relations));
+    const byLead = new Map(groups.filter((group) => group.seasons.length > 1).map((group) => [group.lead.id, group]));
+    const shown = groups.map((group) => group.lead);
+    if (sort === "Rating") shown.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+    return { shown, byLead };
+  }, [grouping, items, source, relations, sort]);
+  const shownItems = series?.shown ?? items;
   const releaseInfo = sort === "Recent" ? airedInfo : null;
-  const groupedSections = useMemo(() => groupLibrarySections(items, confirmedIds, columns, releaseInfo ? (id) => releaseInfo.get(id)?.lastAt : undefined, kind, showUnrated), [items, confirmedIds, columns, releaseInfo, kind, showUnrated]);
+  const groupedSections = useMemo(() => groupLibrarySections(shownItems, confirmedIds, columns, releaseInfo ? (id) => releaseInfo.get(id)?.lastAt : undefined, kind, showUnrated), [shownItems, confirmedIds, columns, releaseInfo, kind, showUnrated]);
   const sections = useMemo(() => groupedSections.map((section) => collapsed.has(section.title) ? { ...section, data: [] } : section), [groupedSections, collapsed]);
   const openQuickLog = useCallback((anime: Anime) => { router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }); }, []);
   const openMenu = useCallback((anime: Anime) => {
@@ -164,7 +182,12 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   }), []);
   // Tap opens the rate/log menu and long press opens Quick Log, wherever the library was opened from. Select mode
   // makes both pick.
-  const tapAnime = selecting ? toggleSelected : openMenu;
+  const seriesByLead = series?.byLead;
+  const openTitleOrSeries = useCallback((anime: Anime) => {
+    const group = seriesByLead?.get(anime.id);
+    if (group) setOpenSeries(group); else openMenu(anime);
+  }, [seriesByLead, openMenu]);
+  const tapAnime = selecting ? toggleSelected : openTitleOrSeries;
   const holdAnime = selecting ? toggleSelected : openQuickLog;
   const pressHint = selecting ? "Selects or deselects this title" : "Opens rating, watchlist, and other actions. Long press to quick log";
   const stopSelecting = useCallback(() => { setSelecting(false); setSelected(new Set()); }, []);
@@ -187,22 +210,13 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       } else stopSelecting();
     } finally { setBulkProgress(null); }
   }
-  const logTrackerEpisode = useCallback(async (anime: Anime) => {
-    if (progressingRef.current.has(anime.id)) return;
-    progressingRef.current.set(anime.id, nextQuickLogProgress(anime));
-    setPendingProgress(new Map(progressingRef.current));
-    setError("");
-    try {
-      if (anime.unreleased) throw new Error("This title has not aired yet. You can add it to planned.");
-      if (!signedIn) {
-        throw new Error(`Sign in to update your ${wordsFor(kindOf(anime)).unit} progress.`);
-      }
-      const result = await logNextQuickLogEpisode(anime);
-      if (!result) return;
-      const { entry } = result;
+  // Taps add up on the poster at once and are saved together when they stop.
+  const progressTaps = useProgressTaps({
+    onSaved: ({ anime, from, entry }) => {
       const nextStatus = entry.status === "completed" ? "completed" : "watching";
       setSaved((current) => current.map((item) => item.id === anime.id ? { ...item, status: nextStatus, watched: entry.episodes } : item));
       updateQuickLog(anime.id, { status: nextStatus, watched: entry.episodes, favorite: entry.favorite, following: entry.following, score: entry.score });
+      // A title finished by the tap stays in Watching a moment, with a check, instead of vanishing under the finger.
       setConfirmedIds((current) => new Set(current).add(anime.id));
       const oldTimer = confirmationTimers.current.get(anime.id);
       if (oldTimer) clearTimeout(oldTimer);
@@ -210,29 +224,41 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
         setConfirmedIds((current) => { const next = new Set(current); next.delete(anime.id); return next; });
         confirmationTimers.current.delete(anime.id);
       }, 1400));
-      showNotice(`${wordsFor(kindOf(anime)).Unit} ${entry.episodes} logged`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Your progress could not be saved.");
-    } finally {
-      progressingRef.current.delete(anime.id);
-      setPendingProgress(new Map(progressingRef.current));
-    }
-  }, [signedIn, showNotice, updateQuickLog]);
+      showNotice(progressNotice(wordsFor(kindOf(anime)).unit, from, entry.episodes));
+    },
+    onError: setError,
+  });
+  const logTrackerEpisode = useCallback((anime: Anime) => {
+    setError("");
+    if (anime.unreleased) { setError("This title has not aired yet. You can add it to planned."); return; }
+    if (!signedIn) { setError(`Sign in to update your ${wordsFor(kindOf(anime)).unit} progress.`); return; }
+    progressTaps.tap(anime);
+  }, [signedIn, progressTaps]);
   // Past the latest aired episode of a show still airing: asked first. "Log anyway" is for a schedule that is late.
-  const addTrackerEpisode = useCallback(async (anime: Anime) => {
+  const { progressOf, saving: progressSaving, counted, tap } = progressTaps;
+  // Holding + keeps logging, up to the latest episode that is out; one past that still asks first, by a tap.
+  const holdTrackerEpisode = useCallback((anime: Anime) => {
+    const watched = counted(anime);
+    if (!signedIn || anime.unreleased || notYetAired(watched, airedInfo.get(anime.id)) || chapterNotOut(anime, watched)) return false;
+    setError("");
+    return tap(anime);
+  }, [signedIn, counted, tap, airedInfo]);
+  const addTrackerEpisode = useCallback((anime: Anime) => {
     const info = airedInfo.get(anime.id);
-    if (!notYetAired(anime.watched, info)) { await logTrackerEpisode(anime); return; }
-    showDialog(`Episode ${anime.watched + 1} is not out yet`, `${anime.title} airs episode ${anime.watched + 1} in ${airingCountdown(info!.nextAt, Date.now())}.`, [
+    const watched = counted(anime);
+    if (chapterNotOut(anime, watched)) { askChapterNotOut(anime, watched, () => logTrackerEpisode(anime)); return; }
+    if (!notYetAired(watched, info)) { logTrackerEpisode(anime); return; }
+    showDialog(`Episode ${watched + 1} is not out yet`, `${anime.title} airs episode ${watched + 1} in ${airingCountdown(info!.nextAt, Date.now())}.`, [
       { text: "Cancel", style: "cancel" },
-      { text: "Log anyway", onPress: () => void logTrackerEpisode(anime) },
+      { text: "Log anyway", onPress: () => logTrackerEpisode(anime) },
     ]);
-  }, [airedInfo, logTrackerEpisode]);
+  }, [airedInfo, logTrackerEpisode, counted]);
   const renderLibraryRow = useCallback(({ item }: { item: LibraryRow }) => {
-    if (!item.tracker) return <View style={{ flexDirection: "row", gap: POSTER_GRID_GAP, marginBottom: 10 }}>{item.anime.map((anime) => <PosterCell key={anime.id} anime={anime} width={posterWidth} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} />)}</View>;
+    if (!item.tracker) return <View style={{ flexDirection: "row", gap: POSTER_GRID_GAP, marginBottom: 10 }}>{item.anime.map((anime) => <PosterCell key={anime.id} anime={anime} width={posterWidth} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} seasons={seriesByLead?.get(anime.id)?.seasons.length} />)}</View>;
     const anime = item.anime[0];
-    const progress = pendingProgress.get(anime.id);
-    return <TrackerCell kind={kind} anime={progress === undefined ? anime : { ...anime, watched: progress }} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} onAdd={addTrackerEpisode} pending={progress !== undefined} confirmed={confirmedIds.has(anime.id)} early={progress === undefined && notYetAired(anime.watched, airedInfo.get(anime.id))} />;
-  }, [kind, showRatings, pressHint, tapAnime, holdAnime, selecting, selected, addTrackerEpisode, pendingProgress, confirmedIds, posterWidth, airedInfo]);
+    const progress = progressOf(anime);
+    return <TrackerCell kind={kind} anime={progress === anime.watched ? anime : { ...anime, watched: progress }} showRatings={showRatings} hint={pressHint} onTap={tapAnime} onHold={holdAnime} selected={selecting ? selected.has(anime.id) : undefined} onAdd={addTrackerEpisode} onAddHold={holdTrackerEpisode} pending={progressSaving(anime)} confirmed={confirmedIds.has(anime.id)} early={notYetAired(progress, airedInfo.get(anime.id))} />;
+  }, [kind, showRatings, pressHint, tapAnime, holdAnime, selecting, selected, addTrackerEpisode, holdTrackerEpisode, progressOf, progressSaving, confirmedIds, posterWidth, airedInfo, seriesByLead]);
   return <View style={{ flex: 1, backgroundColor: c.background }}>
     <Reanimated.View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={[{ position: "absolute", top: insets.top, left: 0, right: 0, zIndex: 20, elevation: 20, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 }, headerSlide]}>
       <ChromeBackdrop style={{ top: -insets.top }} />
@@ -244,6 +270,13 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
         </Pressable>
       </View> : <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1 }]}>{t("Library")}</Text>
+        {signedIn && source.some((anime) => anime.status === "planned") && <Pressable accessibilityRole="button" accessibilityLabel={kind === "manga" ? "What to read next" : "What to watch next"} accessibilityHint="Filter your list by genre, then Surprise Me or Smart Pick" onPress={() => router.push({ pathname: "/pick-next", params: { kind } } as never)} style={({ pressed }) => ({ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
+          <Icon name="gift-outline" size={18} />
+        </Pressable>}
+        {signedIn && source.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Rating Board" accessibilityHint="Shows your ratings in rows, to re-rate by dragging" onPress={() => router.push({ pathname: "/rating-board", params: { kind } } as never)} style={({ pressed }) => ({ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
+          <Icon name="tier-list" size={17} />
+          <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{t("Board")}</Text>
+        </Pressable>}
         {signedIn && source.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Select titles to change them together" onPress={() => { setSelecting(true); setSelected(new Set()); }} style={({ pressed }) => ({ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 20, backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 })}>
           <Icon name="checkmark-circle-outline" size={17} />
           <Text style={{ color: c.text, fontSize: 13, fontWeight: "800" }}>{t("Select")}</Text>
@@ -254,7 +287,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
         open={filterOpen} onToggle={() => setFilterOpen(!filterOpen)}
         statuses={filters.map((item) => filterLabel(item, kind))} status={filterLabel(filter, kind)}
         onStatus={(value) => setFilter(filters.find((item) => filterLabel(item, kind) === value) ?? "All")}
-        sort={sort} onSort={setSort} />
+        sort={sort} onSort={setSort} series={seriesView} onSeries={signedIn ? setSeriesView : undefined} />
       {!!error && <Text accessibilityRole="alert" style={s.small}>{error}</Text>}
     </Reanimated.View>
     {/* The status bar keeps its glass while the header is away. */}
@@ -263,7 +296,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
     <AnimatedSectionList ref={listRef} sections={sections} keyExtractor={(row) => row.key} renderItem={renderLibraryRow} onScroll={onScroll} scrollEventThrottle={16}
       onLayout={event => setListHeight(event.nativeEvent.layout.height)} onContentSizeChange={(_, height) => setContentHeight(height)}
       stickySectionHeadersEnabled={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-      initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5}
+      initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5} removeClippedSubviews={false}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: insets.top + headerHeight + 6, paddingBottom: (selecting ? 128 : 96) + bottomInset }}
       renderSectionHeader={({ section }) => <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 4 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${t(section.title)}, ${section.count}`} accessibilityHint={collapsed.has(section.title) ? "Shows this section" : "Hides this section"} accessibilityState={{ expanded: !collapsed.has(section.title) }} onPress={() => toggleSection(section.title)} style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.65 : 1 })}>
@@ -284,6 +317,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
       style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: (c.accentFill ?? c.accent), elevation: 6, shadowColor: "#000000", shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, opacity: pressed ? 0.8 : 1 })}>
       <Icon name="add" size={24} color={c.accentText} />
     </Pressable></ScrollFloating><BackToTop bottom={76} /></>}
+    <SeriesSheet group={openSeries} onClose={() => setOpenSeries(null)} onOpen={(season) => { setOpenSeries(null); openMenu(season); }} />
     {selecting && <BulkDock><LibraryBulkBar kind={kind} count={selected.size} progress={bulkProgress} onApply={(change) => void applyBulk(change)} /></BulkDock>}
   </View>;
 }
@@ -340,21 +374,23 @@ function SelectMark({ selected, onCard = false }: { selected: boolean; onCard?: 
   </View>;
 }
 
-const PosterCell = memo(function PosterCell({ anime, width, hint, showRatings, onTap, onHold, selected }: CellActions & { width: number }) {
+const PosterCell = memo(function PosterCell({ anime, width, hint, showRatings, onTap, onHold, selected, seasons }: CellActions & { width: number; seasons?: number }) {
   const { c } = useUI();
   const held = useRef(false);
   return <View style={{ width, gap: 4 }}>
-    <Pressable accessibilityRole={selected == null ? "button" : "checkbox"} accessibilityState={selected == null ? undefined : { checked: selected }} accessibilityLabel={`${anime.title}${showRatings && anime.score != null ? `, rated ${anime.score.toFixed(1)}` : ""}`} accessibilityHint={hint} delayLongPress={350} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; onHold(anime); }} onPress={() => { if (held.current) { held.current = false; return; } onTap(anime); }} style={({ pressed }) => ({ width, aspectRatio: 0.72, borderRadius: 8, overflow: "hidden", backgroundColor: c.surface, borderWidth: selected ? 3 : 0, borderColor: c.accent, opacity: pressed ? 0.65 : selected === false ? 0.7 : 1 })}>
+    <Pressable accessibilityRole={selected == null ? "button" : "checkbox"} accessibilityState={selected == null ? undefined : { checked: selected }} accessibilityLabel={`${anime.title}${seasons ? `, series of ${seasons}` : ""}${showRatings && anime.score != null ? `, ${seasons ? "overall" : "rated"} ${displayScore(anime.score)}` : ""}`} accessibilityHint={seasons && selected == null ? "Opens the series and its seasons ranked by your rating" : hint} delayLongPress={350} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; onHold(anime); }} onPress={() => { if (held.current) { held.current = false; return; } onTap(anime); }} style={({ pressed }) => ({ width, aspectRatio: 0.72, borderRadius: 8, overflow: "hidden", backgroundColor: c.surface, borderWidth: selected ? 3 : 0, borderColor: c.accent, opacity: pressed ? 0.65 : selected === false ? 0.7 : 1 })}>
       <CoverImage uri={anime.cover} width={width} style={{ width: "100%", height: "100%" }} />
       {selected != null && <View style={{ position: "absolute", top: 6, left: 6 }}><SelectMark selected={selected} /></View>}
-      {showRatings && anime.score != null && <View style={{ position: "absolute", right: 4, bottom: 4, paddingHorizontal: width < 80 ? 4 : 7, paddingVertical: 4, borderRadius: 8, backgroundColor: "#0B0B0DE8" }}><Text style={{ color: c.artworkAccent ?? c.accent, fontWeight: "800", fontSize: width < 80 ? 12 : 14 }}>{anime.score.toFixed(1)}</Text></View>}
+      {!!seasons && <View pointerEvents="none" style={{ position: "absolute", top: 4, right: 4, flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 7, backgroundColor: "#0B0B0DE8" }}><Icon name="albums" size={11} color="#FFFFFF" /><Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{seasons}</Text></View>}
+      {showRatings && anime.score != null && <View style={{ position: "absolute", right: 4, bottom: 4, paddingHorizontal: width < 80 ? 4 : 7, paddingVertical: 4, borderRadius: 8, backgroundColor: "#0B0B0DE8" }}><Text style={{ color: c.artworkAccent ?? c.accent, fontWeight: "800", fontSize: width < 80 ? 12 : 14 }}>{displayScore(anime.score)}</Text></View>}
     </Pressable>
   </View>;
 });
-const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, onTap, onHold, selected, onAdd, pending, confirmed, early }: CellActions & { kind: "anime" | "manga"; onAdd: (anime: Anime) => Promise<void>; pending: boolean; confirmed: boolean; early: boolean }) {
+const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, onTap, onHold, selected, onAdd, onAddHold, pending, confirmed, early }: CellActions & { kind: "anime" | "manga"; onAdd: (anime: Anime) => void; onAddHold: (anime: Anime) => boolean; pending: boolean; confirmed: boolean; early: boolean }) {
   const { c, s } = useUI();
   const words = wordsFor(kind);
   const t = useStrings();
+  const addHold = useHoldRepeat(() => onAddHold(anime));
   const chapter = useChapterNote(anime)?.replace(/^Ch /, t("Ch") + " ");
   const reduced = useReducedMotion();
   const held = useRef(false);
@@ -388,7 +424,7 @@ const TrackerCell = memo(function TrackerCell({ kind, anime, hint, showRatings, 
     <View style={{ justifyContent: "center" }}>
       {selected == null && anime.watched > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`${words.Unit} ${anime.watched} discussion for ${anime.title}`} onPress={() => router.push(discussionRoute(anime.id, anime.watched, kind))}
         style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : 1 })}><Icon name="chatbubble-outline" size={19} color={c.muted} /></Pressable>}
-      {selected == null && <Pressable accessibilityRole="button" accessibilityLabel={pending ? `Saving ${words.unit} ${anime.watched} for ${anime.title}` : confirmed ? `${words.Unit} ${anime.watched} logged for ${anime.title}` : early ? `Episode ${anime.watched + 1} of ${anime.title} is not out yet` : `Log ${words.unit} ${anime.watched + 1} of ${anime.title}`} accessibilityState={{ disabled: pending || confirmed, busy: pending }} disabled={pending || confirmed} onPress={() => void onAdd(anime)} style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed || pending ? 0.65 : early ? 0.4 : 1 })}><Icon name={pending ? "hourglass-outline" : confirmed ? "checkmark-circle" : early ? "add-circle-outline" : "add-circle"} size={20} color={c.accent} /></Pressable>}
+      {selected == null && <Pressable accessibilityRole="button" accessibilityLabel={early ? `Episode ${anime.watched + 1} of ${anime.title} is not out yet` : `Log ${words.unit} ${anime.watched + 1} of ${anime.title}`} accessibilityHint={pending ? `${words.Unit} ${anime.watched} is being saved. Tap again to log more` : "Tap again quickly, or hold, to log several"} accessibilityState={{ busy: pending }} onPress={() => onAdd(anime)} {...addHold} style={({ pressed }) => ({ width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.65 : early ? 0.4 : 1 })}><Icon name={confirmed && !pending ? "checkmark-circle" : early ? "add-circle-outline" : "add-circle"} size={20} color={c.accent} /></Pressable>}
     </View>
   </View>;
 });

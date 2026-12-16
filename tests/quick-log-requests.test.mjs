@@ -588,3 +588,17 @@ test("cancelling a repeat without local history does not explicitly erase dates"
   await log.cancelQuickLogRewatch("1", 42, sessions.at(-1));
   assert.deepEqual(log.requests.at(-1).write, { status: "COMPLETED", progress: 12, repeat: 0 });
 });
+
+test("several taps save as one progress write, never moving progress back or past the last episode", async () => {
+  const log = harness();
+  await log.loadQuickLogEntry("1", 42);
+  const jump = await log.logQuickLogProgressTo(title, 6);
+  assert.equal(jump.entry.episodes, 6);
+  assert.equal(await log.logQuickLogProgressTo(title, 4), null, "a count from a list that was behind does not undo episodes");
+  const finished = await log.logQuickLogProgressTo(title, 99);
+  assert.equal(finished.entry.episodes, 12);
+  assert.equal(finished.entry.status, "completed");
+  assert.deepEqual(log.requests.slice(0, 2), [{ read: true }, { write: { progress: 6 } }]);
+  assert.equal(log.requests.length, 3);
+  assert.equal(log.requests[2].write.progress, 12);
+});

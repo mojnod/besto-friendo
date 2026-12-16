@@ -10,8 +10,15 @@ export const statuses = [
 ] as const;
 export type Activity = { id: string; animeId: number; label: string; at: string; score?: number | null };
 export const RATING_STEPS = Array.from({ length: 37 }, (_, index) => 1 + index * 0.25);
-export function summarize(library: Anime[]) {
+const stepKey = (score: number) => Math.round(score * 100);
+/**
+ * A list's totals and its ratings per step. `steps` are the bars (by default quarter points); `snap` moves a rating
+ * onto its step first (by default none, so only exact steps count), e.g. snapScore for the member's rating system.
+ */
+export function summarize(library: Anime[], steps: readonly number[] = RATING_STEPS, snap: (score: number) => number | null = (score) => score) {
   const rated = library.filter((a) => a.score != null);
+  const stepOf = new Map(rated.map((anime) => { const snapped = snap(anime.score!); return [anime, snapped == null ? null : stepKey(snapped)] as const; }));
+  const at = (anime: Anime, score: number) => stepOf.get(anime) === stepKey(score);
   const watchMinutes = library.reduce((sum, anime) => sum + Math.max(0, anime.watched) * (anime.runtimeMinutes || 24), 0);
   return {
     total: library.length,
@@ -20,12 +27,12 @@ export function summarize(library: Anime[]) {
     average: rated.length ? rated.reduce((sum, a) => sum + a.score!, 0) / rated.length : null,
     rated: rated.length,
     statuses: statuses.map((status) => ({ ...status, count: library.filter((a) => a.status === status.key).length })),
-    ratings: RATING_STEPS.map((score) => ({
+    ratings: steps.map((score) => ({
       score,
-      count: rated.filter((anime) => anime.score === score).length,
+      count: rated.filter((anime) => at(anime, score)).length,
       statuses: [
-        ...statuses.map((status) => ({ key: status.key, label: status.label, color: status.color, count: rated.filter((anime) => anime.score === score && anime.status === status.key).length })),
-        { key: "unassigned", label: "No status", color: "#858A94", count: rated.filter((anime) => anime.score === score && anime.status == null).length },
+        ...statuses.map((status) => ({ key: status.key, label: status.label, color: status.color, count: rated.filter((anime) => at(anime, score) && anime.status === status.key).length })),
+        { key: "unassigned", label: "No status", color: "#858A94", count: rated.filter((anime) => at(anime, score) && anime.status == null).length },
       ],
     })),
   };
@@ -53,4 +60,18 @@ export function calendarWeeks(activity: ActivityPoints[], today = new Date(), we
     const key = dayKey(date);
     return { key, label: date.toLocaleDateString(undefined, { month: "short", day: "numeric" }), count: counts.get(key) ?? 0, future: date > end };
   }));
+}
+/**
+ * Active days and streaks over `days` (oldest first, future days left out): the current streak runs back from today,
+ * or from yesterday while today has nothing yet.
+ */
+export function activityStreaks(days: { key: string; count: number }[], today = dayKey(new Date())) {
+  let best = 0;
+  let run = 0;
+  for (const day of days) { run = day.count ? run + 1 : 0; best = Math.max(best, run); }
+  let current = 0;
+  let index = days.length - 1;
+  if (index >= 0 && days[index].key === today && !days[index].count) index -= 1;
+  for (; index >= 0 && days[index].count > 0; index -= 1) current += 1;
+  return { active: days.filter((day) => day.count > 0).length, current, best };
 }

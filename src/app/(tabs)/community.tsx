@@ -1,7 +1,7 @@
 import { useStrings } from "../../data/languages";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { BackHandler, Pressable, Text, View, useWindowDimensions, type FlatList, type ViewToken } from "react-native";
+import { AppState, BackHandler, Pressable, Text, View, useWindowDimensions, type FlatList, type ViewToken } from "react-native";
 import Reanimated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, useUI } from "../../design/ui";
@@ -9,7 +9,7 @@ import { CHROME_STACK_HEIGHT, ChromeFrame, useChromeScroll, useChromeTopInset, u
 import { auth, signInWithAniList } from "../../data/auth";
 import { deletePost, fetchFeed, fetchUserFeed, saveTextPost, toggleLike, type FeedFilter, type FeedPost } from "../../data/anilist/activity";
 import { fetchForumFeed, FORUM_CATEGORIES, type ForumCategoryId } from "../../data/anilist/forum";
-import { feedFresh, readCachedFeed, subscribeFeedsInvalidated, writeFeed, invalidateFeeds, type FeedTab } from "../../data/feed-cache";
+import { FEED_FRESH_MS, feedFresh, readCachedFeed, subscribeFeedsInvalidated, writeFeed, invalidateFeeds, type FeedTab } from "../../data/feed-cache";
 import { blockUser, isBlocked, useBlockedUsers } from "../../data/blocks";
 import { messageOf } from "../../data/error-message";
 import { useNoticeActions } from "../../data/app-data";
@@ -110,6 +110,10 @@ export default function Community() {
   const held = useRef(feeds);
   useLayoutEffect(() => { held.current = feeds; }, [feeds]);
   const stale = useRef(new Set<FeedTab>());
+  // When each feed's first page last came from AniList (or the saved copy it opened from), so a feed left on screen
+  // or come back to after a while refreshes itself, Following and You the same as Global.
+  const fetchedAt = useRef<Record<FeedTab, number>>({ Following: 0, Global: 0, You: 0 });
+  const [resumes, setResumes] = useState(0);
   const requests = useRef<Partial<Record<FeedTab, AbortController>>>({});
   const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -160,6 +164,7 @@ export default function Community() {
     requests.current = {};
     const empty = initialFeeds();
     held.current = empty;
+    fetchedAt.current = { Following: 0, Global: 0, You: 0 };
     setFeeds(empty);
   }, []);
   const viewerRef = useRef<string | null | undefined>(undefined);
@@ -179,6 +184,15 @@ export default function Community() {
   }, [restart]);
 
   useEffect(() => subscribeFeedsInvalidated(() => { for (const value of tabs) stale.current.add(value); }), []);
+  // Back from the background: check the shown feed's age again.
+  useEffect(() => {
+    let last = AppState.currentState;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active" && last !== "active") { setNow(Date.now()); setResumes((value) => value + 1); }
+      last = next;
+    });
+    return () => subscription.remove();
+  }, []);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
@@ -215,7 +229,7 @@ export default function Community() {
         ? await fetchForumFeed(which === "Global" ? "global" : which === "Following" ? "subscribed" : "user", { userId: viewerId, categoryId: category, page, signal: controller.signal, force: mode === "refresh" })
         : which === "You" ? await fetchUserFeed(viewerId!, filter, page, controller.signal, mode === "refresh") : await fetchFeed(which === "Global" ? "global" : "following", filter, page, controller.signal, viewerId, undefined, mode === "refresh");
       if (controller.signal.aborted) return;
-      if (page === 1) writeFeed(viewerId, which, feedKey, result);
+      if (page === 1) { writeFeed(viewerId, which, feedKey, result); fetchedAt.current[which] = Date.now(); }
       stale.current.delete(which);
       patch(which, (state) => ({
         posts: page === 1 ? result.posts : [...state.posts, ...result.posts.filter((post) => !state.posts.some((known) => known.id === post.id))],
@@ -224,7 +238,9 @@ export default function Community() {
     } catch (cause) {
       if (controller.signal.aborted) return;
       const message = messageOf(cause, "Could not load posts from AniList.");
+      // A feed already showing posts keeps them; the error shows above them with Try Again.
       patch(which, mode === "more" ? { loadingMore: false, appendError: message } : { loading: false, refreshing: false, loaded: true, error: message });
+      if (mode !== "more") fetchedAt.current[which] = 0;
     } finally {
       if (requests.current[which] === controller) delete requests.current[which];
     }
@@ -233,12 +249,16 @@ export default function Community() {
   // Open a feed from its saved first page, then refresh it if that copy is old.
   const open = useCallback(async (which: FeedTab, signal: AbortSignal) => {
     const state = held.current[which];
-    if (state.loaded && !stale.current.has(which)) return;
+    // Age alone refreshes a feed only while it shows its first page near the top; one scrolled further keeps its pages
+    // (pull to refresh still works) rather than snapping back to page 1.
+    const old = Date.now() - fetchedAt.current[which] >= FEED_FRESH_MS && state.page <= 1 && (offsets.current[which] ?? 0) < 400;
+    if (state.loaded && !stale.current.has(which) && (!old || state.error || requests.current[which] || (which !== "Global" && !viewerId))) return;
     if (!state.posts.length) {
       const pending = requests.current;
       const saved = await readCachedFeed(viewerId, which, feedKey);
       if (signal.aborted || pending !== requests.current || requests.current[which] || held.current[which] !== state) return;
       if (saved && !held.current[which].posts.length) {
+        fetchedAt.current[which] = saved.at;
         patch(which, { posts: saved.posts, page: 1, hasMore: saved.hasMore, loaded: true });
         if (feedFresh(saved) && !stale.current.has(which)) return;
       }
@@ -258,7 +278,7 @@ export default function Community() {
     const controller = new AbortController();
     void open(tab, controller.signal);
     return () => controller.abort();
-  }, [focused, tab, open]);
+  }, [focused, tab, open, resumes]);
 
   const changeFilter = (next: FeedFilter) => {
     if (next === filter) return;

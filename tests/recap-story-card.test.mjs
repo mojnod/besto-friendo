@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { loadModule } from "./helpers/chart-mocks.mjs";
 
 const jsx = (type, props) => ({ type, props });
 const compile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -30,7 +31,7 @@ function card(kind, format, props = {}) {
     "../design/besto-wash": { StaticWash: "StaticWash", lift: (color) => color },
     react, "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": { View: "View", Text: "Text" },
     "expo-image": { Image: "Image" }, "expo-linear-gradient": { LinearGradient: "LinearGradient" },
-    "../design/ui": { useUI: () => ({ c, s: {} }) }, "../design/grain": { Grain: "Grain" }, "../design/aurora": { Aurora: "Aurora" }, "../data/recap-story": story, "../data/chart-colors": colors, "../data/rating-buckets": buckets,
+    "../design/ui": { useUI: () => ({ c, s: {} }) }, "../design/grain": { Grain: "Grain" }, "../design/aurora": { Aurora: "Aurora" }, "../data/recap-story": story, "../data/chart-colors": colors, "../data/rating-buckets": buckets, "../data/score-format": loadModule("src/data/score-format.ts"),
     "./wordmark": { Wordmark: "Wordmark" }, "../design/fonts": { DISPLAY_FONT: "BricolageGrotesque_800ExtraBold" }, "../data/anime-persona": { personaFamily: () => null }, "../design/persona-colors": { personaTagColors: () => ({ text: "#87B8FF", background: "#182B46" }) },
   };
   const exports = {};

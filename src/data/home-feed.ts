@@ -359,7 +359,7 @@ async function loadHomeRecommendations(userId: string, revision: number, reshuff
       const media = node?.mediaRecommendation;
       if (!media || media.isAdult) continue;
       const [anime] = rememberMedia([media]);
-      const candidate = bySource.get(anime.id) ?? { title: anime, sources: [] };
+      const candidate: RecommendationCandidate & { title: Anime } = bySource.get(anime.id) ?? { title: anime, sources: [] };
       candidate.sources.push({ id: row.id, rating: node?.rating ?? 0 });
       bySource.set(anime.id, candidate);
     }

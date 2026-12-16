@@ -120,6 +120,8 @@ export const ICON_GLYPHS = {
   remove: "dash",
   "remove-circle-outline": "diff-removed",
   "reorder-three-outline": "grabber",
+  /** The Rating Board: stacked rows, like a tier list. */
+  "tier-list": "rows",
   "ribbon-outline": "trophy",
   scale: "law",
   search: "search",

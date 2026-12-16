@@ -60,6 +60,7 @@ test("the Home hero and slim row keep the next log action independent of reader 
     "../data/reported-chapter": { useChapterNote: () => "Ch 897" },
     "../data/languages": { useStrings: () => key => key },
     "../design/ui": { useUI: () => ({ c: {}, s: {} }) }, "../design/fonts": { heavy: () => ({}) },
+    "./hold-repeat": { useHoldRepeat: () => ({}) },
   });
   const anime = { title: "Kingdom", kind: "manga", watched: 704, episodes: 0 };
   const labels = node => Array.isArray(node) ? node.flatMap(labels) : node?.props ? [node.props.accessibilityLabel, ...labels(node.props.children)] : [];
@@ -68,4 +69,16 @@ test("the Home hero and slim row keep the next log action independent of reader 
     assert.ok(rendered.some(label => label?.includes("704") && label.includes("Ch 897")));
     assert.ok(rendered.includes("Log chapter 705 of Kingdom"));
   }
+});
+
+test("the log buttons stop at the latest chapter readers have logged, and only for manga still running", async () => {
+  const { reportedChapter, chapterNotOut, latestReportedChapter } = setup(async () => ({ m0: page("901", "897", "855 - 897") }));
+  const manga = { id: 46765, kind: "manga", airing: true, watched: 0 };
+  assert.equal(chapterNotOut(manga, 896), false, "nothing is known before the lookup");
+  await reportedChapter(manga.id);
+  assert.equal(latestReportedChapter(manga), 897);
+  assert.equal(chapterNotOut(manga, 896), false);
+  assert.equal(chapterNotOut(manga, 897), true);
+  assert.equal(chapterNotOut({ ...manga, airing: false }, 897), false);
+  assert.equal(chapterNotOut({ ...manga, kind: "anime" }, 897), false);
 });

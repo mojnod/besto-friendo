@@ -60,7 +60,7 @@ test("titles save a few at a time from their own entry; done ones are skipped, u
   assert.equal(result.skipped, 1, "2 was already watched");
   assert.deepEqual(plain(result.failed.map((item) => [item.anime.id, item.message])), [[4, "not aired"], [6, "Your library changed on another screen or device."]]);
   assert.deepEqual(progress, [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.ok(m.peak() <= 3, "never more than three saves at once");
+  assert.ok(m.peak() <= 10, "never more than one batched write (ten saves) at once");
   const three = m.saves.find((save) => save.id === 3);
   assert.deepEqual(plain(three.previous), { ...empty, status: "watching", episodes: 4 }, "saved from its own current entry");
   assert.equal(three.total, 12, "the episode count goes along, so completing fills progress");

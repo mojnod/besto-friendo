@@ -468,7 +468,20 @@ export async function saveQuickLogEntry(userId: string, mediaId: number, previou
 }
 
 const progressWrites = new Map<string, Promise<unknown>>();
-export async function logNextQuickLogEpisode(anime: Anime) {
+export function logNextQuickLogEpisode(anime: Anime) {
+  return writeQuickLogProgress(anime, (saved) => nextQuickLogProgress({ episodes: anime.episodes, watched: saved }));
+}
+
+/**
+ * Log up to `target` episodes (or chapters) in one save: several taps of a log button land as one write. Progress only
+ * moves forward here, so a tap counted from a list that was behind never takes away an episode saved elsewhere.
+ */
+export function logQuickLogProgressTo(anime: Anime, target: number) {
+  const capped = Math.max(0, anime.episodes > 0 ? Math.min(target, anime.episodes) : target);
+  return writeQuickLogProgress(anime, (saved) => Math.max(saved, capped));
+}
+
+async function writeQuickLogProgress(anime: Anime, progressFrom: (saved: number) => number) {
   const userId = await quickLogSession();
   if (!userId) throw new Error("Your session expired. Sign in with AniList again to update progress.");
   const key = entryCacheKey(userId, anime.id);
@@ -476,7 +489,7 @@ export async function logNextQuickLogEpisode(anime: Anime) {
   const write = (progressWrites.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
     if (generation !== libraryGeneration) throw new Error("Your session changed. Sign in again.");
     const previous = getFreshQuickLogEntry(userId, anime.id) ?? await loadQuickLogEntry(userId, anime.id);
-    const episodes = nextQuickLogProgress({ episodes: anime.episodes, watched: previous.episodes });
+    const episodes = progressFrom(previous.episodes);
     const status: QuickLogStatus = anime.episodes > 0 && episodes >= anime.episodes ? "completed" : "watching";
     const next = { ...previous, status, episodes };
     if (next.episodes === previous.episodes && next.status === previous.status) return null;
@@ -659,8 +672,11 @@ async function fetchLibrary(userId: string, generation: number, priority: GqlOpt
   const extra = unlisted.length ? await import("./anilist/media-cache").then(({ getMedia }) => getMedia(unlisted)).catch(() => null) : null;
   if (generation !== libraryGeneration) return [];
   if (revision !== libraryRevisions.get(userId)) {
+    // A write landed while the list was downloading: read it once more, then settle for what is held (or this copy).
     if (force && retries < 1) return fetchLibrary(userId, generation, priority, true, retries + 1);
-    return libraryCache.get(userId) ?? fetchLibrary(userId, generation, priority, force, retries + 1);
+    const held = libraryCache.get(userId);
+    if (held) return held;
+    if (retries < 1) return fetchLibrary(userId, generation, priority, force, retries + 1);
   }
   const prefix = `${userId}:`;
   for (const key of metaCache.keys()) {

@@ -33,6 +33,7 @@ function setup(library, overrides = {}, readRewatches = async () => new Set()) {
     "expo-router": { router: { push: (route) => routes.push(route) } },
     "../data/profile-library": data, "../data/profile-stats": stats,
     "../data/rating-buckets": loadModule("src/data/rating-buckets.ts"),
+    "../data/score-format": loadModule("src/data/score-format.ts"),
     "../data/library-rewatches": { loadRewatchingTitles: readRewatches },
     "../data/use-page-preference": { usePagePreference: (key) => react.useState(key === "profileLibrarySort" ? "Recently updated" : "all") },
     "../design/rating-grid-window": loadModule("src/design/rating-grid-window.ts"),
@@ -132,18 +133,18 @@ test("search and choosing a watch status reveal matches from folded sections", (
 
 test("only Watching, Dropped and On hold posters show episode numbers without repeating status labels", () => {
   for (const status of ["watching", "dropped", "on_hold", "completed", "planned", null]) {
-    const world = setup([anime(1, status, { score: 8.75 })]);
+    const world = setup([anime(1, status, { score: 8.7 })]);
     const poster = world.render().poster(0);
     const progress = ["watching", "dropped", "on_hold"].includes(status);
     assert.equal(textsOf(poster).includes("3/12 eps"), progress, String(status));
     assert.equal(poster.props.accessibilityLabel.includes("3/12 eps"), progress);
-    assert.ok(textsOf(poster).includes("8.75"), "precise ratings remain visible");
+    assert.ok(textsOf(poster).includes("8.7"), "ratings show in the member's scoring system");
     assert.equal(textsOf(poster).includes(data.profileLibraryStatus(status)), false, "section headers carry the visible status");
   }
 });
 
 test("visitors can filter, search, clear and sort the profile owner's full library", () => {
-  const library = [anime(1), anime(2, "planned", { title: "Zeta" }), anime(3, "planned", { title: "Alpha", score: 8.75 }), anime(4, null)];
+  const library = [anime(1), anime(2, "planned", { title: "Zeta" }), anime(3, "planned", { title: "Alpha", score: 8.7 }), anime(4, null)];
   const world = setup(library);
   let { tree, items } = world.render();
   assert.equal(items.length, 4);
@@ -193,10 +194,10 @@ test("all eight profile statuses stay in a dropdown and inline Reset clears stat
 });
 
 test("posters show progress, precise ratings and status, and open the title without editing a library", () => {
-  const world = setup([anime(5, "on_hold", { score: 8.75 })]);
+  const world = setup([anime(5, "on_hold", { score: 8.7 })]);
   const rendered = world.render(), poster = rendered.poster(0);
-  assert.equal(poster.props.accessibilityLabel, "Anime 0005, On hold, 3/12 eps, rated 8.75");
-  assert.ok(textsOf(poster).includes("8.75"));
+  assert.equal(poster.props.accessibilityLabel, "Anime 0005, On hold, 3/12 eps, rated 8.7");
+  assert.ok(textsOf(poster).includes("8.7"));
   assert.ok(textsOf(poster).includes("3/12 eps"));
   poster.props.onPress();
   assert.equal(world.routes[0].pathname, "/anime/[id]");
@@ -206,13 +207,13 @@ test("posters show progress, precise ratings and status, and open the title with
 test("rewatch badges use one batched lookup and appear only on currently watching posters", async () => {
   const reads = [];
   let rewatching = new Set([1, 2]);
-  const world = setup([anime(1, "watching", { score: 8.75 }), anime(2, "completed"), anime(3, "planned"), anime(4, "watching")],
+  const world = setup([anime(1, "watching", { score: 8.7 }), anime(2, "completed"), anime(3, "planned"), anime(4, "watching")],
     { ownProfile: true, signedIn: true, userId: "me" }, async (userId, ids) => { reads.push({ userId, ids: [...ids] }); return rewatching; });
   let rendered = await world.flush();
   assert.deepEqual(reads, [{ userId: "me", ids: [1, 4] }]);
   const index = rendered.posters.findIndex((node) => node.props.anime.id === 1);
   const poster = rendered.poster(index);
-  assert.match(poster.props.accessibilityLabel, /Rewatching, 3\/12 eps, rated 8.75/);
+  assert.match(poster.props.accessibilityLabel, /Rewatching, 3\/12 eps, rated 8.7/);
   assert.ok(all(poster).some((node) => node.type === "Icon" && node.props.name === "refresh-outline"));
   assert.equal(rendered.posters.find((node) => node.props.anime.id === 2).props.rewatching, false);
   assert.equal(rendered.posters.find((node) => node.props.anime.id === 4).props.rewatching, false);

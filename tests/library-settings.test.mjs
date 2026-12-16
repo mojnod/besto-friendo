@@ -30,6 +30,10 @@ function settings(saved = Promise.resolve(4)) {
     "../data/library-layout": { DEFAULT_LIBRARY_COLUMNS: 4 },
     "../data/library-preferences": { defaultLibraryPreferences: { showRatings: true }, loadLibraryPreferences: async () => ({ showRatings: false }), loadLibraryColumns: () => saved, saveLibraryColumns: (value) => writes.push(value), saveLibraryPreferences: (value) => ratings.push(value) },
     "../data/search-preferences": { defaultSearchPreferences: { showTitles: false }, loadSearchPreferences: async () => ({ showTitles: false }) },
+    "../data/score-format": { SCORE_FORMATS: ["POINT_100", "POINT_10_DECIMAL", "POINT_10", "POINT_5", "POINT_3"], SCORE_FORMAT_LABELS: {}, useScoreFormat: () => "POINT_10_DECIMAL" },
+    "../data/session": { currentSession: () => null, saveScoreFormat: async () => undefined },
+    "../data/app-data": { useLibraryData: () => ({ refreshLibrary: async () => undefined }), useNoticeActions: () => ({ showNotice() {} }) },
+    "../data/error-message": { messageOf: (_cause, fallback) => fallback },
     "../data/episode-reaction-prompt": { useEpisodePromptSetting: () => [true, () => {}] },
     "../data/use-page-preference": { usePagePreference: (key) => {
       const [value, setValue] = react.useState(key === "showPosterStatuses");
