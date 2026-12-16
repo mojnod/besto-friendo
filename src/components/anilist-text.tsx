@@ -1228,7 +1228,9 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true }
   let runHasContent = false;
   let gallery: Extract<AniListPart, { kind: "image" }>[] = [];
   let galleryBreaks = 0;
-  const textStyle = align === "left" ? style : [style, { textAlign: align }];
+  // Centred and right-aligned text spans the whole width and aligns inside it: shrunk to its measured width, Android can
+  // draw a line that only just fits a hair narrower and push its last word onto a line that never shows.
+  const textStyle = align === "left" ? style : [style, { textAlign: align, alignSelf: "stretch" as const }];
   const justify = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
   const flushText = () => {
     // A run of nothing but line breaks or whitespace between pictures is spacing, not text.
@@ -1328,7 +1330,7 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true }
     else { flush(); blocks.push(<Spoiler key={`s${index}`} parts={part.parts} label={part.label} style={textStyle} maxWidth={maxWidth} visible={visible} />); }
   });
   flush();
-  return <View style={{ gap: 2, alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "stretch" }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
+  return <View style={{ gap: 2, alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "stretch", ...(align !== "left" ? { alignSelf: "stretch" as const } : {}) }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
 }
 
 const RELEASE_STATUS: Record<string, string> = {
