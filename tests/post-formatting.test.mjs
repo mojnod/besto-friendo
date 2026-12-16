@@ -381,3 +381,9 @@ test("pictures read their own width and sit centred right after ~~~", () => {
   assert.deepEqual(plain(center), { kind: "center", parts: [{ kind: "image", url: "https://a.co/x.gif", width: null }] });
   assert.equal(text.parseAniListText("a&zwj;b")[0].text, "a‍b");
 });
+
+test("a picture linked to a short anilist.co address opens it", () => {
+  const parts = plain(text.parseAniListText("[img198(https://a.co/x/preview) ](/activity/1227329795) [img170(https://a.co/y/preview) ](/activity/1227154196)"));
+  assert.deepEqual(parts.filter((part) => part.kind === "image").map((part) => part.link), ["https://anilist.co/activity/1227329795", "https://anilist.co/activity/1227154196"]);
+  assert.ok(!parts.some((part) => part.kind === "text" && part.text.trim()));
+});

@@ -736,6 +736,8 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
       const sizeMatch = /^(\d+(?:\.\d+)?(?:px|%)?)$/i.exec(rawWidth);
       return `img${sizeMatch?.[1] ?? ""}(${src})`;
     })
+    // A link to /activity/1 (no site) is on anilist.co, so pictures inside it link there too.
+    .replace(/\]\(\s*(\/(?!\/)[^()\s]*)\s*\)/g, "](https://anilist.co$1)")
     // Markdown's own picture, ![alt](url), as AniList's img(url); [![](url)](link) then reads as a linked picture.
     .replace(/(?<!(?:^|[^~])~)!\[[^\]]*\]\(\s*<?((?:https?:)?\/\/(?:[^()\s>]|\([^()\s>]*\))+)>?(?:\s+(?:"[^"]*"|\x27[^\x27]*\x27))?\s*\)/gi, "img($1)")
     .replace(
