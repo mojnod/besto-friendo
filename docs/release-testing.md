@@ -15,7 +15,7 @@ The earlier EAS development APK uses the previous native dependencies. This smok
 Play release. Signed-in upgrade, OAuth, authenticated reads, library write, session persistence and
 feature-specific device checks remain outstanding.
 
-Every native build must pass a development-build check before it goes to Play Console (AGENTS.md). One entry per
+Every native build must pass a development-build check before it goes to Play Console. One entry per
 check, newest first. Unit tests, typecheck, a JavaScript export and Expo Go do not count.
 
 ## 2026-12-10 — 1.0.0 closed testing (versionCode 7 released; versionCode 8 queued)

@@ -75,7 +75,7 @@ Install the APK, then run `npx expo start` to serve JavaScript to it from this c
 eas build --platform android --profile production
 ```
 
-Every native release must be tested in a development build first; see [AGENTS.md](AGENTS.md).
+Every native release must be tested in a development build first; see [docs/release-testing.md](docs/release-testing.md).
 
 **A JavaScript-only fix** can go to installed apps with EAS Update:
 
