@@ -18,6 +18,7 @@ import { ScheduleCalendarPreview } from "./schedule-calendar";
 import { ReviewPreview } from "./review-preview";
 import { usePosterQuickAction } from "./poster-quick-actions";
 import { askChapterNotOut, progressNotice, useProgressTaps } from "./progress-taps";
+import { kindOf, wordsFor } from "../data/media-words";
 import { chapterNotOut } from "../data/reported-chapter";
 import { useEventCallback } from "../design/use-event-callback";
 import { ContinueTrackingCard, ContinueTrackingHero, ContinueTrackingList, FollowShowsCard } from "./continue-tracking-card";
@@ -206,12 +207,12 @@ export function TodayFeed({ activePane, pageSwipeGesture, refreshToken = 0, onRe
 
   // Taps add up on screen at once and are saved together when they stop.
   const progressTaps = useProgressTaps({
-    onSaved: ({ from, entry }) => showNotice(progressNotice("episode", from, entry.episodes)),
+    onSaved: ({ anime, from, entry }) => showNotice(progressNotice(wordsFor(kindOf(anime)).unit, from, entry.episodes)),
     onError: setTrackerError,
   });
   function logTrackerEpisode(anime: Anime) {
     setTrackerError("");
-    if (!signedIn) { setTrackerError("Sign in to update your episode progress."); return; }
+    if (!signedIn) { setTrackerError(`Sign in to update your ${wordsFor(kindOf(anime)).unit} progress.`); return; }
     progressTaps.tap(anime);
   }
   // Holding + keeps logging, up to the latest episode that is out; one past that still asks first, by a tap.
