@@ -30,6 +30,13 @@ const tabs = ["Following", "Global", "You"] as const satisfies readonly FeedTab[
 const FILTER_LABELS: Record<FeedFilter, string> = { all: "Everything", text: "Posts", list: "List Updates", anime: "Anime Updates", manga: "Manga Updates", forum: "Forum Threads" };
 const FILTERS = Object.keys(FILTER_LABELS) as FeedFilter[];
 const FEED_BOTTOM_CLEARANCE = 124;
+/**
+ * How far down a feed must be scrolled before it keeps the shown post in place as rows above it change size.
+ * Near the top there is nothing above to hold, and anchoring there pins the empty space below the header
+ * instead, so arriving posts pushed the feed down on first load.
+ */
+const ANCHOR_AFTER = 400;
+const ANCHOR = { minIndexForVisible: 0 } as const;
 
 type FeedState = { posts: FeedPost[]; page: number; hasMore: boolean; loaded: boolean; loading: boolean; loadingMore: boolean; refreshing: boolean; error: string; appendError: string };
 const emptyFeed: FeedState = { posts: [], page: 0, hasMore: true, loaded: false, loading: false, loadingMore: false, refreshing: false, error: "", appendError: "" };
@@ -129,6 +136,7 @@ export default function Community() {
     visibility.update(which, next);
   }] as const)));
   const offsets = useRef<Record<FeedTab, number>>({ Following: 0, Global: 0, You: 0 });
+  const [anchored, setAnchored] = useState<Record<FeedTab, boolean>>({ Following: false, Global: false, You: false });
   const chrome = useScrollChromeActions();
   const blockedVersion = useBlockedUsers();
 
@@ -207,7 +215,11 @@ export default function Community() {
     router.setParams({ section: undefined });
   }, [requested]));
 
-  const onScroll = useChromeScroll((offset) => { offsets.current[tab] = offset; }, tab, !paneOpen, undefined, CHROME_STACK_HEIGHT);
+  const onScroll = useChromeScroll((offset) => {
+    offsets.current[tab] = offset;
+    const away = offset > ANCHOR_AFTER;
+    setAnchored((current) => current[tab] === away ? current : { ...current, [tab]: away });
+  }, tab, !paneOpen, undefined, CHROME_STACK_HEIGHT);
   useRegisterScrollToTop((animated) => scrollRefs.current.get(tab)?.scrollToOffset({ offset: 0, animated }));
 
   const patch = useCallback((which: FeedTab, change: Partial<FeedState> | ((state: FeedState) => Partial<FeedState>)) => {
@@ -360,8 +372,8 @@ export default function Community() {
         initialNumToRender={5}
         maxToRenderPerBatch={4}
         windowSize={5}
-        // Keep the visible post anchored when pictures in earlier rows finish loading.
-        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 0 }}
+        // Keep the visible post anchored when pictures in earlier rows finish loading, once scrolled into the feed.
+        maintainVisibleContentPosition={anchored[which] ? ANCHOR : undefined}
         removeClippedSubviews={false}
         onEndReached={() => { if (state.loaded && state.hasMore && !state.loading && !state.loadingMore && !state.appendError && posts.length) void load(which, state.page + 1, "more"); }}
         onEndReachedThreshold={0.6}
