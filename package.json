@@ -1,7 +1,7 @@
 {
   "name": "besto-friendo",
   "main": "index.js",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "license": "GPL-3.0-only",
   "dependencies": {
     "@expo-google-fonts/bricolage-grotesque": "^0.4.2",

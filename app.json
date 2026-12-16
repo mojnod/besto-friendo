@@ -2,7 +2,7 @@
   "expo": {
     "scheme": "besto",
     "backgroundColor": "#0B0B0D",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
