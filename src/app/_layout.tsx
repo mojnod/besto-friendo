@@ -24,6 +24,7 @@ import * as SystemUI from "expo-system-ui";
 import { OnboardingFlow } from "../components/onboarding-flow";
 import { Notice } from "../components/app-ui";
 import { DialogHost } from "../design/dialog";
+import { ImageViewerHost } from "../components/image-viewer";
 import { PosterQuickActionsProvider } from "../components/poster-quick-actions";
 import { loadProgressJumps } from "../data/activity-progress";
 import { ONBOARDING_KEY } from "../data/onboarding";
@@ -248,6 +249,7 @@ function Navigation() {
           </Stack>
           <Notice />
           <DialogHost />
+          <ImageViewerHost />
           <AiringAlerts />
         </View>
       </PosterQuickActionsProvider>

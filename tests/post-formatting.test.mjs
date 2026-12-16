@@ -8,6 +8,7 @@ const text = loadModule("src/components/anilist-text.tsx", {
   react: reactMock,
   "react-native": { Linking: { openURL: async (url) => { openedExternal.push(url); } } },
   "expo-router": { router: { push: (target) => { pushed.push(target); } } },
+  "../data/image-url": loadModule("src/data/image-url.ts"),
 });
 const composer = loadModule("src/components/post-composer.tsx", { "./anilist-text": text });
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -226,7 +227,7 @@ test("parseAniListRoute maps AniList URLs in-app and returns null for external U
   });
   assert.deepEqual(plain(text.parseAniListRoute("https://anilist.co/activity/987654")), {
     pathname: "/post/[key]",
-    params: { key: "activity:987654" },
+    params: { key: "987654" },
   });
   assert.deepEqual(plain(text.parseAniListRoute("https://anilist.co/forum/thread/555/comment/888")), {
     pathname: "/forum/[id]",
@@ -265,4 +266,65 @@ test("styled bio spans reuse the supported inline formats", () => {
   const [part] = text.parseAniListText('<span style="font-weight:700;font-style:italic;text-decoration:underline">Hello</span>');
   assert.equal(part.text, "Hello");
   assert.ok(part.bold && part.italic && part.underline);
+});
+
+const words = (parts) => parts.flatMap((part) => part.parts ? words(part.parts) : part.kind === "text" ? [part.text] : []).join("");
+
+test("headings need no space after the #s and can sit around a centred block", () => {
+  const [heading] = text.parseAniListText("#Title");
+  assert.deepEqual([heading.text, heading.heading, heading.headingLevel], ["Title", true, 1]);
+  const parts = text.parseAniListText("#__~~~Anime I Plan To Watch __\n#~~~~~~___(Winter 2027)~~~___\n##~~~Thanks for the nomination~~~");
+  assert.deepEqual(plain(parts.map((part) => part.kind)), ["center", "center", "center"]);
+  assert.equal(words(parts), "Anime I Plan To Watch (Winter 2027)Thanks for the nomination");
+  assert.ok(!words(parts).includes("#") && !words(parts).includes("_"));
+  const [title, season, thanks] = parts.map((part) => part.parts[0]);
+  assert.ok(title.bold && title.headingLevel === 1);
+  assert.ok(season.bold && season.italic && season.headingLevel === 1);
+  assert.equal(thanks.headingLevel, 2);
+  const [inside] = text.parseAniListText("~~~# My __List__~~~");
+  assert.ok(inside.parts.every((part) => part.headingLevel === 1));
+  assert.equal(words([inside]), "My List");
+});
+
+test("a link in brackets keeps the brackets as text and opens the post in the app", () => {
+  const parts = text.parseAniListText("Nominated [[POST](https://anilist.co/activity/1226355943)]");
+  assert.deepEqual(plain(parts), [
+    { kind: "text", text: "Nominated [" },
+    { kind: "link", text: "POST", url: "https://anilist.co/activity/1226355943" },
+    { kind: "text", text: "]" },
+  ]);
+  assert.deepEqual(plain(text.parseAniListRoute("https://anilist.co/activity/1226355943")), { pathname: "/post/[key]", params: { key: "1226355943" } });
+});
+
+test("a link around pictures and several lines links each piece and leaves no HTML behind", () => {
+  const parts = text.parseAniListText('<a href="https://decomytree.net/t/x"> img15(https://e.co/a.gif) ↪ DECORATE ↩ img15(https://e.co/a.gif)\nimg250(https://e.co/tree.png)</a>');
+  const flat = parts.flatMap((part) => part.parts ?? [part]);
+  assert.ok(!words(parts).includes("<") && !words(parts).includes("href"));
+  assert.deepEqual(plain(flat.filter((part) => part.kind === "image").map((part) => part.link)), Array(3).fill("https://decomytree.net/t/x"));
+  assert.deepEqual(plain(flat.filter((part) => part.kind === "link")), [{ kind: "link", text: "↪ DECORATE ↩", url: "https://decomytree.net/t/x" }]);
+});
+
+test("bare AniList title links become title cards, other links stay links", () => {
+  const parts = text.parseAniListText("~~~https://anilist.co/anime/189323/Shangri-La-Frontier-Season-3/\nhttps://anilist.co/manga/30013\nhttps://anilist.co/user/someone~~~");
+  const inner = parts[0].parts.filter((part) => part.kind !== "break");
+  assert.deepEqual(plain(inner), [
+    { kind: "media", id: 189323, type: "anime", url: "https://anilist.co/anime/189323/Shangri-La-Frontier-Season-3/" },
+    { kind: "media", id: 30013, type: "manga", url: "https://anilist.co/manga/30013" },
+    { kind: "link", text: "https://anilist.co/user/someone", url: "https://anilist.co/user/someone" },
+  ]);
+  const [linked] = text.parseAniListText("[Frieren](https://anilist.co/anime/154587)");
+  assert.equal(linked.kind, "link");
+});
+
+test("title cards describe the format, status and season", () => {
+  const t = (value) => value;
+  assert.equal(text.mediaCardDetails({ type: "TV", releaseStatus: "NOT_YET_RELEASED", season: "Winter", year: 2027 }, t), "TV · Not Yet Released · Winter 2027");
+  assert.equal(text.mediaCardDetails({ kind: "manga", type: "MANGA", releaseStatus: "RELEASING", season: "Spring", year: 2019 }, t), "Manga · Releasing · 2019");
+  assert.equal(text.postLinkColor("#0B0B0D"), "#3DB4F2");
+  assert.equal(text.postLinkColor("#FFFFFF"), "#1C7FB8");
+});
+
+test("plain http pictures load over https, as Chrome upgrades them on anilist.co", () => {
+  const [picture] = text.parseAniListText("img250(http://i.ibb.co/m5tw3Y6L/a.jpg)");
+  assert.equal(picture.url, "https://i.ibb.co/m5tw3Y6L/a.jpg");
 });

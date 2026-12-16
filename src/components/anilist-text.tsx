@@ -1,12 +1,25 @@
 import { useStrings } from "../data/languages";
 import { Translatable } from "./translation";
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from "react-native";
 import { router } from "expo-router";
 import { useUI } from "../design/ui";
 import { youtubeThumbnail, youtubeVideoId } from "../data/youtube";
 import { VideoPreview } from "./video-preview";
 import { FadeImage } from "./fade-image";
+import { CoverImage } from "./cover-image";
+import { openImageViewer, showImageActions } from "./image-viewer-model";
+import { normaliseImageUrl } from "../data/image-url";
+import { cachedMedia, getOneMedia } from "../data/anilist/media-cache";
+import { type Anime } from "../data/anime";
+
+/** AniList's link blue, a shade darker on a light background so it stays readable on white. */
+export function postLinkColor(background: string | undefined): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(background ?? "")?.[1];
+  if (!hex) return "#3DB4F2";
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#1C7FB8" : "#3DB4F2";
+}
 
 /** Shapes of pictures already loaded, by link, so a picture keeps its height when it is drawn again. */
 const RATIOS = new Map<string, number>();
@@ -31,6 +44,7 @@ function rememberRatio(url: string, ratio: number) {
 export type AniListPart =
   | ({ kind: "text"; text: string; heading?: boolean; headingLevel?: number } & TextStyleFlags)
   | { kind: "link"; text: string; url: string }
+  | { kind: "media"; id: number; type: "anime" | "manga"; url: string }
   | { kind: "image"; url: string; width: number | null; widthPercent?: number; link?: string }
   | { kind: "center"; parts: AniListPart[] }
   | { kind: "right"; parts: AniListPart[] }
@@ -81,7 +95,7 @@ export function parseAniListRoute(url: string): AniListRoute | null {
     }
   }
   if (head === "activity" && second && /^\d+$/.test(second) && parts.length === 2) {
-    return { pathname: "/post/[key]", params: { key: `activity:${second}` } };
+    return { pathname: "/post/[key]", params: { key: second } };
   }
   if (head === "forum" && second?.toLowerCase() === "thread" && third && /^\d+$/.test(third)) {
     return { pathname: "/forum/[id]", params: { id: third } };
@@ -101,7 +115,9 @@ export function openAniListUrl(url: string) {
 const MEDIA = /\[\s*(img)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*((?:[^()\s]|\([^()\s]*\))+)\s*\)\s*\]\(\s*(https?:\/\/[^)\s]+)\s*\)|(img|webm|youtube)(\d+(?:\.\d+)?(?:px|%)?)?\(\s*((?:[^()\s]|\([^()\s]*\))+)\s*\)/gi;
 const CENTER = /~~~([\s\S]*?)~~~/g;
 const SPOILER = /~!([\s\S]*?)!~/g;
-const LINK_MD = /\[([^\]]+)\]\(\s*(https?:\/\/[^)\s]+)\s*\)/g;
+const LINK_MD = /\[([^[\]]+)\]\(\s*(https?:\/\/[^)\s]+)\s*\)/g;
+/** A bare anilist.co title link, which AniList draws as a small card. */
+const MEDIA_LINK = /^https?:\/\/(?:www\.)?anilist\.co\/(anime|manga)\/(\d+)(?:\/[^\s/?#]*)?\/?$/i;
 const LINK_HTML = /<a\b[^>]*?\bhref\s*=\s*(?:"(\s*https?:\/\/[^"]+\s*)"|'(\s*https?:\/\/[^']+\s*)'|(\s*https?:\/\/[^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
 const URL = /(https?:\/\/[^\s<>()\uE000]+[^\s<>().,!?;:'"\uE000])/g;
 
@@ -140,6 +156,11 @@ type ParseContext = {
   inlineRe: RegExp;
   detailRe: RegExp;
   rightRe: RegExp;
+  headingRe: RegExp;
+  /** A line holding nothing but a heading marker and bold or italic markers. */
+  markersRe: RegExp;
+  /** The heading level of the line being read, carried across pictures and links on that line. */
+  heading: number;
 };
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -157,7 +178,9 @@ function pushPlain(text: string, out: AniListPart[], style: TextStyleFlags) {
       const clean = decode(text.slice(at, match.index).replace(LEFTOVER_TAG, ""));
       if (clean) out.push({ kind: "text", text: clean, ...style });
     }
-    out.push({ kind: "link", text: match[1], url: match[1] });
+    const title = MEDIA_LINK.exec(match[1]);
+    if (title) out.push({ kind: "media", id: Number(title[2]), type: title[1].toLowerCase() as "anime" | "manga", url: match[1] });
+    else out.push({ kind: "link", text: match[1], url: match[1] });
     at = match.index + match[0].length;
   }
   if (at < text.length) {
@@ -168,6 +191,8 @@ function pushPlain(text: string, out: AniListPart[], style: TextStyleFlags) {
 
 function inline(text: string, out: AniListPart[], style: TextStyleFlags = {}, ctx: ParseContext) {
   // Markers nest (bold inside a strikethrough, and so on), so each one's inside is read again with its style added.
+  // ___both___ and ***both*** are bold and italic at once.
+  text = text.replace(/(___|\*\*\*)(?![\s_*])([\s\S]+?)(?<![\s_*])\1/g, "<b><i>$2</i></b>");
   let at = 0;
   for (const match of text.matchAll(INLINE)) {
     if (match.index > at) urls(text.slice(at, match.index), out, style, ctx);
@@ -231,7 +256,12 @@ function emitLine(text: string, out: AniListPart[], style: TextStyleFlags, ctx: 
 function lines(text: string, out: AniListPart[], ctx: ParseContext) {
   const rows = text.replace(/<br\s*\/?>/gi, "\n").replace(/~~~/g, "").split("\n");
   const clean = (value: string) => value.replace(/<\/?(center|p|div|span|h\d)\b[^>]*>/gi, "");
-  rows.forEach((row, index) => {
+  rows.forEach((raw, index) => {
+    let row = raw;
+    // A heading runs to the end of its line, so the line after a picture in it is still heading text.
+    if (index > 0) ctx.heading = 0;
+    const marked = ctx.headingRe.exec(row);
+    if (marked) { ctx.heading = Number(marked[1]); row = row.slice(marked[0].length); }
     if (/^\s*(-{3,}|\*{3,}|_{3,}|\+{3,})\s*$/.test(row)) { out.push({ kind: "rule" }); return; }
     // Lines starting with > (or &gt;, as AniList sends it) join into one quote block.
     const quote = /^\s*(?:>|&gt;)\s?(.*)$/.exec(row);
@@ -242,10 +272,9 @@ function lines(text: string, out: AniListPart[], ctx: ParseContext) {
       return;
     }
     const rowIsBlockOnly = ctx.blockSingleRe.test(row);
-    const canBreakAfterLast = last != null && (last.kind === "text" || last.kind === "link" || last.kind === "image" || last.kind === "video" || last.kind === "break");
+    const canBreakAfterLast = last != null && (last.kind === "text" || last.kind === "link" || last.kind === "media" || last.kind === "image" || last.kind === "video" || last.kind === "break");
     if (index > 0 && canBreakAfterLast && !rowIsBlockOnly) out.push({ kind: "break" });
-    const heading = /^\s*(#{1,6})\s+(.*)$/.exec(row);
-    if (heading) { emitLine(clean(heading[2]), out, { heading: true, headingLevel: heading[1].length }, ctx); return; }
+    if (ctx.heading) { emitLine(clean(row), out, { heading: true, headingLevel: ctx.heading }, ctx); return; }
     const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(row);
     if (bullet) { out.push({ kind: "text", text: `${bullet[1]}•  ` }); emitLine(clean(bullet[2]), out, {}, ctx); return; }
     const ordered = /^(\s*)(\d+)\.\s+(.*)$/.exec(row);
@@ -263,7 +292,7 @@ function media(text: string, out: AniListPart[], ctx: ParseContext) {
     const sizeText = (linked ? match[2] : match[6]) ?? "";
     const size = sizeText ? Number.parseFloat(sizeText) : NaN;
     const isPercent = sizeText.endsWith("%");
-    const target = decode(linked ? match[3] : match[7]).replace(/^\/\//, "https://");
+    const target = normaliseImageUrl(decode(linked ? match[3] : match[7]));
     const width = Number.isFinite(size) && size > 0 && !isPercent ? size : null;
     const widthPercent = Number.isFinite(size) && size > 0 && isPercent ? Math.min(100, size) : undefined;
     if (kind === "img" && /^https?:\/\//i.test(target)) {
@@ -502,6 +531,13 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
       const heading = `${"#".repeat(Number(level))} ${body}`;
       return centered ? `${br}<center>${heading}</center>${br}` : `${br}${heading}${br}`;
     });
+  // A link around pictures or several lines (<a href="…">img(…) DECORATE\nimg(…)</a>) links each piece.
+  text = text.replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
+    (whole, q1: string | undefined, q2: string | undefined, q3: string | undefined, inner: string) => {
+      const href = decode((q1 ?? q2 ?? q3 ?? "").trim()).trim();
+      if (!/^https?:\/\/\S+$/i.test(href) || !/\n|\bimg(?:\d+(?:\.\d+)?(?:px|%)?)?\(/i.test(inner)) return whole;
+      return linkEachPiece(inner, href);
+    });
   text = text.replace(/<details\b[^>]*>([\s\S]*?)<\/details>/gi, (_whole, inner: string) => {
     const summaryMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(inner);
     const label = decode((summaryMatch?.[1] ?? "Details").replace(/<[^>]+>/g, "")).trim() || "Details";
@@ -518,6 +554,8 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
   text = resolveBreaks(text, br);
 
   const markEsc = escapeRegExp(mark);
+  // AniList reads #Title as a heading too, with or without a space after the #s.
+  text = text.replace(/^([ \t]*(?:~~~)?)(#{1,6})(?!#)[ \t]*(?=\S)/gm, (_whole, space: string, hashes: string) => `${space}${mark}H${hashes.length}${mark}`);
   return {
     text,
     ctx: {
@@ -530,6 +568,9 @@ function prepare(source: string): { text: string; ctx: ParseContext } {
       inlineRe: new RegExp(`${markEsc}I(\\d+)${markEsc}`, "g"),
       detailRe: new RegExp(`${markEsc}D(\\d+)${markEsc}`, "g"),
       rightRe: new RegExp(`${markEsc}R(\\d+)${markEsc}`, "g"),
+      headingRe: new RegExp(`^\\s*${markEsc}H(\\d)${markEsc}`),
+      markersRe: new RegExp(`^[ \\t]*(?:${markEsc}H\\d${markEsc})?(?:_{1,3}|\\*{1,3})*[ \\t]*$`),
+      heading: 0,
     },
   };
 }
@@ -554,18 +595,83 @@ function expandContainers(source: string, out: AniListPart[], ctx: ParseContext,
   if (at < source.length) body(source.slice(at), out, ctx);
 }
 
+/** Wraps each picture and each line of text in a link to href, for an <a> around more than one line of text. */
+function linkEachPiece(inner: string, href: string): string {
+  const picture = /\bimg(\d+(?:\.\d+)?(?:px|%)?)?\(\s*((?:[^()\s]|\([^()\s]*\))+)\s*\)/gi;
+  const linkText = (value: string) => {
+    const words = value.replace(/<[^>]+>/g, "").replace(/[[\]]/g, "");
+    if (!words.trim()) return value;
+    const lead = /^\s*/.exec(words)?.[0] ?? "";
+    const trail = /\s*$/.exec(words)?.[0] ?? "";
+    return `${lead}[${words.trim()}](${href})${trail}`;
+  };
+  return inner.split("\n").map((line) => {
+    let at = 0;
+    let result = "";
+    for (const match of line.matchAll(picture)) {
+      result += linkText(line.slice(at, match.index)) + `[${match[0]}](${href})`;
+      at = match.index + match[0].length;
+    }
+    return result + linkText(line.slice(at));
+  }).join("\n");
+}
+
+type CentredPiece = { outside: string; inner?: string };
+
+/**
+ * Splits text at its ~~~centred~~~ blocks. Headings and bold or italic markers written just outside a block's ~~~
+ * (#__~~~Title__~~~, or ~~~___Season___ on the next line) belong to the centred text, as on AniList.
+ */
+function centredPieces(text: string, ctx: ParseContext): CentredPiece[] {
+  const pieces: CentredPiece[] = [];
+  let at = 0;
+  for (const match of text.matchAll(CENTER)) {
+    pieces.push({ outside: text.slice(at, match.index), inner: match[1] });
+    at = match.index + match[0].length;
+  }
+  const tail: CentredPiece = { outside: text.slice(at) };
+  const closers = /^(?:_{1,3}|\*{1,3}|~~)+[ \t]*$/;
+  [...pieces, tail].forEach((piece, index, all) => {
+    const prev = all[index - 1];
+    // Markers closing the previous block's line, right after its ~~~.
+    const end = piece.outside.indexOf("\n");
+    const head = end < 0 ? piece.outside : piece.outside.slice(0, end);
+    if (prev?.inner !== undefined && head && closers.test(head) && (end >= 0 || piece.inner === undefined)) {
+      prev.inner += head.trim();
+      piece.outside = piece.outside.slice(head.length);
+    }
+    if (piece.inner === undefined) return;
+    // Markers opening this block's line, right before its ~~~ …
+    const cut = piece.outside.lastIndexOf("\n");
+    const lead = piece.outside.slice(cut + 1);
+    if (lead && ctx.markersRe.test(lead)) {
+      piece.inner = lead.trim() + piece.inner;
+      piece.outside = piece.outside.slice(0, cut + 1);
+    } else if (!piece.outside && prev?.inner !== undefined) {
+      // … or at the start of the line where the previous block closed (~~~A\n#~~~~~~B~~~).
+      const last = /\n([^\n]*)$/.exec(prev.inner);
+      if (last?.[1].trim() && ctx.markersRe.test(last[1])) {
+        prev.inner = prev.inner.slice(0, last.index);
+        piece.inner = last[1].trim() + piece.inner;
+      }
+    }
+  });
+  return [...pieces, tail];
+}
+
 function parseAniListTextInner(source: string, depth: number): AniListPart[] {
   const { text, ctx } = prepare(source);
   const out: AniListPart[] = [];
-  let at = 0;
-  for (const match of text.matchAll(CENTER)) {
-    if (match.index > at) expandContainers(text.slice(at, match.index), out, ctx, depth);
+  const pieces = centredPieces(text, ctx);
+  for (const piece of pieces) {
+    if (piece.outside) expandContainers(piece.outside, out, ctx, depth);
+    if (piece.inner === undefined) continue;
+    ctx.heading = 0;
     const inner: AniListPart[] = [];
-    expandContainers(match[1].replace(/^\n+|\n+$/g, ""), inner, ctx, depth);
+    expandContainers(piece.inner.replace(/^\n+|\n+$/g, ""), inner, ctx, depth);
     if (inner.length) out.push({ kind: "center", parts: inner });
-    at = match.index + match[0].length;
+    ctx.heading = 0;
   }
-  if (at < text.length) expandContainers(text.slice(at), out, ctx, depth);
   return out;
 }
 
@@ -640,13 +746,18 @@ function Picture({ url, width, widthPercent, link, inRow = false, maxWidth, visi
   const shown = Math.min(target, max);
   const height = Math.min(shown / ratio, MAX_IMAGE_HEIGHT);
   const label = /\.gif(\?|$)/i.test(url) ? "GIF" : "Image";
-  const frame = { width: shown, maxWidth: "100%" as const, height, borderRadius: 8, backgroundColor: c.surface, marginVertical: inRow ? 0 : 4 };
+  // Small inline pictures (emoji, sparkles) get no backing, which would draw them as dark dots while they load.
+  const frame = { width: shown, maxWidth: "100%" as const, height, borderRadius: 8, backgroundColor: shown < 32 ? undefined : c.surface, marginVertical: inRow ? 0 : 4 };
   if (attempt === "failed") return null;
   const image = <FadeImage key={attempt} source={source} onError={() => setAttempt(attempt === "initial" ? "retry" : "failed")} accessibilityLabel={link ? undefined : label} contentFit="contain" allowDownscaling autoplay={visible} transition={0} priority={visible ? "high" : "low"}
     onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) { rememberRatio(url, w / h); setRatio(w / h); } }}
     style={frame} />;
-  if (!link) return image;
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${label}, opens ${link}`} onPress={() => { openAniListUrl(link); }} style={({ pressed }) => ({ maxWidth: "100%", opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
+  // A tap opens the picture full screen (or its link, when it has one); holding it offers share, save and open.
+  const actions = () => showImageActions(url, link ? { link, openLink: openAniListUrl } : undefined);
+  if (!link && shown < 32) return <Pressable onLongPress={actions} style={{ maxWidth: "100%" }}>{image}</Pressable>;
+  return <Pressable accessibilityRole={link ? "link" : "imagebutton"} accessibilityLabel={link ? `${label}, opens ${link}` : `${label}, opens full screen`}
+    onPress={() => { if (link) openAniListUrl(link); else openImageViewer(url); }} onLongPress={actions}
+    style={({ pressed }) => ({ maxWidth: "100%", opacity: pressed ? 0.75 : 1 })}>{image}</Pressable>;
 }
 
 function Spoiler({ parts, label, style, maxWidth, visible = true }: { parts: AniListPart[]; label?: string; style?: StyleProp<TextStyle>; maxWidth?: number; visible?: boolean }) {
@@ -671,7 +782,8 @@ function Spoiler({ parts, label, style, maxWidth, visible = true }: { parts: Ani
 }
 
 function AniListParts({ parts, style, align = "left", maxWidth, visible = true }: { parts: AniListPart[]; style?: StyleProp<TextStyle>; align?: "left" | "center" | "right"; maxWidth?: number; visible?: boolean }) {
-  const { c, s } = useUI();
+  const { c } = useUI();
+  const linkColor = postLinkColor(c.background);
   // Consecutive text runs share one Text so they wrap together; pictures and spoilers sit on their own, and pictures
   // that follow one another (with at most a single line break between) share a wrapping row.
   const blocks: ReactNode[] = [];
@@ -724,11 +836,12 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true }
         </View>);
       } else {
         runHasContent = true;
-        run.push(<Text key={index} accessibilityRole="link" style={s.link} onPress={() => openAniListUrl(part.url)}>
+        run.push(<Text key={index} accessibilityRole="link" style={{ color: linkColor, fontWeight: "600" }} onPress={() => openAniListUrl(part.url)}>
           {part.kind === "link" ? part.text : "▶ " + part.label}
         </Text>);
       }
     }
+    else if (part.kind === "media") { flush(); blocks.push(<MediaCard key={`m${index}:${part.id}`} id={part.id} type={part.type} url={part.url} width={maxWidth} />); }
     else if (part.kind === "break") run.push(<Fragment key={`b${index}`}>{"\n"}</Fragment>);
     else if (part.kind === "rule") { flush(); blocks.push(<View key={`r${index}`} style={{ alignSelf: "stretch", height: 1, backgroundColor: c.border, marginVertical: 8 }} />); }
     else if (part.kind === "code") {
@@ -747,6 +860,55 @@ function AniListParts({ parts, style, align = "left", maxWidth, visible = true }
   flush();
   return <View style={{ gap: 2, alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "stretch" }}>{blocks.length ? blocks : <Text style={[style, { color: c.muted }]} />}</View>;
 }
+
+const RELEASE_STATUS: Record<string, string> = {
+  NOT_YET_RELEASED: "Not Yet Released", RELEASING: "Releasing", FINISHED: "Finished", CANCELLED: "Cancelled", HIATUS: "Hiatus",
+};
+const FORMAT_NAMES: Record<string, string> = { TV_SHORT: "TV Short", MOVIE: "Movie", SPECIAL: "Special", MUSIC: "Music", NOVEL: "Light Novel", ONE_SHOT: "One Shot", MANGA: "Manga" };
+
+/** The line under a title card: format, release status and season, as AniList shows it. */
+export function mediaCardDetails(anime: Anime, t: (text: string) => string): string {
+  const format = anime.type ? FORMAT_NAMES[anime.type] ?? anime.type : null;
+  const status = anime.releaseStatus ? RELEASE_STATUS[anime.releaseStatus] : null;
+  const season = anime.kind !== "manga" && anime.year ? `${t(anime.season)} ${anime.year}` : anime.year ? String(anime.year) : null;
+  return [format && t(format), status && t(status), season].filter(Boolean).join(" · ");
+}
+
+/**
+ * A bare anilist.co title link, drawn as a small card like on AniList. Every card in view asks at once, and the
+ * title cache sends those together as one request, reusing titles it already has.
+ */
+const MediaCard = memo(function MediaCard({ id, type, url, width }: { id: number; type: "anime" | "manga"; url: string; width?: number }) {
+  const { c } = useUI();
+  const t = useStrings();
+  const [anime, setAnime] = useState<Anime | null | undefined>(() => cachedMedia(id) ?? undefined);
+  useEffect(() => {
+    if (anime) return;
+    let live = true;
+    void getOneMedia(id).then((found) => { if (live) setAnime(found); }).catch(() => { if (live) setAnime(null); });
+    return () => { live = false; };
+  }, [id, anime]);
+  if (anime === null) {
+    return <Text accessibilityRole="link" style={{ color: postLinkColor(c.background), fontWeight: "600" }} onPress={() => openAniListUrl(url)}>{url}</Text>;
+  }
+  const details = anime ? mediaCardDetails(anime, t) : "";
+  return <Pressable
+    accessibilityRole="link"
+    accessibilityLabel={anime ? `${anime.title}${details ? `, ${details}` : ""}` : type === "manga" ? "Manga" : "Anime"}
+    onPress={() => openAniListUrl(url)}
+    // A set width: inside a centred block the card would otherwise shrink to its cover.
+    style={({ pressed }) => ({ flexDirection: "row", width: Math.min(width ?? 320, 420), maxWidth: "100%", marginVertical: 4, borderRadius: 6, overflow: "hidden",
+      backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}
+  >
+    <View style={{ width: 54, height: 76, backgroundColor: anime?.color || c.border }}>
+      {anime?.cover ? <CoverImage uri={anime.cover} width={54} style={{ width: 54, height: 76 }} /> : null}
+    </View>
+    <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
+      <Text numberOfLines={2} style={{ color: c.text, fontSize: 14, fontWeight: "700" }}>{anime ? anime.title : " "}</Text>
+      {details ? <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12 }}>{details}</Text> : null}
+    </View>
+  </Pressable>;
+});
 
 /** Shows AniList markup: text with links, pictures and GIFs, and tap-to-show spoilers. */
 type ContentProps = { source: string; style?: StyleProp<TextStyle>; visible?: boolean };

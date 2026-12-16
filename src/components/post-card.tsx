@@ -10,6 +10,7 @@ import { rememberThread } from "../data/anilist/forum";
 import { rememberProfilePreview } from "../data/profile-preview";
 import { timeAgo } from "../data/time-ago";
 import { AniListText } from "./anilist-text";
+import { CollapsiblePostBody } from "./collapsible-post-body";
 import { CoverImage } from "./cover-image";
 import { LikeCount } from "./likes-sheet";
 import { UserAvatar } from "./user-avatar";
@@ -69,6 +70,7 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, onOp
           <Icon name="ellipsis-horizontal" size={18} color={c.muted} />
         </Pressable>
       </View>
+      <CollapsiblePostBody id={post.key} detail={detail} background={selected ? c.accentSoft : c.background}>
       <Pressable disabled={!open} accessibilityState={{ selected }} onPress={open} accessibilityRole={open ? "button" : undefined} accessibilityLabel={open ? `${post.user.name}: ${postSummary(post).slice(0, 140)}. Open post` : undefined}>
         {post.kind === "list"
           ? <Pressable accessibilityRole={onOpen ? "button" : "link"} accessibilityLabel={`${listAction(post, t)} ${post.media.title}`} onPress={onOpen ? open : openMedia} style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 8, borderRadius: 12, ...raised(c), opacity: pressed ? 0.75 : 1 })}>
@@ -82,6 +84,7 @@ export const PostCard = memo(function PostCard({ post, now, onLike, onMenu, onOp
         {/* The author's own first reply reads as part of the post, under what it comments on. */}
         {post.authorNote && <View style={{ marginTop: 8 }}><AniListText source={post.authorNote.text} postId={post.kind === "list" ? post.id : undefined} names={[post.user.name, ...(post.kind === "list" ? [post.media.title] : [])]} visible={visible} style={[s.body, { color: c.text, fontSize: 15, lineHeight: 21 }]} /></View>}
       </Pressable>
+      </CollapsiblePostBody>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 36 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}`} disabled={!open} onPress={open} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 32 }}>
           <Icon name="chatbubble-outline" size={18} color={c.muted} />

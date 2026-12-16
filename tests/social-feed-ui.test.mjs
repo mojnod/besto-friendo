@@ -37,6 +37,7 @@ function renderComponent(file, name, props, opened = []) {
     "../data/youtube": loadModule("src/data/youtube.ts"),
     "./home-skeletons": { SkeletonBlock: "Skeleton" },
     "./fade-image": { FadeImage: "Image" },
+    "../data/image-url": loadModule("src/data/image-url.ts"),
   };
   modules["./video-preview"] = loadModule("src/components/video-preview.tsx", modules);
   modules["./anilist-text"] = loadModule("src/components/anilist-text.tsx", modules);
