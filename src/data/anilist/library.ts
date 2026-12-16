@@ -44,7 +44,7 @@ type ListCollectionSlice = {
 
 type FavouriteConnection = {
   nodes: { id: number }[];
-  pageInfo: { hasNextPage: boolean };
+  pageInfo: { hasNextPage: boolean; lastPage?: number | null };
 } | null;
 
 const COLLECTION_QUERY = `query ($userId: Int, $type: MediaType, $chunk: Int) {
@@ -65,8 +65,8 @@ const BUNDLE_QUERY = `query ($userId: Int) {
   }
   User(id: $userId) {
     favourites {
-      anime(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } }
-      manga(page: 1, perPage: 50) { nodes { id } pageInfo { hasNextPage } }
+      anime(page: 1, perPage: 25) { nodes { id } pageInfo { hasNextPage lastPage } }
+      manga(page: 1, perPage: 25) { nodes { id } pageInfo { hasNextPage lastPage } }
     }
   }
 }`;
@@ -132,11 +132,22 @@ export async function fetchLibraryBundle(userId: number, signal?: AbortSignal, p
   const favAnimeStart = (favAnimeConn?.nodes ?? []).map((node) => node.id);
   const favMangaStart = (favMangaConn?.nodes ?? []).map((node) => node.id);
 
+  // Knowing how many favourites pages there are, the rest come in one request beside the rest of the list rather
+  // than one page at a time (a member with 300 favourites has 12 pages of 25).
+  const lastAnime = favAnimeConn?.pageInfo.hasNextPage ? favAnimeConn.pageInfo.lastPage : undefined;
+  const lastManga = favMangaConn?.pageInfo.hasNextPage ? favMangaConn.pageInfo.lastPage : undefined;
+  const together = typeof lastAnime === "number" || typeof lastManga === "number"
+    ? fetchFavouritesAt(userId, { anime: typeof lastAnime === "number" ? lastAnime : 1, manga: typeof lastManga === "number" ? lastManga : 1 }, signal, priority, force).catch(() => null)
+    : Promise.resolve(null);
   const [, , extraFavAnime, extraFavManga] = await Promise.all([
     data.anime?.hasNextChunk ? fetchListChunks(userId, "anime", 2, byAnime, signal, priority, force) : undefined,
     data.manga?.hasNextChunk ? fetchListChunks(userId, "manga", 2, byManga, signal, priority, force) : undefined,
-    favAnimeConn?.pageInfo.hasNextPage ? fetchFavouritePages(userId, "anime", 2, favAnimeStart, signal, priority, force).catch(() => null) : undefined,
-    favMangaConn?.pageInfo.hasNextPage ? fetchFavouritePages(userId, "manga", 2, favMangaStart, signal, priority, force).catch(() => null) : undefined,
+    !favAnimeConn?.pageInfo.hasNextPage ? undefined
+      : typeof lastAnime === "number" ? together.then((rest) => rest ? [...favAnimeStart, ...rest.anime] : null)
+      : fetchFavouritePages(userId, "anime", 2, favAnimeStart, signal, priority, force).catch(() => null),
+    !favMangaConn?.pageInfo.hasNextPage ? undefined
+      : typeof lastManga === "number" ? together.then((rest) => rest ? [...favMangaStart, ...rest.manga] : null)
+      : fetchFavouritePages(userId, "manga", 2, favMangaStart, signal, priority, force).catch(() => null),
   ]);
 
   return {
@@ -339,6 +350,37 @@ export async function setPersonFavourite(kind: "character" | "staff" | "studio",
 
 export async function toggleCharacterFavourite(characterId: number): Promise<void> {
   await mutate(`mutation ($id: Int) { ToggleFavourite(characterId: $id) { characters(perPage: 1) { pageInfo { total } } } }`, { id: characterId }, { invalidate: FAVOURITE_WRITE });
+}
+
+/** AniList answers at most this many favourites fields in one request. */
+const FAVOURITE_FIELDS_PER_REQUEST = 8;
+
+/**
+ * Favourites pages 2 to 9 (or each kind's last page, if sooner), each kind in one aliased request, sent together. AniList's
+ * page count runs high (a member with 122 favourites can report 12 pages), so it only caps the request; a full page 9
+ * carries on page by page.
+ */
+async function fetchFavouritesAt(
+  userId: number, lastPages: { anime: number; manga: number },
+  signal?: AbortSignal, priority?: GqlOptions["priority"], force?: boolean,
+): Promise<{ anime: number[]; manga: number[] }> {
+  const pages = (last: number) => Array.from({ length: Math.max(0, Math.min(last, FAVOURITE_FIELDS_PER_REQUEST + 1) - 1) }, (_, index) => index + 2);
+  const fetchKind = async (field: "anime" | "manga"): Promise<number[]> => {
+    const wanted = pages(lastPages[field]);
+    if (!wanted.length) return [];
+    const data = await gql<{ User: Record<string, Record<string, { nodes: { id: number }[] } | null> | null> | null }>(
+      `query ($id: Int) { User(id: $id) { ${wanted.map((page) => `p${page}: favourites { ${field}(page: ${page}, perPage: 25) { nodes { id } } }`).join(" ")} } }`,
+      { id: userId },
+      { signal, priority, cacheMs: force ? 0 : undefined, cacheTags: ["library"] },
+    );
+    const byPage = wanted.map((page) => (data.User?.[`p${page}`]?.[field]?.nodes ?? []).map((node) => node.id));
+    const ids = byPage.flat();
+    const last = wanted.at(-1)!;
+    // The page count can also run low, so a full last page always carries on.
+    return byPage.at(-1)!.length >= 25 ? fetchFavouritePages(userId, field, last + 1, ids, signal, priority, force) : ids;
+  };
+  const [anime, manga] = await Promise.all([fetchKind("anime"), fetchKind("manga")]);
+  return { anime, manga };
 }
 
 async function fetchFavouritePages(

@@ -21,7 +21,7 @@ import { fetchUserProfile, patchUserProfile, peekUserProfile, readSavedUserProfi
 import { fetchFollowers, fetchFollowing, fetchUserFeed, saveTextPost, sendMessage, setFollowing, toggleLike, deletePost, type FeedPost, type FeedUser } from "../data/anilist/activity";
 import { type ProfileReview } from "../data/profile-reviews";
 import { getCachedQuickLogLibrary, libraryIsFresh, loadQuickLogLibrary, readCachedQuickLogLibrary, subscribeQuickLogChanges } from "../data/quick-log";
-import { paintProfileActivity, paintProfileReviews, patchProfileActivity, peekProfileActivity, peekProfileReviews, requestProfileRefresh, takeProfileRefresh } from "../data/profile-cache";
+import { paintProfileActivity, paintProfileReviews, patchProfileActivity, peekProfileActivity, peekProfileReviews, profileReviewsCache, requestProfileRefresh, takeProfileRefresh } from "../data/profile-cache";
 import { AXIS_LABELS, BESTO_TYPE_MIN_TITLES, COMPATIBILITY_WEIGHTS, computeCompatibility, useBestoProfile, type Compatibility } from "../data/besto-type";
 import { getProfilePreview } from "../data/profile-preview";
 import { blockUser, isBlocked, unblockUser, useBlockedUsers } from "../data/blocks";
@@ -516,7 +516,11 @@ function ActivityTab({ userId, own, viewerId, name, refreshKey }: { userId: stri
 function ReviewsTab({ userId, own, refreshKey }: { userId: string; own: boolean; refreshKey: number }) {
   const t = useStrings();
   const { s } = useUI();
-  const [reviews, setReviews] = useState<ProfileReview[] | null>(() => peekProfileReviews(userId)?.length ? peekProfileReviews(userId)! : null);
+  const [reviews, setReviews] = useState<ProfileReview[] | null>(() => {
+    // An empty saved list shows "no reviews" at once only while it is fresh enough not to be asked for again.
+    const saved = profileReviewsCache.peek(userId);
+    return saved && (saved.value.length || profileReviewsCache.isFresh(saved)) ? saved.value : null;
+  });
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(refreshKey);
   if (lastRefresh !== refreshKey) {
@@ -527,6 +531,8 @@ function ReviewsTab({ userId, own, refreshKey }: { userId: string; own: boolean;
     let active = true;
     // Saved reviews at once; an empty saved list waits for AniList before saying there are none.
     void paintProfileReviews(userId, (items, fresh) => { if (active && (fresh || items.length)) setReviews(items); }, takeProfileRefresh(userId, "reviews"))
+      // A saved empty list still fresh enough to skip AniList is the answer: show it rather than the skeleton.
+      .then(() => { if (active) setReviews((current) => current ?? peekProfileReviews(userId) ?? []); })
       .catch((cause: unknown) => { if (active) setError(messageOf(cause, "Reviews could not be loaded.")); });
     return () => { active = false; };
   }, [userId, refreshKey]);

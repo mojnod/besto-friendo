@@ -446,6 +446,51 @@ test("fetchLibraryBundle sends one aliased query and only fetches remaining page
   assert.deepEqual(plain(paged.favouriteManga), [99]);
 });
 
+test("fetchLibraryBundle asks for favourites pages 2 to 9 in one request, and carries on after a full page 9", async () => {
+  const libSource = ts.transpileModule(fs.readFileSync("src/data/anilist/library.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const ids = (page) => Array.from({ length: 25 }, (_, index) => page * 100 + index);
+  const run = async (favourites) => {
+    const calls = [];
+    const lib = {};
+    vm.runInNewContext(libSource, {
+      exports: lib,
+      require(name) {
+        if (name === "./media") return { MEDIA_TASTE: "id" };
+        if (name === "./client") return {
+          gql: async (query, variables) => {
+            calls.push({ query, variables });
+            if (query.includes("anime: MediaListCollection")) return {
+              anime: { hasNextChunk: false, lists: [] }, manga: { hasNextChunk: false, lists: [] },
+              User: { favourites: { anime: { nodes: ids(1).map((id) => ({ id })), pageInfo: { hasNextPage: true, lastPage: 12 } }, manga: { nodes: [], pageInfo: { hasNextPage: false, lastPage: 1 } } } },
+            };
+            if (query.includes("p2: favourites")) {
+              const pages = [...query.matchAll(/p(\d+): favourites/g)].map((match) => Number(match[1]));
+              return { User: Object.fromEntries(pages.map((page) => [`p${page}`, { anime: { nodes: page <= favourites ? ids(page).map((id) => ({ id })) : [] } }])) };
+            }
+            return { User: { favourites: { anime: { nodes: variables.page <= favourites ? ids(variables.page).map((id) => ({ id })) : [], pageInfo: { hasNextPage: false } } } } };
+          },
+          mutate: async () => ({}),
+        };
+        return {};
+      },
+    });
+    return { bundle: await lib.fetchLibraryBundle(7), calls };
+  };
+
+  const few = await run(4);
+  assert.equal(few.calls.length, 2);
+  assert.equal([...few.calls[1].query.matchAll(/favourites/g)].length, 8);
+  assert.equal(few.bundle.favouriteAnime.length, 100);
+  assert.deepEqual(plain(few.bundle.favouriteAnime.slice(24, 27)), [124, 200, 201]);
+
+  const many = await run(10);
+  assert.equal(many.calls.length, 3);
+  assert.equal(many.calls[2].variables.page, 10);
+  assert.equal(many.bundle.favouriteAnime.length, 250);
+});
+
 test("fetchFollowingIds persists via keyed cache and refreshes on setFollowing and forgetFollowingIds", async () => {
   const disk = memoryDeviceCache();
   const actSource = ts.transpileModule(fs.readFileSync("src/data/anilist/activity.ts", "utf8"), {
