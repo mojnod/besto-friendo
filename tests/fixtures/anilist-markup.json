@@ -1,0 +1,1523 @@
+{
+ "about": "Short AniList markup snippets and how anilist.co shows them, as words with their styles (b bold, i italic, s strike, u underline, c code, pre code block, h heading level, a link, al c/r alignment, q quote depth, sp spoiler depth, spl spoiler label), new-line markers (nl) and img/media/hr/li tokens. Captured from AniList website rendering in December 2026.",
+ "cases": [
+  {
+   "category": "mention-not-linked",
+   "raw": "thanks @MapleTree and @OceanFox!",
+   "expected": [
+    {
+     "t": "w",
+     "text": "thanks",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "@MapleTree",
+     "st": {
+      "a": "https://anilist.co/user/MapleTree"
+     }
+    },
+    {
+     "t": "w",
+     "text": "and"
+    },
+    {
+     "t": "w",
+     "text": "@OceanFox!",
+     "st": {
+      "a": "https://anilist.co/user/OceanFox"
+     }
+    }
+   ]
+  },
+  {
+   "category": "mention-not-linked",
+   "raw": "@PlanetRiver at line start",
+   "expected": [
+    {
+     "t": "w",
+     "text": "@PlanetRiver",
+     "st": {
+      "a": "https://anilist.co/user/PlanetRiver"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "at"
+    },
+    {
+     "t": "w",
+     "text": "line"
+    },
+    {
+     "t": "w",
+     "text": "start"
+    }
+   ]
+  },
+  {
+   "category": "mention-not-linked",
+   "raw": "<b>@Name</b>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "@Name",
+     "st": {
+      "b": true,
+      "a": "https://anilist.co/user/Name"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "__a\nb__",
+   "expected": [
+    {
+     "t": "w",
+     "text": "a",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "b",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "**He/Him\nAge: 29**",
+   "expected": [
+    {
+     "t": "w",
+     "text": "He/Him",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "Age:",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "29",
+     "st": {
+      "b": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "~~~__Just a\nperson__~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Just",
+     "st": {
+      "al": "c",
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "a",
+     "st": {
+      "al": "c",
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "person",
+     "st": {
+      "al": "c",
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "__Fun facts::\n__",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Fun",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "facts::",
+     "st": {
+      "b": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "~~a\nb~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "a",
+     "st": {
+      "s": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "b",
+     "st": {
+      "s": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-across-line-break",
+   "raw": "_monchhichi\nbunnies_",
+   "expected": [
+    {
+     "t": "w",
+     "text": "monchhichi",
+     "st": {
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "bunnies",
+     "st": {
+      "i": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-wrapping-link",
+   "raw": "__bold [link](https://x.co) more__",
+   "expected": [
+    {
+     "t": "w",
+     "text": "bold",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "link",
+     "st": {
+      "b": true,
+      "a": "https://x.co"
+     }
+    },
+    {
+     "t": "w",
+     "text": "more",
+     "st": {
+      "b": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "emphasis-wrapping-link",
+   "raw": "_it [l](https://x.co)_",
+   "expected": [
+    {
+     "t": "w",
+     "text": "it",
+     "st": {
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "l",
+     "st": {
+      "i": true,
+      "a": "https://x.co"
+     }
+    }
+   ]
+  },
+  {
+   "category": "emphasis-wrapping-link",
+   "raw": "<b>Happy [A](https://a.co), [B](https://b.co)!</b>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Happy",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "A,",
+     "st": {
+      "b": true,
+      "a": "https://a.co"
+     }
+    },
+    {
+     "t": "w",
+     "text": "B!",
+     "st": {
+      "b": true,
+      "a": "https://b.co"
+     }
+    }
+   ]
+  },
+  {
+   "category": "emphasis-wrapping-link",
+   "raw": "**[□](https://open.spotify.com/u)**",
+   "expected": [
+    {
+     "t": "w",
+     "text": "□",
+     "st": {
+      "b": true,
+      "a": "https://open.spotify.com/u"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unclosed-html-tag",
+   "raw": "<b>open bold\nnext",
+   "expected": [
+    {
+     "t": "w",
+     "text": "open",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "bold",
+     "st": {
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "next",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unclosed-html-tag",
+   "raw": "<h1> 100 Days <h1>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "100",
+     "st": {
+      "h": 1
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "Days",
+     "st": {
+      "h": 1
+     }
+    }
+   ]
+  },
+  {
+   "category": "unclosed-html-tag",
+   "raw": "<h3>My Favourite",
+   "expected": [
+    {
+     "t": "w",
+     "text": "My",
+     "st": {
+      "h": 3
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "Favourite",
+     "st": {
+      "h": 3
+     }
+    }
+   ]
+  },
+  {
+   "category": "unclosed-html-tag",
+   "raw": "<center><h2>**Hoyo**",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Hoyo",
+     "st": {
+      "al": "c",
+      "h": 2,
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-around-image-or-embed",
+   "raw": "__img540(https://i.imgur.com/w.png)__",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://i.imgur.com/w.png",
+     "w": "540",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "emphasis-around-image-or-embed",
+   "raw": "~~img(https://a.co/x.png)~~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "st": {
+      "s": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spoiler-marker-touching-center",
+   "raw": "~~~~!{ ↪}img200(https://a.co/x.png)!~~~~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "w": "200",
+     "st": {
+      "al": "c",
+      "sp": 1,
+      "spl": "↪"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spoiler-marker-touching-center",
+   "raw": "~~~~! ~~~__my rating__~~~\n10/10!~~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "my",
+     "st": {
+      "al": "c",
+      "sp": 1,
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "rating",
+     "st": {
+      "al": "c",
+      "sp": 1,
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "10/10",
+     "st": {
+      "al": "c",
+      "sp": 1
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spoiler-marker-touching-center",
+   "raw": "~!{Media Sources} Izuna's CG.!~<center>x</center>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Izuna's",
+     "st": {
+      "sp": 1,
+      "spl": "Media Sources"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "CG.",
+     "st": {
+      "sp": 1,
+      "spl": "Media Sources"
+     }
+    },
+    {
+     "t": "w",
+     "text": "x",
+     "st": {
+      "al": "c"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spoiler-marker-touching-center",
+   "raw": "~!<p align=\"center\">img600(https://a.co/x.png)!~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "w": "600",
+     "st": {
+      "sp": 1,
+      "al": "c"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "img-height-attribute-ignored",
+   "raw": "<img src=\"https://a.co/x.png\" height=\"100\">",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "hgt": "100",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "img-height-attribute-ignored",
+   "raw": "<img src=\"https://a.co/x.png\" width=\"50%\" height=\"60\">",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "w": "50%",
+     "hgt": "60",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unclosed-center-then-spoiler-at-end",
+   "raw": "<center>\n~! img500(https://i.ibb.co/1.png) !~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://i.ibb.co/1.png",
+     "w": "500",
+     "st": {
+      "al": "c",
+      "sp": 1
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unclosed-center-then-spoiler-at-end",
+   "raw": "<center>img330(https://a.co/x.gif)\n~!i follow back!~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.gif",
+     "w": "330",
+     "st": {
+      "al": "c"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "i",
+     "st": {
+      "al": "c",
+      "sp": 1
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "follow",
+     "st": {
+      "al": "c",
+      "sp": 1
+     }
+    },
+    {
+     "t": "w",
+     "text": "back",
+     "st": {
+      "al": "c",
+      "sp": 1
+     }
+    }
+   ]
+  },
+  {
+   "category": "image-inside-link-label",
+   "raw": "[<img src=\"https://a.co/1.png\"><img src=\"https://a.co/2.png\">](https://x.co)",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/1.png",
+     "st": {
+      "a": "https://x.co"
+     },
+     "nl": true,
+     "link": "https://x.co"
+    },
+    {
+     "t": "img",
+     "url": "https://a.co/2.png",
+     "st": {
+      "a": "https://x.co"
+     },
+     "link": "https://x.co"
+    }
+   ]
+  },
+  {
+   "category": "image-inside-link-label",
+   "raw": "<a href=\"https://en.wikipedia.org/wiki/Portal_(series)\">img208(https://a.co/p.png)</a>",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/p.png",
+     "w": "208",
+     "st": {
+      "a": "https://en.wikipedia.org/wiki/Portal_(series)"
+     },
+     "nl": true,
+     "link": "https://en.wikipedia.org/wiki/Portal_(series)"
+    }
+   ]
+  },
+  {
+   "category": "hash-line-ending-in-hash",
+   "raw": "line one\n#and#",
+   "expected": [
+    {
+     "t": "w",
+     "text": "line",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "one"
+    },
+    {
+     "t": "w",
+     "text": "and",
+     "st": {
+      "h": 1
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "markup-inside-link-label",
+   "raw": "<a href=\"https://x.co\"> ___OUR ONE___</a>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "OUR",
+     "st": {
+      "a": "https://x.co",
+      "b": true,
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "ONE",
+     "st": {
+      "a": "https://x.co",
+      "b": true,
+      "i": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "markup-inside-link-label",
+   "raw": "[__X (Formerly Twitter)__](https://x.com)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "X",
+     "st": {
+      "a": "https://x.com",
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "(Formerly",
+     "st": {
+      "a": "https://x.com",
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "Twitter)",
+     "st": {
+      "a": "https://x.com",
+      "b": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "markup-inside-link-label",
+   "raw": "[`code`](https://x.co)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "code",
+     "st": {
+      "a": "https://x.co",
+      "c": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "markup-inside-link-label",
+   "raw": "[**ツ CHALLENGE**](https://x.co)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "ツ",
+     "st": {
+      "a": "https://x.co",
+      "b": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "CHALLENGE",
+     "st": {
+      "a": "https://x.co",
+      "b": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "spoiler-opening-with-link-read-as-image",
+   "raw": "~![carrd](https://h.carrd.co)!~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "carrd",
+     "st": {
+      "sp": 1,
+      "a": "https://h.carrd.co"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spoiler-opening-with-link-read-as-image",
+   "raw": "~![Top OP](https://anilist.co/activity/877609353)\n[Top 5](https://x.co)!~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Top",
+     "st": {
+      "sp": 1,
+      "a": "https://anilist.co/activity/877609353"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "OP",
+     "st": {
+      "sp": 1,
+      "a": "https://anilist.co/activity/877609353"
+     }
+    },
+    {
+     "t": "w",
+     "text": "Top",
+     "st": {
+      "sp": 1,
+      "a": "https://x.co"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "5",
+     "st": {
+      "sp": 1,
+      "a": "https://x.co"
+     }
+    }
+   ]
+  },
+  {
+   "category": "spoiler-opening-with-link-read-as-image",
+   "raw": "~![![Hits](https://a.co/h.png)](https://x.co)!~",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/h.png",
+     "st": {
+      "sp": 1,
+      "a": "https://x.co"
+     },
+     "nl": true,
+     "link": "https://x.co"
+    }
+   ]
+  },
+  {
+   "category": "setext-heading-read-as-rule",
+   "raw": "Title\n===",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Title",
+     "st": {
+      "h": 1
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "setext-heading-read-as-rule",
+   "raw": "text\n---",
+   "expected": [
+    {
+     "t": "w",
+     "text": "text",
+     "st": {
+      "h": 2
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "setext-heading-read-as-rule",
+   "raw": "text\n--",
+   "expected": [
+    {
+     "t": "w",
+     "text": "text",
+     "st": {
+      "h": 2
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "link-label-across-line-break",
+   "raw": "[Webnovel Invite Code \n](https://x.co)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Webnovel",
+     "st": {
+      "a": "https://x.co"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "Invite",
+     "st": {
+      "a": "https://x.co"
+     }
+    },
+    {
+     "t": "w",
+     "text": "Code",
+     "st": {
+      "a": "https://x.co"
+     }
+    }
+   ]
+  },
+  {
+   "category": "empty-label-link-shown-raw",
+   "raw": "[](jsonN4IgxgFgpgdgzgLgPYC0)",
+   "expected": []
+  },
+  {
+   "category": "empty-label-link-shown-raw",
+   "raw": "[](https://x.co) after",
+   "expected": [
+    {
+     "t": "w",
+     "text": "after",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "media-link-not-carded",
+   "raw": "https://anilist.co/anime/186497/X/characters",
+   "expected": [
+    {
+     "t": "media",
+     "url": "anime/186497",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "media-link-not-carded",
+   "raw": "<a href=\"https://anilist.co/anime/1\">https://anilist.co/anime/1</a>",
+   "expected": [
+    {
+     "t": "media",
+     "url": "anime/1",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "media-link-not-carded",
+   "raw": "https://www.anilist.co/anime/1/",
+   "expected": [
+    {
+     "t": "w",
+     "text": "https://www.anilist.co/anime/1/",
+     "st": {
+      "a": "https://www.anilist.co/anime/1/"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unsupported-html-tag-shown-raw",
+   "raw": "<input type=\"checkbox\"> done",
+   "expected": [
+    {
+     "t": "w",
+     "text": "done",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unsupported-html-tag-shown-raw",
+   "raw": "<table><tr><td>cell</td></tr></table>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "cell",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unsupported-html-tag-shown-raw",
+   "raw": "<image src=\"https://a.co/x.png\">",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "unsupported-html-tag-shown-raw",
+   "raw": "<script src=\"https://x.co/a.js\"></script>after",
+   "expected": [
+    {
+     "t": "w",
+     "text": "after",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "inline-spoiler-breaks-line",
+   "raw": "Answer: ~!a!~ ok",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Answer:",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "a",
+     "st": {
+      "sp": 1
+     }
+    },
+    {
+     "t": "w",
+     "text": "ok"
+    }
+   ]
+  },
+  {
+   "category": "inline-spoiler-breaks-line",
+   "raw": "I liked ~!the ending!~ a lot",
+   "expected": [
+    {
+     "t": "w",
+     "text": "I",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "liked"
+    },
+    {
+     "t": "w",
+     "text": "the",
+     "st": {
+      "sp": 1
+     }
+    },
+    {
+     "t": "w",
+     "text": "ending",
+     "st": {
+      "sp": 1
+     }
+    },
+    {
+     "t": "w",
+     "text": "a"
+    },
+    {
+     "t": "w",
+     "text": "lot"
+    }
+   ]
+  },
+  {
+   "category": "double-backtick-code-across-line",
+   "raw": "``IS RYO \nOR IS``",
+   "expected": [
+    {
+     "t": "w",
+     "text": "IS",
+     "st": {
+      "c": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "RYO",
+     "st": {
+      "c": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "OR",
+     "st": {
+      "c": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "IS",
+     "st": {
+      "c": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "space-before-img-paren",
+   "raw": "img32% (https://a.co/x.png)",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "w": "32%",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "space-before-img-paren",
+   "raw": "img 220(https://a.co/x.png)",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x.png",
+     "w": "220",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "intraword-underscore-or-star",
+   "raw": "(⊙_(⊙_⊙)_⊙)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "(⊙_(⊙_⊙)_⊙)",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "intraword-underscore-or-star",
+   "raw": "*a*b *c* 2*3*4",
+   "expected": [
+    {
+     "t": "w",
+     "text": "ab",
+     "st": {
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "c",
+     "st": {
+      "i": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "234"
+    }
+   ]
+  },
+  {
+   "category": "intraword-underscore-or-star",
+   "raw": "____ryanluvy____",
+   "expected": [
+    {
+     "t": "w",
+     "text": "ryanluvy",
+     "st": {
+      "b": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "indented-code-block",
+   "raw": "    indented code",
+   "expected": [
+    {
+     "t": "w",
+     "text": "indented",
+     "st": {
+      "pre": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "code",
+     "st": {
+      "pre": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "indented-code-block",
+   "raw": "\tTabbed",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Tabbed",
+     "st": {
+      "pre": true
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spaced-thematic-break-read-as-list",
+   "raw": "* * *",
+   "expected": [
+    {
+     "t": "hr",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "spaced-thematic-break-read-as-list",
+   "raw": "- - -",
+   "expected": [
+    {
+     "t": "hr",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "quote-line-containing-center",
+   "raw": ">~~~Hello~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Hello",
+     "st": {
+      "q": 1,
+      "al": "c"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "quote-line-containing-center",
+   "raw": "> quote\n~~~-Simon~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "quote",
+     "st": {
+      "q": 1
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "-Simon",
+     "st": {
+      "q": 1,
+      "al": "c"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "hash-after-tilde",
+   "raw": "##___~~~ Final Fantasy ~~~___",
+   "expected": [
+    {
+     "t": "w",
+     "text": "Final",
+     "st": {
+      "h": 2,
+      "b": true,
+      "i": true,
+      "al": "c"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "Fantasy",
+     "st": {
+      "h": 2,
+      "b": true,
+      "i": true,
+      "al": "c"
+     }
+    }
+   ]
+  },
+  {
+   "category": "nested-emphasis",
+   "raw": "_it __bold__ it_",
+   "expected": [
+    {
+     "t": "w",
+     "text": "it",
+     "st": {
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "bold",
+     "st": {
+      "i": true,
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "it",
+     "st": {
+      "i": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "nested-emphasis",
+   "raw": "~~~_In __pretty broad__ but._~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "In",
+     "st": {
+      "al": "c",
+      "i": true
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "pretty",
+     "st": {
+      "al": "c",
+      "i": true,
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "broad",
+     "st": {
+      "al": "c",
+      "i": true,
+      "b": true
+     }
+    },
+    {
+     "t": "w",
+     "text": "but.",
+     "st": {
+      "al": "c",
+      "i": true
+     }
+    }
+   ]
+  },
+  {
+   "category": "non-http-link-target",
+   "raw": "[y](/user/abc)",
+   "expected": [
+    {
+     "t": "w",
+     "text": "y",
+     "st": {
+      "a": "https://anilist.co/user/abc"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "img-src-with-spaces",
+   "raw": "<img src=\"https://a.co/x y.png\">",
+   "expected": [
+    {
+     "t": "img",
+     "url": "https://a.co/x y.png",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "greentext-anchor-read-as-quote",
+   "raw": "<a>></a>can't move",
+   "expected": [
+    {
+     "t": "w",
+     "text": ">can't",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "move"
+    }
+   ]
+  },
+  {
+   "category": "lone-hash-line",
+   "raw": "# ",
+   "expected": []
+  },
+  {
+   "category": "lone-tilde-fence",
+   "raw": "~~~",
+   "expected": [
+    {
+     "t": "w",
+     "text": "~~~",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "lone-tilde-fence",
+   "raw": "a ~~~ b",
+   "expected": [
+    {
+     "t": "w",
+     "text": "a",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "~~~"
+    },
+    {
+     "t": "w",
+     "text": "b"
+    }
+   ]
+  },
+  {
+   "category": "www-or-email-autolink",
+   "raw": "www.example.com and mail@x.co",
+   "expected": [
+    {
+     "t": "w",
+     "text": "www.example.com",
+     "st": {
+      "a": "https://www.example.com"
+     },
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "and"
+    },
+    {
+     "t": "w",
+     "text": "mail@x.co",
+     "st": {
+      "a": "mailto:mail@x.co"
+     }
+    }
+   ]
+  },
+  {
+   "category": "angle-autolink",
+   "raw": "<https://x.co/auto>",
+   "expected": [
+    {
+     "t": "w",
+     "text": "https://x.co/auto",
+     "st": {
+      "a": "https://x.co/auto"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "reference-style-link",
+   "raw": "[ref][r]\n\n[r]: https://x.co",
+   "expected": [
+    {
+     "t": "w",
+     "text": "ref",
+     "st": {
+      "a": "https://x.co"
+     },
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "html-comment-shown",
+   "raw": "<!-- hidden --> shown",
+   "expected": [
+    {
+     "t": "w",
+     "text": "shown",
+     "nl": true
+    }
+   ]
+  },
+  {
+   "category": "backslash-escape-shown",
+   "raw": "\\*not italic\\* \\_x\\_",
+   "expected": [
+    {
+     "t": "w",
+     "text": "*not",
+     "nl": true
+    },
+    {
+     "t": "w",
+     "text": "italic*"
+    },
+    {
+     "t": "w",
+     "text": "_x_"
+    }
+   ]
+  }
+ ]
+}

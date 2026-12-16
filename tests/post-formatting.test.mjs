@@ -135,7 +135,7 @@ test("HTML code tags strip bare anchors and inline backticks work inside heading
     { kind: "text", text: " ", heading: true, headingLevel: 1 },
     { kind: "text", text: "bold", heading: true, headingLevel: 1, bold: true },
     { kind: "text", text: " ", heading: true, headingLevel: 1 },
-    { kind: "link", text: "link", url: "https://x.com" },
+    { kind: "link", text: "link", url: "https://x.com", heading: true, headingLevel: 1 },
   ]);
 
   assert.deepEqual(plain(text.parseAniListText("<h6>six</h6>")), [{ kind: "text", text: "six", heading: true, headingLevel: 6 }]);
@@ -327,4 +327,57 @@ test("title cards describe the format, status and season", () => {
 test("plain http pictures load over https, as Chrome upgrades them on anilist.co", () => {
   const [picture] = text.parseAniListText("img250(http://i.ibb.co/m5tw3Y6L/a.jpg)");
   assert.equal(picture.url, "https://i.ibb.co/m5tw3Y6L/a.jpg");
+});
+
+test("spoilers can hold other spoilers and take a {label}, without a heading on their line leaking in", () => {
+  const parts = text.parseAniListText("###### ~!{Credits} ~!{Images used} Art by [Alya](https://pixiv.net/a) !~\nThanks AniList !~");
+  const outer = parts.find((part) => part.kind === "spoiler");
+  assert.equal(outer.label, "Credits");
+  const inner = outer.parts.find((part) => part.kind === "spoiler");
+  assert.equal(inner.label, "Images used");
+  assert.ok(inner.parts.some((part) => part.kind === "link" && part.text === "Alya"));
+  assert.ok(words(outer.parts).includes("Thanks AniList") && !words(outer.parts).includes("!~") && !words(outer.parts).includes("{"));
+  assert.ok(outer.parts.every((part) => !part.heading));
+  const [plain] = text.parseAniListText("~!secret!~");
+  assert.deepEqual([plain.kind, plain.label, plain.parts[0].text], ["spoiler", undefined, "secret"]);
+});
+
+test("links keep the heading's size and open addresses written without https", () => {
+  const parts = text.parseAniListText("# I will post [this umbrella](https://anilist.co/character/1) daily\n[Sauce](seiga.nicovideo.jp/seiga/im10976924) and [site](example.com) but not [file](notes.txt)");
+  const heading = parts.find((part) => part.kind === "link" && part.text === "this umbrella");
+  assert.deepEqual([heading.heading, heading.headingLevel], [true, 1]);
+  const sauce = parts.find((part) => part.kind === "link" && part.text === "Sauce");
+  assert.equal(sauce.url, "https://seiga.nicovideo.jp/seiga/im10976924");
+  assert.equal(sauce.heading, undefined);
+  assert.equal(parts.find((part) => part.kind === "link" && part.text === "site").url, "https://example.com");
+  assert.ok(!parts.some((part) => part.kind === "link" && part.text === "file"));
+});
+
+test("a quote keeps its pictures and the lines after it, up to a blank line", () => {
+  const parts = text.parseAniListText("> Joining late.\nFeel free to stop by\nimg40(https://e.co/wave.webp)\n\nafter");
+  assert.equal(parts[0].kind, "quote");
+  assert.deepEqual(plain(parts[0].parts.filter((part) => part.kind !== "break").map((part) => part.kind)), ["text", "text", "image"]);
+  assert.equal(words(parts.slice(1)), "after");
+});
+
+test("double markers pair with spaces inside, but not inside a word", () => {
+  const [center] = text.parseAniListText("#~~~__ welcome __~~~");
+  assert.deepEqual([center.parts[0].text, center.parts[0].bold], [" welcome ", true]);
+  assert.deepEqual(plain(text.parseAniListText("file__name__here.txt")), [{ kind: "text", text: "file__name__here.txt" }]);
+});
+
+test("a spoiler keeps the line after it on its own line", () => {
+  const parts = text.parseAniListText("~!23933221!~\nES/EN/DE (mexico)");
+  assert.deepEqual(plain(parts.map((part) => part.kind)), ["spoiler", "break", "text"]);
+  assert.equal(text.isInlineSpoiler(parts, 0), false);
+  const inline = text.parseAniListText("a ~!x!~ b");
+  assert.equal(text.isInlineSpoiler(inline, 1), true);
+});
+
+test("pictures read their own width and sit centred right after ~~~", () => {
+  const [picture] = text.parseAniListText('<img src="https://a.co/x.png?w=1&width=900" width="300">');
+  assert.deepEqual([picture.kind, picture.width], ["image", 300]);
+  const [center] = text.parseAniListText("~~~![](https://a.co/x.gif)~~~");
+  assert.deepEqual(plain(center), { kind: "center", parts: [{ kind: "image", url: "https://a.co/x.gif", width: null }] });
+  assert.equal(text.parseAniListText("a&zwj;b")[0].text, "a‍b");
 });
