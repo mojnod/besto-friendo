@@ -31,7 +31,23 @@
         "@id": "https://bestofriendo.com/#website",
         "url": "https://bestofriendo.com/",
         "name": "Besto Friendo",
-        "inLanguage": "en"
+        "description": "Website of Besto Friendo, a free, open-source AniList app for Android.",
+        "inLanguage": "en",
+        "publisher": { "@id": "https://bestofriendo.com/#org" }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://bestofriendo.com/#org",
+        "name": "Besto Friendo",
+        "url": "https://bestofriendo.com/",
+        "logo": "https://bestofriendo.com/img/icon-512.png",
+        "email": "support@bestofriendo.com",
+        "sameAs": [
+          "https://github.com/mojnod/besto-friendo",
+          "https://discord.gg/v4PjpxPG97",
+          "https://ko-fi.com/bestofriendoapp",
+          "https://play.google.com/store/apps/details?id=com.bestofriendo.app"
+        ]
       },
       {
         "@type": "MobileApplication",
@@ -41,6 +57,20 @@
         "description": "A free, open-source Android app for AniList in closed beta. Track anime and manga, see what airs next, find your Besto Type and compare taste with friends.",
         "operatingSystem": "Android",
         "applicationCategory": "EntertainmentApplication",
+        "installUrl": "https://play.google.com/store/apps/details?id=com.bestofriendo.app",
+        "publisher": { "@id": "https://bestofriendo.com/#org" },
+        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "inLanguage": ["en", "es", "pt-BR", "ja", "zh-Hans"],
+        "featureList": [
+          "Track anime and manga progress on AniList",
+          "Besto Type: twelve anime fan archetypes read from your ratings",
+          "Taste compatibility with friends",
+          "Personalized recommendations with predicted scores",
+          "Episode and chapter discussions",
+          "On-device translation",
+          "Airing alerts and an Up Next home screen widget",
+          "Season and year recaps"
+        ],
         "image": "https://bestofriendo.com/img/share.jpg",
         "screenshot": [
           "https://bestofriendo.com/img/screens/today.jpg",
@@ -209,6 +239,20 @@
           <div class="fact"><strong>No new account</strong><span>Sign in with AniList. That's it.</span></div>
           <div class="fact"><strong>On-device translation</strong><span>Google ML Kit processes text locally and sends technical metrics. <a href="/privacy">Privacy policy</a></span></div>
           <div class="fact"><strong>Open source</strong><span>Read, build or improve the app’s GPLv3 source code on GitHub.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <div class="grid more">
+          <div class="card"><h3>What is Besto Friendo?</h3><p>A free, open-source Android app for AniList. It tracks your anime and manga, works out your Besto Type from your ratings and shows how your taste compares with friends. It is an independent project, not affiliated with AniList.</p></div>
+          <div class="card"><h3>Do I need an AniList account?</h3><p>Yes. You sign in on AniList’s own page, and everything you log goes straight to your AniList account. Besto Friendo has no accounts of its own.</p></div>
+          <div class="card"><h3>How is my Besto Type worked out?</h3><p>Rate 20 anime or manga on AniList. The app reads what you watch and read and how you rate it, then scores you across the <a href="/archetypes/">twelve archetypes</a>. It all happens on your phone.</p></div>
+          <div class="card"><h3>Can I move my list from MyAnimeList or Zenbu?</h3><p>Upload your MyAnimeList XML export on <a href="https://anilist.co/settings/import">AniList’s import page</a>. For a Zenbu CSV, use our <a href="/import">Zenbu importer</a>, which keeps decimal ratings, dates and rewatches.</p></div>
+          <div class="card"><h3>What happens to my data?</h3><p>There is no Besto Friendo server. The app talks to AniList from your phone and keeps its cache and settings on the device. The <a href="/privacy">privacy policy</a> lists every service it contacts.</p></div>
+          <div class="card"><h3>How do I get the app?</h3><p>It is in closed beta on Google Play. <a href="https://groups.google.com/g/bestofriendo">Join the Google Group</a>, <a href="https://play.google.com/apps/testing/com.bestofriendo.app">opt in to testing</a>, then <a href="https://play.google.com/store/apps/details?id=com.bestofriendo.app">install it from Google Play</a>.</p></div>
         </div>
       </div>
     </section>

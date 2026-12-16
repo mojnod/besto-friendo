@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://bestofriendo.com/</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/hero-friends.webp?v=8d6b1e3c1662</image:loc></image:image>
     <image:image><image:loc>https://bestofriendo.com/img/screens/library.webp</image:loc></image:image>
     <image:image><image:loc>https://bestofriendo.com/img/screens/feed.webp</image:loc></image:image>
@@ -13,70 +13,74 @@
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/mastermind</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/mastermind.webp?v=8c3b32c3c338</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/lorekeeper</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/lorekeeper.webp?v=a649a6211275</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/philosopher</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/philosopher.webp?v=7d4fb9901c3c</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/empath</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/empath.webp?v=f96eeb04528f</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/romantic</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/romantic.webp?v=7b16a975ff1a</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/comfort-seeker</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/comfort-seeker.webp?v=c3dc7a5bcf05</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/hypebeast</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/hypebeast.webp?v=0fbf9b6aaddd</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/dreamer</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/dreamer.webp?v=78452566151d</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/chaos-enjoyer</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/chaos-enjoyer.webp?v=fd71ea34670e</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/connoisseur</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/connoisseur.webp?v=c41d1607ab14</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/thrill-seeker</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/thrill-seeker.webp?v=351ce0090828</image:loc></image:image>
   </url>
   <url>
     <loc>https://bestofriendo.com/archetypes/eccentric</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <image:image><image:loc>https://bestofriendo.com/img/archetypes/large/eccentric.webp?v=023be8104f54</image:loc></image:image>
   </url>
   <url>
+    <loc>https://bestofriendo.com/import</loc>
+    <lastmod>2026-12-16</lastmod>
+  </url>
+  <url>
     <loc>https://bestofriendo.com/privacy</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-16</lastmod>
   </url>
 </urlset>

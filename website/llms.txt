@@ -1,0 +1,24 @@
+# Besto Friendo
+
+> Besto Friendo is a free, open-source (GPLv3) Android app for AniList, in closed beta on Google Play. It tracks anime and manga, reads your Besto Type (one of twelve anime fan archetypes) from your AniList ratings, and shows how your taste compares with friends. It has no server and no accounts of its own; it is not affiliated with AniList.
+
+## Pages
+
+- [Home](https://bestofriendo.com/): features, the twelve archetypes, how to join the beta and frequently asked questions
+- [The twelve Besto Type archetypes](https://bestofriendo.com/archetypes/): every archetype, grouped into four families, with links to a page for each
+- [Zenbu CSV to AniList importer](https://bestofriendo.com/import): a browser-only tool that moves a Zenbu list to AniList, keeping decimal ratings, dates and rewatches
+- [Privacy policy](https://bestofriendo.com/privacy): what the app keeps on the phone and which services it talks to
+
+## Archetypes
+
+- [The Thinkers](https://bestofriendo.com/archetypes/): [Mastermind](https://bestofriendo.com/archetypes/mastermind), [Lorekeeper](https://bestofriendo.com/archetypes/lorekeeper), [Philosopher](https://bestofriendo.com/archetypes/philosopher)
+- [The Feelers](https://bestofriendo.com/archetypes/): [Empath](https://bestofriendo.com/archetypes/empath), [Romantic](https://bestofriendo.com/archetypes/romantic), [Comfort Seeker](https://bestofriendo.com/archetypes/comfort-seeker)
+- [The Adventurers](https://bestofriendo.com/archetypes/): [Hypebeast](https://bestofriendo.com/archetypes/hypebeast), [Dreamer](https://bestofriendo.com/archetypes/dreamer), [Chaos Enjoyer](https://bestofriendo.com/archetypes/chaos-enjoyer)
+- [The Enthusiasts](https://bestofriendo.com/archetypes/): [Connoisseur](https://bestofriendo.com/archetypes/connoisseur), [Thrill Seeker](https://bestofriendo.com/archetypes/thrill-seeker), [Eccentric](https://bestofriendo.com/archetypes/eccentric)
+
+## Links
+
+- [Source code on GitHub](https://github.com/mojnod/besto-friendo)
+- [Google Play listing](https://play.google.com/store/apps/details?id=com.bestofriendo.app)
+- [Discord community](https://discord.gg/v4PjpxPG97)
+- Support: support@bestofriendo.com

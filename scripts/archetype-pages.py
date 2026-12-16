@@ -11,12 +11,16 @@ import json
 import re
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "website"
 TAXONOMY = (ROOT / "src/data/besto-type/taxonomy.ts").read_text(encoding="utf-8")
 STYLES_VERSION = re.search(r'styles\.css\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
 SCRIPT_VERSION = re.search(r'site\.js\?v=([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")).group(1)
-LASTMOD = "2026-12-14"
+LASTMOD = "2026-12-16"
+# The homepage gallery describes each character; the detail pages reuse those words for their large art.
+ART_ALT = dict(re.findall(r'<figure class="a-([a-z-]+)"><img [^>]*alt="([^"]+)"', (SITE / "index.html").read_text(encoding="utf-8")))
 
 
 def parse(kind):
@@ -195,6 +199,7 @@ def build():
         sib_html = "\n".join(
             f'            <a class="arch-sibling" href="/archetypes/{s["id"]}"><img src="/img/archetypes/{s["id"]}.webp" alt="" width="160" height="240" loading="lazy" decoding="async"><span>{e(s["name"])}</span></a>'
             for s in siblings)
+        art_w, art_h = Image.open(SITE / f"img/archetypes/large/{a['id']}.webp").size
         picks_html = "\n".join(f"            <li>{e(p)}</li>" for p in picks)
         body = f"""    <div class="arch-hero fam-{a['family']}">
       <div class="wrap">
@@ -204,7 +209,7 @@ def build():
           <h1>{e(a['name'])}</h1>
           <p class="lede">{e(a['blurb'])}</p>
         </div>
-        <img class="arch-art" src="/img/archetypes/large/{a['id']}.webp" alt="" decoding="async">
+        <img class="arch-art" src="/img/archetypes/large/{a['id']}.webp" alt="{ART_ALT[a['id']]}" width="{art_w}" height="{art_h}" fetchpriority="high" decoding="async">
       </div>
     </div>
 
@@ -234,8 +239,12 @@ def build():
 {render_cta(True)}"""
         jsonld = {"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "@id": f"https://bestofriendo.com{path}", "url": f"https://bestofriendo.com{path}", "name": title,
-             "description": description, "isPartOf": {"@id": "https://bestofriendo.com/#website"},
-             "primaryImageOfPage": f"https://bestofriendo.com/img/archetypes/share/{a['id']}.jpg"},
+             "description": description, "inLanguage": "en", "dateModified": LASTMOD,
+             "isPartOf": {"@id": "https://bestofriendo.com/#website"},
+             "about": {"@type": "DefinedTerm", "name": a["name"], "description": a["blurb"],
+                       "inDefinedTermSet": {"@id": "https://bestofriendo.com/archetypes/#types"}},
+             "primaryImageOfPage": {"@type": "ImageObject", "url": f"https://bestofriendo.com/img/archetypes/large/{a['id']}.webp",
+                                    "caption": html.unescape(ART_ALT[a["id"]])}},
             crumbs(("Home", "/"), ("Archetypes", "/archetypes/"), (a["name"], path))]}
         write_page(SITE / f"archetypes/{a['id']}.html",
             page(title=title, description=description, path=path, og_image=f"/img/archetypes/share/{a['id']}.jpg", body=body, jsonld=jsonld))
@@ -268,7 +277,12 @@ def build():
 {render_cta(False)}"""
     jsonld = {"@context": "https://schema.org", "@graph": [
         {"@type": "CollectionPage", "@id": "https://bestofriendo.com/archetypes/", "url": "https://bestofriendo.com/archetypes/",
-         "name": "The twelve Besto Type archetypes", "isPartOf": {"@id": "https://bestofriendo.com/#website"},
+         "name": "The twelve Besto Type archetypes", "inLanguage": "en", "dateModified": LASTMOD,
+         "isPartOf": {"@id": "https://bestofriendo.com/#website"},
+         "mainEntity": {"@type": "DefinedTermSet", "@id": "https://bestofriendo.com/archetypes/#types", "name": "Besto Type archetypes",
+                        "description": "Twelve anime and manga fan personalities in four families, read by the Besto Friendo app from an AniList library.",
+                        "hasDefinedTerm": [{"@type": "DefinedTerm", "name": a["name"], "description": a["blurb"],
+                                            "url": f"https://bestofriendo.com/archetypes/{a['id']}"} for a in ARCHETYPES]},
          "hasPart": [{"@type": "WebPage", "name": a["name"], "url": f"https://bestofriendo.com/archetypes/{a['id']}"} for a in ARCHETYPES]},
         crumbs(("Home", "/"), ("Archetypes", "/archetypes/"))]}
     write_page(SITE / "archetypes/index.html",
@@ -276,10 +290,10 @@ def build():
              description="Twelve anime personality types in four families, from the Mastermind to the Eccentric. See what each one loves, which anime fit it, and find yours with Besto Friendo.",
              path="/archetypes/", og_image="/img/share.jpg", body=body, jsonld=jsonld))
 
-    # Sitemap: the two hand-written pages plus everything generated here.
+    # Sitemap: the hand-written pages plus everything generated here.
     urls = [("/", ["/img/hero-friends.webp", "/img/screens/library.webp", "/img/screens/feed.webp", "/img/screens/today.jpg", "/img/screens/share-card.webp", "/img/screens/compatibility-1-1.png", "/img/screens/browse.webp"]), ("/archetypes/", [])]
     urls += [(f"/archetypes/{a['id']}", [f"/img/archetypes/large/{a['id']}.webp"]) for a in ARCHETYPES]
-    urls += [("/privacy", [])]
+    urls += [("/import", []), ("/privacy", [])]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">']
     for path, imgs in urls:
