@@ -1,5 +1,30 @@
 # Release testing log
 
+## 2026-12-16 — 1.1.1 (versionCode 11), cleared for Play
+
+- **Source:** `6cfc2b6` (bump to 1.1.1). Native inputs differ from 1.1.0 (`ae85d06`) only in the version
+  number; runtime `71fdcac8a193af97a2dc356ce0cfe0f8e31a2cc0`.
+- **Store build:** EAS `production` build `d36e6738-8382-4b97-953d-fd48143e955f`, versionCode 11, from `6cfc2b6`.
+- **Development builds:** local x86_64 debug builds after a fresh `expo prebuild`. 1.1.1 APK SHA-256
+  `889ca482a9a4537517b06fc1e1e0682ea31ee1929f0762073b45e496dde2b857`; a matching 1.1.0 APK built from the same
+  tree with the version set back to 1.1.0, for the upgrade check.
+- **Device:** Android emulator, Pixel 9 AVD. Metro without `--private-key-path` (update signing was removed in `aa14fd8`).
+
+| Check | Result |
+|---|---|
+| AniList sign-in through `besto://auth/callback` | Pass: the owner signed in on the 1.1.0 dev build |
+| Upgrade 1.1.0 → 1.1.1 over the signed-in install, then cold start | Pass: still signed in, Home loaded the account's data |
+| Fully closed and reopened (second cold start) | Pass: still signed in, showed the reverted progress |
+| Home, Library, Search, Profile, anime and manga | Pass: Continue Tracking, Library Watching/Reading, Search results for both, Profile Overview |
+| Library write shows on anilist.co | Pass: two quick taps on Tokyo Revengers' + saved progress 5 → 7 in one write; the API read back 7. Set back to 5 in the log sheet and read back 5 (score 7.8 unchanged). AniList keeps the activity entries |
+| Rating Board drag | Pass: Kingdom dragged from 9.5 to 9.7 saved exactly 9.7 (read back from the API), dragged back to 9.5 and read back 9.5. Rows show every tenth of 10 Point Decimal |
+| Rating slider in the log sheet | Pass: 1–10 in tenths, showed 7.8; closed without saving |
+| Search filter row | Pass: scrolls sideways past Tag to Year, Season and Status |
+| Title page Following and Threads | Pass: Frieren showed 5 followed users with scores in the owner's format, "Show all (25)", and 3 threads with views, replies and category |
+| Profile Overview rating distribution and activity heat map | Pass: one bar per tenth, labels at whole numbers, average 8.4; 26-week heat map with active days and streak |
+| JavaScript errors in Metro during the run | None, only existing require-cycle warnings |
+| Not covered | Multi-select drag, hold-to-repeat and the unreleased-chapter dialog on device; widgets; a local R8 release build; upgrading a Play-signed install (the Play and dev builds have different signing keys) |
+
 ## 2026-12-13 — SDK 57 maintenance, partial validation
 
 Local working tree based on `e12c054`, including translation, widget, type and dependency changes.
