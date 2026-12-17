@@ -23,6 +23,8 @@ export const PAGE_PREFERENCES = {
   showPosterScores: [true, false],
   showPosterStatuses: [true, false],
   showUnratedSection: [true, false],
+  /** Library: leave titles that aren't out yet out of Plan to Watch / Plan to Read. */
+  hideUnreleasedPlanned: [false, true],
 } as const;
 
 export type PagePreferenceKey = keyof typeof PAGE_PREFERENCES;

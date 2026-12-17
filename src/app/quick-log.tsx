@@ -19,6 +19,7 @@ import { loadAnimeDetail } from "../data/title-page-cache";
 import { NOTE_MAX_LENGTH } from "../data/reviews";
 import { Icon, Poster, useUI } from "../design/ui";
 import { Reveal, ProgressBar, useReducedMotion } from "../design/motion";
+import { SmartRate } from "../components/smart-rate";
 import { RatingScale, useRatingLabel } from "../components/rating-scale";
 import { displayScore } from "../data/score-format";
 import { LoadingSpinner } from "../components/loading-spinner";
@@ -544,6 +545,7 @@ export default function QuickLog() {
                 </View>
               </View>
               {ratingEditing && <>
+                {!saving && selected && <SmartRate value={draft.score} key={selected.id} title={selected} manga={manga} onChange={score => setDraft(value => ({ ...value, score }))} />}
                 <ScoreSlider value={draft.score} onChange={(score) => { if (!saving) setDraft((value) => ({ ...value, score })); }} />
                 {draft.score != null && <Pressable accessibilityRole="button" accessibilityLabel="Clear rating" disabled={saving} onPress={() => setDraft((value) => ({ ...value, score: null }))} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}><Text style={[s.small, { color: c.accent }]}>Clear rating</Text></Pressable>}
                 {original && original.score !== draft.score && <Text accessibilityLiveRegion="polite" style={[s.small, { color: c.accent, fontWeight: "700" }]}>{`Rating changes on save: ${original.score ?? "Unrated"} → ${draft.score ?? "Unrated"}`}</Text>}

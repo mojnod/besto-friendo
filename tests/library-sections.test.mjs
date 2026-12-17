@@ -98,3 +98,18 @@ test("rendered rows support unfolded widths and guard against invalid counts", (
     assert.equal(exports.groupLibrarySections(items, new Set(), input)[0].data[0].anime.length, expected);
   }
 });
+
+test("hiding unreleased plans leaves only titles that are out in Plan to Watch, and nothing else changes", () => {
+  const items = [
+    { id: 1, title: "Out", status: "planned", score: null, watched: 0 },
+    { id: 2, title: "Not out", status: "planned", score: null, watched: 0, unreleased: true },
+    { id: 3, title: "Watching not out", status: "watching", score: null, watched: 0, unreleased: true },
+  ];
+  const shown = exports.groupLibrarySections(items, new Set(), 3, undefined, "anime", true, false);
+  const hidden = exports.groupLibrarySections(items, new Set(), 3, undefined, "anime", true, true);
+  const planned = (sections) => sections.find((section) => section.title === "Plan to Watch");
+  assert.equal(planned(shown).count, 2);
+  assert.equal(planned(hidden).count, 1);
+  assert.deepEqual([...planned(hidden).data.flatMap((row) => row.anime.map((anime) => anime.id))], [1]);
+  assert.equal(hidden.reduce((sum, section) => sum + section.count, 0), 2);
+});

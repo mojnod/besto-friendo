@@ -1,4 +1,7 @@
 import { useStrings } from "../data/languages";
+import { FilterMenu, Progress } from "./app-ui";
+import { hiddenGems } from "../data/hidden-gems";
+import { activeRatingFilterCount, COUNTRY_NAMES, filterRatingTitles, NO_RATING_FILTERS, ratingFilterOptions, RATING_FILTER_KEYS } from "../data/rating-filters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { GestureDetector, type GestureType } from "react-native-gesture-handler";
@@ -15,7 +18,6 @@ import { displayScore, snapScore, useScoreFormat } from "../data/score-format";
 import { messageOf } from "../data/error-message";
 import { useTheme } from "../design/theme";
 import { Icon, Section, useUI } from "../design/ui";
-import { Progress } from "./app-ui";
 import { CoverImage } from "./cover-image";
 import { HeatGrid, type HeatCell } from "./heat-grid";
 import { KindSwitch } from "./kind-switch";
@@ -80,7 +82,7 @@ export function ProfileStatsTab({ userId, library, libraryLoading, own, name, ac
       : loaded.error ? <Pressable accessibilityRole="button" onPress={() => { setState(null); load(true); }}><Text accessibilityRole="alert" style={s.body}>{t(loaded.error)}</Text><Text style={s.link}>{t("Try Again")}</Text></Pressable>
         : !loaded.stats ? <Text style={s.body}>{t("AniList has no stats for this member.")}</Text>
           : loaded.stats.count === 0 && !titles.length ? <Text style={s.body}>{t(`No ${words.noun} in this library yet.`)}</Text>
-            : <StatsBody stats={loaded.stats} titles={titles} libraryLoading={libraryLoading} subject={name} own={own} active={active} pageSwipeGesture={pageSwipeGesture} />}
+            : <StatsBody key={key} stats={loaded.stats} titles={titles} libraryLoading={libraryLoading} subject={name} own={own} active={active} pageSwipeGesture={pageSwipeGesture} />}
     {!!loaded && !loaded.error && <Text style={[s.small, { fontSize: 11, color: withAlpha(c.muted, 0.9) }]}>{t("Stats from AniList, which updates them every few hours.")}</Text>}
   </View>;
 }
@@ -129,10 +131,13 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
   ];
 
   // --- How You Rate: from the list itself, so a bar can open the titles behind it.
-  const rated = titles.filter((anime) => anime.score != null);
+  const [filters, setFilters] = useState(NO_RATING_FILTERS);
+  const options = useMemo(() => ratingFilterOptions(titles), [titles]);
+  const rated = useMemo(() => filterRatingTitles(titles, filters).filter(anime => anime.score != null), [titles, filters]);
+  const { gems } = useMemo(() => hiddenGems(titles, { snap: score => snapScore(score, format), minCount: 1 }), [titles, format]);
   const scores = rated.map((anime) => anime.score!).sort((a, b) => a - b);
   const median = scores.length ? scores.length % 2 ? scores[Math.floor(scores.length / 2)] : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2 : null;
-  const bands = ratingBands(titles);
+  const bands = ratingBands(rated);
   const topRated = [...rated].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const lowRated = [...rated].sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
   const posterItems = (items: Anime[]): ProfilePoster[] => items.map((anime) => ({ id: anime.id, title: anime.title, cover: anime.cover, score: anime.score }));
@@ -182,9 +187,20 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
 
     <StatsChapter number={1} kicker={t("Ratings")} title={t(own ? "How You Rate" : "How They Rate")} caption={t("How the scores spread out. Tap a bar to see the titles behind it.")} />
     {libraryLoading ? <SkeletonBlock style={{ width: "100%", height: 160, borderRadius: 12 }} />
-      : !rated.length ? <Text style={s.small}>{t("No ratings yet")}</Text>
+      : <>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {activeRatingFilterCount(filters) > 0 && <Pressable accessibilityRole="button" style={{ justifyContent: "center", paddingHorizontal: 8 }}
+            onPress={() => { setFilters(NO_RATING_FILTERS); setRating(null); }}><Text style={s.link}>{t("Reset")}</Text></Pressable>}
+          {RATING_FILTER_KEYS.map(field => {
+            const label = t(field[0].toUpperCase() + field.slice(1));
+            return <FilterMenu key={field} label={label} values={["Any", ...options[field]]} value={filters[field]}
+              display={value => value === "Any" ? label : field === "country" ? COUNTRY_NAMES[value] ?? value : field === "status" ? t(kind === "manga" && value === "watching" ? "Reading" : value.replace("_", " ").replace(/^./, c => c.toUpperCase())) : value}
+              onChange={value => { setFilters({ ...filters, [field]: value }); setRating(null); }} />;
+          })}
+        </ScrollView>
+        {!rated.length ? <Text style={s.small}>{t("No ratings yet")}</Text>
         : <>
-          <ProfileRatingDistribution library={titles} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
+          <ProfileRatingDistribution library={rated} onSelect={(score) => setRating(rating === score ? null : score)} selected={rating} active={active} />
           {rating != null && <View style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Section singleLine title={t("Rated {n}").replace("{n}", displayScore(rating, format))} /><Pressable accessibilityRole="button" accessibilityLabel="Clear rating selection" onPress={() => setRating(null)} style={({ pressed }) => ({ minWidth: 48, minHeight: 48, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Text style={s.link}>{t("Clear")}</Text></Pressable></View>
             <ProfilePosterRow key={rating} items={posterItems(selectedTitles.slice(0, MAX_RATING_POSTERS))} showScore pageSwipeGesture={pageSwipeGesture} />
@@ -202,6 +218,13 @@ function StatsBody({ stats, titles, libraryLoading, subject, own, active, pageSw
             <Section singleLine title={t("Lowest Rated")} /><ProfilePosterRow items={posterItems(lowRated.slice(0, 10))} showScore pageSwipeGesture={pageSwipeGesture} />
           </>}
         </>}
+
+      </>}
+    {gems.length > 0 && <>
+      <Section singleLine title={t(own ? "Your Hidden Gems" : "Their Hidden Gems")} />
+      <Text style={s.small}>{t("Highly rated picks from the full list with 50,000 or fewer AniList members.")}</Text>
+      <ProfilePosterRow items={posterItems(gems.map(gem => gem.anime))} showScore showRank pageSwipeGesture={pageSwipeGesture} />
+    </>}
 
     <StatsChapter number={2} kicker={t("Taste")} title={t(`What ${own ? "You" : "They"} ${kind === "anime" ? "Watch" : "Read"}`)} caption={t("The genres, tags and people that keep coming back, from AniList.")} />
     {stats.genres.length > 0 && <View accessible accessibilityLabel={stats.genres.slice(0, 8).map((genre) => `${genre.name}: ${genre.count}`).join(", ")} style={{ gap: 7 }}>

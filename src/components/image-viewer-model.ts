@@ -123,19 +123,23 @@ export function imageHost(url: string): string {
 
 // Zoom
 
+// Worklet closures are unpacked inside the function body. Default arguments
+// run before that, so resolve zoom constants inside each worklet.
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 5;
 export const DOUBLE_TAP_ZOOM = 2.5;
 
 /** The zoom kept once the fingers lift: never smaller than the whole picture, never past MAX_ZOOM. */
-export function clampZoom(scale: number, max = MAX_ZOOM) {
+export function clampZoom(scale: number, maximum?: number) {
   "worklet";
+  const max = maximum ?? MAX_ZOOM;
   return Math.min(max, Math.max(MIN_ZOOM, Number.isFinite(scale) ? scale : MIN_ZOOM));
 }
 
 /** While pinching the picture may go a little past its limits, with growing resistance, then springs back. */
-export function rubberZoom(scale: number, max = MAX_ZOOM) {
+export function rubberZoom(scale: number, maximum?: number) {
   "worklet";
+  const max = maximum ?? MAX_ZOOM;
   if (scale < MIN_ZOOM) return MIN_ZOOM - (MIN_ZOOM - scale) * 0.4;
   if (scale > max) return max + (scale - max) * 0.25;
   return scale;
@@ -167,10 +171,10 @@ export function clampPan(offset: number, content: number, viewport: number, scal
  * DOUBLE_TAP_ZOOM keeping the tapped spot under the finger (as far as the picture's edges allow).
  * `tapX`/`tapY` are measured from the viewer's top left; `content` is the picture's drawn (unzoomed) size.
  */
-export function doubleTapTarget(scale: number, tapX: number, tapY: number, viewport: { width: number; height: number }, content: { width: number; height: number }, zoom = DOUBLE_TAP_ZOOM) {
+export function doubleTapTarget(scale: number, tapX: number, tapY: number, viewport: { width: number; height: number }, content: { width: number; height: number }, zoom?: number) {
   "worklet";
   if (scale > MIN_ZOOM + 0.01) return { scale: MIN_ZOOM, x: 0, y: 0 };
-  const next = clampZoom(zoom);
+  const next = clampZoom(zoom ?? DOUBLE_TAP_ZOOM);
   const fromCentreX = tapX - viewport.width / 2, fromCentreY = tapY - viewport.height / 2;
   return {
     scale: next,

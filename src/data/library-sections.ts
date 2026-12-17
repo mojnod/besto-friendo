@@ -9,11 +9,12 @@ function releasedEpisodeAt(value: string | null | undefined, now: number): numbe
   return Number.isFinite(time) && time <= now ? time : Number.MIN_SAFE_INTEGER;
 }
 /** Stable section/order rules are independent of how many rows a virtualized list mounts. */
-export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<number> = new Set(), columns = DEFAULT_LIBRARY_COLUMNS, releaseDate?: (id: number) => string | null | undefined, kind: MediaKind = "anime", showUnrated = true): LibrarySection[] {
+export function groupLibrarySections(items: Anime[], confirming: ReadonlySet<number> = new Set(), columns = DEFAULT_LIBRARY_COLUMNS, releaseDate?: (id: number) => string | null | undefined, kind: MediaKind = "anime", showUnrated = true, hideUnreleasedPlanned = false): LibrarySection[] {
   const words = wordsFor(kind);
   const statuses = ["watching", "planned", "completed", "on_hold", "dropped", null] as const;
   const groups: Anime[][] = Array.from({ length: statuses.length + 1 }, () => []);
   for (const anime of items) {
+    if (hideUnreleasedPlanned && anime.status === "planned" && anime.unreleased) continue;
     const statusIndex = statuses.indexOf(anime.status);
     const tracking = confirming.has(anime.id) || (anime.status === "watching" && (!anime.episodes || anime.watched < anime.episodes));
     // Old Watched toggles left episode progress behind after clearing the status.

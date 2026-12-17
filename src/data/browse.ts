@@ -6,13 +6,15 @@ import { readDeviceCache, writeDeviceCache } from "./device-cache";
 import { abortError, createKeyedCache, type KeyedCache } from "./keyed-cache";
 
 /**
- * Browse: AniList's own media search with its filters, the way anilist.co/search works. Every filter is sent to
- * AniList, so results cover the whole catalogue, not just what the app has seen.
+ * Browse: AniList's own media search with its filters, the way anilist.co/search works. Catalogue filters are sent to
+ * AniList. Personal filters and gem ranking run on the loaded pages.
  */
 export type BrowseFilters = {
   kind: MediaKind;
   search: string;
   sort: BrowseSort;
+  list: string;
+  sequels: string;
   format: string;
   genre: string;
   tag: string;
@@ -23,10 +25,10 @@ export type BrowseFilters = {
   source: string;
 };
 
-export const BROWSE_SORTS = ["Popularity", "Score", "Trending", "Favourites", "Newest", "Oldest", "Title"] as const;
+export const BROWSE_SORTS = ["Popularity", "Score", "Hidden Gems", "Trending", "Favourites", "Newest", "Oldest", "Title"] as const;
 export type BrowseSort = typeof BROWSE_SORTS[number];
 const SORT_VALUES: Record<BrowseSort, string[]> = {
-  Popularity: ["POPULARITY_DESC"], Score: ["SCORE_DESC"], Trending: ["TRENDING_DESC", "POPULARITY_DESC"], Favourites: ["FAVOURITES_DESC"],
+  "Hidden Gems": ["SCORE_DESC"], Popularity: ["POPULARITY_DESC"], Score: ["SCORE_DESC"], Trending: ["TRENDING_DESC", "POPULARITY_DESC"], Favourites: ["FAVOURITES_DESC"],
   Newest: ["START_DATE_DESC"], Oldest: ["START_DATE"], Title: ["TITLE_ROMAJI"],
 };
 
@@ -50,12 +52,12 @@ export function browseYears(now = new Date()): string[] {
 }
 
 export function defaultBrowseFilters(kind: MediaKind = "anime"): BrowseFilters {
-  return { kind, search: "", sort: "Popularity", format: ANY, genre: ANY, tag: ANY, year: ANY, season: ANY, status: ANY, country: ANY, source: ANY };
+  return { kind, search: "", sort: "Popularity", list: ANY, sequels: ANY, format: ANY, genre: ANY, tag: ANY, year: ANY, season: ANY, status: ANY, country: ANY, source: ANY };
 }
 
 /** How many filters differ from the defaults, for the Reset button. */
 export function activeFilterCount(filters: BrowseFilters): number {
-  return (["format", "genre", "tag", "year", "season", "status", "country", "source"] as const).filter((key) => filters[key] !== ANY).length
+  return (["list", "sequels", "format", "genre", "tag", "year", "season", "status", "country", "source"] as const).filter((key) => filters[key] !== ANY).length
     + (filters.sort !== "Popularity" ? 1 : 0);
 }
 
@@ -83,18 +85,26 @@ export function browseVariables(filters: BrowseFilters, page: number): Record<st
   };
   // Score and title sorts put unrated and odd entries first without this.
   if (filters.sort === "Score") variables.averageScore_greater = 1;
+  if (filters.sort === "Hidden Gems") {
+    variables.averageScore_greater = 69;
+    variables.popularity_lesser = 50001;
+  }
   for (const key of Object.keys(variables)) if (variables[key] === undefined) delete variables[key];
   return variables;
 }
 
+type RelatedRow = MediaRow & { relations?: { edges?: ({ relationType: string; node?: { id: number } } | null)[] } };
+export type BrowseItem = Anime & { prequels?: number[] };
 const PER_PAGE = 30;
 const BROWSE_QUERY = `query ($page: Int, $type: MediaType, $sort: [MediaSort], $search: String, $format: MediaFormat, $genre: String, $tag: String,
   $seasonYear: Int, $season: MediaSeason, $startDate_greater: FuzzyDateInt, $startDate_lesser: FuzzyDateInt, $status: MediaStatus,
-  $countryOfOrigin: CountryCode, $source: MediaSource, $averageScore_greater: Int) {
+  $countryOfOrigin: CountryCode, $source: MediaSource, $averageScore_greater: Int, $popularity_lesser: Int, $prequels: Boolean!) {
   Page(page: $page, perPage: ${PER_PAGE}) { pageInfo { hasNextPage }
     media(type: $type, sort: $sort, search: $search, format: $format, genre: $genre, tag: $tag, seasonYear: $seasonYear, season: $season,
       startDate_greater: $startDate_greater, startDate_lesser: $startDate_lesser, status: $status, countryOfOrigin: $countryOfOrigin,
-      source: $source, averageScore_greater: $averageScore_greater, isAdult: false) { ${MEDIA_CARD} }
+      source: $source, averageScore_greater: $averageScore_greater, popularity_lesser: $popularity_lesser, isAdult: false) { ${MEDIA_CARD}
+        relations @include(if: $prequels) { edges { relationType node { id } } }
+      }
   }
 }`;
 
@@ -113,7 +123,7 @@ function getBrowsePagesCache() {
 /** One page of results. `force` (pull to refresh) asks AniList again even when the saved page is fresh. */
 export async function browseTitles(filters: BrowseFilters, page = 1, signal?: AbortSignal, force = false): Promise<{ items: Anime[]; hasMore: boolean }> {
   if (signal?.aborted) throw abortError();
-  const variables = browseVariables(filters, page);
+  const variables = { ...browseVariables(filters, page), prequels: filters.sequels !== ANY };
   const key = JSON.stringify(variables);
   const cache = getBrowsePagesCache();
   const saved = await cache.read(key).catch(() => null);
@@ -129,7 +139,15 @@ export async function browseTitles(filters: BrowseFilters, page = 1, signal?: Ab
       { signal, auth: false, cacheMs: force ? 0 : BROWSE_FRESH_MS, cacheTags: [] },
     );
     if (signal?.aborted) throw abortError();
-    const result = { items: rememberMedia(data.Page.media.filter((row): row is MediaRow => Boolean(row))), hasMore: data.Page.pageInfo.hasNextPage };
+    const rows = data.Page.media.filter((row): row is RelatedRow => Boolean(row));
+    const items: BrowseItem[] = rememberMedia(rows);
+    if (variables.prequels) {
+      for (const [i, row] of rows.entries()) {
+        const edges = row.relations?.edges ?? [];
+        items[i] = { ...items[i], prequels: edges.flatMap(edge => edge?.relationType === "PREQUEL" && edge.node ? [edge.node.id] : []) };
+      }
+    }
+    const result = { items, hasMore: data.Page.pageInfo.hasNextPage };
     cache.write(key, result);
     return result;
   } catch (cause) {

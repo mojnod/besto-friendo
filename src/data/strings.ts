@@ -269,6 +269,8 @@ const messages: Record<string, [string, string, string, string]> = {
   "Show your score in Library, Search and browse grids.": ["Muestra tu puntuación en la biblioteca, búsqueda y exploración.","Mostre sua nota na biblioteca, busca e exploração.","ライブラリ、検索、一覧で評価を表示します。","在作品库、搜索和浏览页面显示你的评分。"],
   "Your Status on Posters": ["Tu estado en los pósteres","Seu status nos pôsteres","ポスターにステータスを表示","海报显示我的状态"],
   "Show Watching, Completed and other personal status labels.": ["Muestra estados como En curso y Finalizado.","Mostre status como Assistindo e Concluído.","視聴中・完了などの状態を表示します。","显示在看、已完成等状态。"],
+  "Hide Unreleased Plans": ["Ocultar planes sin estrenar","Ocultar planos não lançados","未公開の予定を隠す","隐藏未发布的计划"],
+  "Leave titles that aren't out yet out of Plan to Watch and Plan to Read.": ["Quita de Pendientes los títulos que aún no se han estrenado.","Tira de Planejo assistir e Planejo ler os títulos que ainda não saíram.","未公開の作品を「見たい」「読みたい」から外します。","将尚未发布的作品从想看和想读中隐藏。"],
   "Watched · not rated Section": ["Sección Visto sin puntuar","Seção Assistido sem nota","視聴済み・未評価の欄","已看未评分分区"],
   "Show Titles in Search": ["Mostrar títulos en búsqueda","Mostrar títulos na busca","検索でタイトルを表示","搜索结果显示标题"],
   "Display each title under its poster on the Search page.": ["Muestra el título debajo de cada póster.","Mostre o título embaixo de cada pôster.","検索画面でポスターの下にタイトルを表示します。","在搜索页面的海报下方显示作品标题。"],

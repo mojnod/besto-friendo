@@ -92,6 +92,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   }, [initialStatus]));
   const [showRatings] = usePagePreference("showPosterScores");
   const [showUnrated] = usePagePreference("showUnratedSection");
+  const [hideUnreleased] = usePagePreference("hideUnreleasedPlanned");
   const [filterOpen, setFilterOpen] = useState(false);
   // Sections folded to just their header; tapping a header folds or unfolds it, remembered on the device.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -168,7 +169,7 @@ export function LibraryGrid({ initialStatus }: { initialStatus?: string }) {
   }, [grouping, items, source, relations, sort]);
   const shownItems = series?.shown ?? items;
   const releaseInfo = sort === "Recent" ? airedInfo : null;
-  const groupedSections = useMemo(() => groupLibrarySections(shownItems, confirmedIds, columns, releaseInfo ? (id) => releaseInfo.get(id)?.lastAt : undefined, kind, showUnrated), [shownItems, confirmedIds, columns, releaseInfo, kind, showUnrated]);
+  const groupedSections = useMemo(() => groupLibrarySections(shownItems, confirmedIds, columns, releaseInfo ? (id) => releaseInfo.get(id)?.lastAt : undefined, kind, showUnrated, hideUnreleased), [shownItems, confirmedIds, columns, releaseInfo, kind, showUnrated, hideUnreleased]);
   const sections = useMemo(() => groupedSections.map((section) => collapsed.has(section.title) ? { ...section, data: [] } : section), [groupedSections, collapsed]);
   const openQuickLog = useCallback((anime: Anime) => { router.push({ pathname: "/quick-log", params: { id: String(anime.id) } }); }, []);
   const openMenu = useCallback((anime: Anime) => {

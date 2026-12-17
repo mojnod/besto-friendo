@@ -9,7 +9,8 @@ import { MyTitleOverlay } from "../components/my-title-tag";
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { matchesAnimeFormat, type Anime } from "../data/anime";
-import { useCatalogData } from "../data/app-data";
+import { filterBrowseItems } from "../data/discovery";
+import { useLibraryData, useCatalogData } from "../data/app-data";
 import { fetchPublicAnimeCatalog, type HomeRecommendation } from "../data/home-feed";
 import { SEARCH_RECOMMENDATION_TARGET, useRecommendationQueue, useRecommendationTopUp } from "../data/use-recommendation-queue";
 import { useSimilarPeople } from "../data/use-similar-people";
@@ -168,6 +169,8 @@ export default function Search() {
   const browseQuery = useMemo(() => ({ ...browseFilters, search: term }), [browseFilters, term]);
   const browseKey = `${refreshKey}:${JSON.stringify(browseQuery)}`;
   const browseCurrent = browsing && browseResults?.key === browseKey ? browseResults : null;
+  const { library, libraryUserId } = useLibraryData();
+  const visibleResults = useMemo(() => filterBrowseItems(browseCurrent?.items ?? [], library, browseFilters), [browseCurrent, library, browseFilters]);
   const browseFailure = browsing && !browseCurrent && browseError?.key === browseKey ? browseError.message : "";
   const browseMoreFailure = browseCurrent && browsePageError?.key === browseKey ? browsePageError.message : "";
   // While AniList answers a plain typed search, the matches from the catalog on the phone.
@@ -412,6 +415,10 @@ export default function Search() {
             <Icon name="close" size={14} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{`${t("Reset")} (${count})`}</Text>
           </Pressable>}
           <FilterMenu label={t("Sort")} icon="swap-vertical-outline" values={[...BROWSE_SORTS]} value={filters.sort} onChange={(value) => set("sort", value as BrowseSort)} />
+          {!!libraryUserId && <>
+            <FilterMenu label={t("My list")} values={any(["Completed", "Not completed", "Not on my list"])} value={filters.list} display={label("My list")} onChange={value => set("list", value)} />
+            <FilterMenu label={t("Sequels")} values={any(["Require completed prequel"])} value={filters.sequels} display={label("Sequels")} onChange={value => set("sequels", value)} />
+          </>}
           <FilterMenu label={t("Format")} values={any(Object.keys(manga ? MANGA_FORMATS : ANIME_FORMATS))} value={filters.format} display={label("Format")} onChange={(value) => set("format", value)} />
           <FilterMenu label={t("Genre")} values={any(vocab?.genres ?? [])} value={filters.genre} display={label("Genre")} onChange={(value) => set("genre", value)} />
           <FilterMenu label={t("Tag")} values={any(vocab?.tags ?? [])} value={filters.tag} display={label("Tag")} onChange={(value) => set("tag", value)} />
@@ -456,10 +463,11 @@ export default function Search() {
     if (((page === "Anime" && !browsing) || (page === "Studios" && !term)) && catalogFailure) add("catalog:error", () => <SearchRetry message={catalogFailure} label="Retry loading the full catalog" retrying={refreshing} onPress={() => void refreshSearch()} />);
     if ((page === "Anime" || page === "Manga") && browsing) {
       const noun = page === "Manga" ? "manga" : "titles";
-      if (browseCurrent) posters(`browse:${page}`, browseCurrent.items, term ? `No ${noun} match your search${filtersSet ? " and filters" : ""}.` : `No ${noun} match these filters.`, remember);
+      if (browseCurrent) posters(`browse:${page}`, visibleResults, browseCurrent.hasMore && filtersSet ? "No matches on these pages yet." : term ? `No ${noun} match your search${filtersSet ? " and filters" : ""}.` : `No ${noun} match these filters.`, remember);
       else if (browseFailure) add("browse:error", () => <SearchRetry message={browseFailure} label="Retry search" onPress={() => { browseFetched.current = null; setRefreshKey((value) => value + 1); }} />);
       else if (page === "Anime" && !filtersSet && localTitleResults.length) posters("titles:local", localTitleResults, "", remember);
       else loadingPosters("browse:loading", "Searching AniList");
+      if (browseCurrent?.hasMore && filtersSet && !browseLoadingMore && !browseMoreFailure) add("browse:more", () => <Pressable accessibilityRole="button" onPress={() => void loadMoreBrowse(false)} style={{ padding: 16 }}><Text style={s.link}>{t("Load more")}</Text></Pressable>);
       if (browseMoreFailure) add("browse:page-error", () => <SearchRetry message={browseMoreFailure} label="Retry loading more results" onPress={() => void loadMoreBrowse(true)} />);
     }
     if (page === "Manga" && !browsing) {

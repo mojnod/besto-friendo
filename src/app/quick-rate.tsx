@@ -6,6 +6,7 @@ import { Button, Icon, useUI } from "../design/ui";
 import { useNoticeActions } from "../data/app-data";
 import { loadQuickLogEntry, quickLogSession, saveQuickLogEntry } from "../data/quick-log";
 import { fetchQuickRateCandidates, QUICK_RATE_REASON_LABEL, suppressQuickRate, type QuickRateCandidate, type QuickRateSkip } from "../data/quick-rate";
+import { SmartRate } from "../components/smart-rate";
 import { RatingScale, useRatingLabel } from "../components/rating-scale";
 import { LoadingSpinner } from "../components/loading-spinner";
 import { StepTransition } from "../design/motion";
@@ -123,6 +124,7 @@ export default function QuickRate() {
         </View>
         <View style={{ gap: 8 }}>
           <Text style={s.cardTitle}>{score == null ? "Your rating" : `Your rating · ${ratingLabel(score)}`}</Text>
+          {!busy && <SmartRate value={score} key={current.id} title={current} onChange={setScore} />}
           <RatingScale value={score} onChange={setScore} />
         </View>
         <Button title={busy ? "Saving…" : "Save Rating"} icon="checkmark" compact disabled={score == null || busy} onPress={() => void saveRating()} />

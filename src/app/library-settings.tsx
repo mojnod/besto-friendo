@@ -19,6 +19,7 @@ export default function LibrarySettings() {
   const [showRatings, setShowRatings] = usePagePreference("showPosterScores");
   const [showStatuses, setShowStatuses] = usePagePreference("showPosterStatuses");
   const [showUnrated, setShowUnrated] = usePagePreference("showUnratedSection");
+  const [hideUnreleased, setHideUnreleased] = usePagePreference("hideUnreleasedPlanned");
   const [columns, setColumns] = useState(DEFAULT_LIBRARY_COLUMNS);
   const [columnsLoaded, setColumnsLoaded] = useState(false);
   const [showSearchTitles, setShowSearchTitles] = useState(defaultSearchPreferences.showTitles);
@@ -85,6 +86,10 @@ export default function LibrarySettings() {
       <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>{t("Watched · not rated Section")}</Text><Text style={s.small}>{t("Pin unrated completed titles near the top of your Library for Quick Rate.")}</Text></View>
         <Switch accessibilityLabel="Show Watched · not rated section" value={showUnrated} onValueChange={setShowUnrated} trackColor={{ true: c.accent, false: c.border }} />
+      </View>
+      <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>{t("Hide Unreleased Plans")}</Text><Text style={s.small}>{t("Leave titles that aren't out yet out of Plan to Watch and Plan to Read.")}</Text></View>
+        <Switch accessibilityLabel={t("Hide Unreleased Plans")} value={hideUnreleased} onValueChange={setHideUnreleased} trackColor={{ true: c.accent, false: c.border }} />
       </View>
       <View style={{ minHeight: 76, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <View style={{ flex: 1, gap: 4 }}><Text style={s.cardTitle}>{t("Show Titles in Search")}</Text><Text style={s.small}>{t("Display each title under its poster on the Search page.")}</Text></View>
