@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Anime } from "../data/anime";
 import { isEmptyQuickLogEntry, quickWatchStep, type QuickLogEntry } from "../data/quick-log";
 import { showDialog } from "../design/dialog";
-import { Icon, useUI } from "../design/ui";
+import { Icon, useUI, type IconName } from "../design/ui";
 import { Pop, useReducedMotion } from "../design/motion";
 import { SmartRate } from "./smart-rate";
 import { RatingScale, useRatingLabel } from "./rating-scale";
@@ -122,10 +122,8 @@ ${anilistUrl(anime.kind ?? "anime", anime.id)}` });
     { label: "Like", icon: entry?.favorite ? "heart" as const : "heart-outline" as const, active: Boolean(entry?.favorite), action: onToggleLike },
     { label: planned ? "Planned" : unreleased ? "Plan" : anime.kind === "manga" ? "Reading list" : "Watchlist", icon: planned ? "bookmark" as const : "bookmark-outline" as const, active: planned, action: onToggleWatchlist },
   ];
+  const actionRow = (action: { label: string; icon: IconName; action: () => void }) => <SheetPressable key={action.label} accessibilityRole="button" disabled={saving} onPress={action.action} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 24, opacity: saving ? 0.5 : pressed ? 0.65 : 1 })}><Icon name={action.icon} color={c.muted} size={19} /><Text style={[s.cardTitle, { fontSize: 14 }]}>{t(action.label)}</Text></SheetPressable>;
   const actions = [
-    ...(unreleased ? [] : [
-      { label: "Log or review", icon: "add-outline" as const, action: onLogOrReview },
-    ]),
     { label: "Add to list", icon: "list-outline" as const, action: onAddToList },
     // Their own ratings, status changes and logged episodes for this title, newest first.
     ...(signedIn && entry && !isEmptyQuickLogEntry(entry) ? [{ label: "History", icon: "time-outline" as const, action: () => { onClose(); router.push({ pathname: "/title-history", params: { id: String(anime.id), title: anime.title } }); } }] : []),
@@ -159,7 +157,6 @@ ${anilistUrl(anime.kind ?? "anime", anime.id)}` });
           <View style={{ paddingHorizontal: 22, paddingTop: 13, paddingBottom: 10, gap: 3, borderBottomWidth: 1, borderColor: c.border }}>
             {unreleased ? <View style={{ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, minHeight: 32, borderRadius: 8, backgroundColor: c.accentSoft }}><Icon name="time-outline" size={17} color={c.accent} /><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{t("Upcoming")}</Text></View><Text accessibilityRole="alert" style={[s.small, { flex: 1 }]}>{UNRELEASED_MESSAGE}</Text></View> : loading ? <View accessibilityRole="progressbar" accessibilityLabel={t("Loading your saved rating")} style={{ minHeight: 133, alignItems: "center", justifyContent: "center", gap: 10 }}><LoadingSpinner /></View> : <>
               <View style={{ minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}><Icon name="star" color={c.accent} size={19} /><Text style={{ color: c.accent, fontSize: 21, fontWeight: "800" }}>{ratingLabel(score)}</Text></View>
-              {visible && signedIn && !saving && <SmartRate value={score} key={anime.id} title={anime} manga={manga} onChange={onScoreChange} />}
               <RatingScale value={score} onChange={onScoreChange} />
               <SheetPressable accessibilityRole="button" accessibilityState={{ disabled: saving || Boolean(signedIn && entry?.score === score) }} disabled={saving || Boolean(signedIn && entry?.score === score)} onPress={() => onSaveRating(keptPrediction ? { score, ratingSource: "predicted" } : undefined)} style={({ pressed }) => ({ minHeight: 48, justifyContent: "center", alignItems: "center", borderRadius: 10, opacity: saving ? 0.5 : pressed ? 0.65 : 1 })}><Text style={[s.small, { color: c.accent, fontWeight: "800" }]}>{t(!signedIn ? "Sign in to rate" : entry?.score == null ? "Rate" : "Update rating")}</Text></SheetPressable>
               {shownPrediction && <SheetPressable accessibilityRole="button" accessibilityLabel={`Use predicted rating ${spokenScore(predictedScore)}, based on ${shownPrediction.basis} similar titles`} disabled={saving} onPress={() => onScoreChange(predictedScore)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 17, alignSelf: "center", backgroundColor: c.accentSoft }}>
@@ -167,7 +164,15 @@ ${anilistUrl(anime.kind ?? "anime", anime.id)}` });
               </SheetPressable>}
             </>}
           </View>
-          {actions.map((action) => <SheetPressable key={action.label} accessibilityRole="button" disabled={saving} onPress={action.action} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 24, opacity: saving ? 0.5 : pressed ? 0.65 : 1 })}><Icon name={action.icon} color={c.muted} size={19} /><Text style={[s.cardTitle, { fontSize: 14 }]}>{t(action.label)}</Text></SheetPressable>)}
+          {!unreleased && <>
+            {actionRow({ label: "Log or review", icon: "add-outline", action: onLogOrReview })}
+            {visible && signedIn && !loading && <SmartRate value={score} key={anime.id} title={anime} manga={manga} onChange={onScoreChange}
+              renderActions={(compare, place) => <>
+                {actionRow({ label: "Smart Rate", icon: "sparkles-outline", action: compare })}
+                {actionRow({ label: "Rating placement", icon: "stats-chart-outline", action: place })}
+              </>} />}
+          </>}
+          {actions.map(actionRow)}
           {!!error && <Text accessibilityRole="alert" style={[s.small, { color: c.accent, paddingHorizontal: 24, paddingVertical: 7 }]}>{error}</Text>}
         </ScrollView>
       </View>

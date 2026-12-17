@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLibraryData } from "../data/app-data";
@@ -10,9 +10,9 @@ import { useUI } from "../design/ui";
 import { FadeImage } from "./fade-image";
 import { RatingLadder } from "./rating-ladder";
 
-type Props = { title: Candidate; value: number | null; manga?: boolean; onChange: (score: number) => void };
+type Props = { title: Candidate; value: number | null; manga?: boolean; onChange: (score: number) => void; renderActions?: (compare: () => void, place: () => void) => ReactNode };
 
-export function SmartRate({ title, value, manga = false, onChange }: Props) {
+export function SmartRate({ title, value, manga = false, onChange, renderActions }: Props) {
   const { library, libraryUserId } = useLibraryData();
   const { s } = useUI();
   const t = useStrings();
@@ -26,20 +26,25 @@ export function SmartRate({ title, value, manga = false, onChange }: Props) {
     [library, title, manga, format, closed]);
   if (!libraryUserId) return null;
   const close = () => { setDraft(null); setAnswers(null); };
-  const launch = (compare: boolean) => <Pressable accessibilityRole="button"
-    onPress={() => { setDraft(snapScore(value, format) ?? scoreScale(format).initial); setAnswers(compare ? [] : null); }}
+  const launch = (compare: boolean) => {
+    setDraft(snapScore(value, format) ?? scoreScale(format).initial);
+    setAnswers(compare ? [] : null);
+  };
+  const link = (compare: boolean) => <Pressable accessibilityRole="button"
+    onPress={() => launch(compare)}
     style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}>
     <Text style={s.link}>{t(compare ? "Smart Rate" : "Rating placement")}</Text>
   </Pressable>;
 
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" }}>
-    {launch(true)}{launch(false)}
+  return <>
+    {renderActions ? renderActions(() => launch(true), () => launch(false)) :
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" }}>{link(true)}{link(false)}</View>}
     {draft != null && <Modal visible animationType={reduced ? "none" : "slide"} onRequestClose={() => ladderBack.current ? ladderBack.current() : close()}>
       <RatingSession title={title} tiers={tiers} draft={draft} answers={answers} setAnswers={setAnswers}
         onDraft={setDraft} onClose={close} onApply={() => { onChange(draft); close(); }}
         ladderBack={ladderBack} />
     </Modal>}
-  </View>;
+  </>;
 }
 
 type Session = {
